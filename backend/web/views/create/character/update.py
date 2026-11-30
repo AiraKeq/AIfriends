@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from web.models.character import Character
+from web.models.character import Character, Voice
 from web.views.utils.photo import remove_old_photo
 
 
@@ -23,6 +23,7 @@ class UpdateCharacterView(APIView):
         profile = (request.data.get('profile') or '').strip()[:100000]
         photo = request.FILES.get('photo')
         background_image = request.FILES.get('background_image')
+        voice_id = request.data.get('voice_id')
 
         if not character_id:
             return Response({'result': '缺少角色 ID'}, status=status.HTTP_400_BAD_REQUEST)
@@ -46,6 +47,11 @@ class UpdateCharacterView(APIView):
             character.photo = photo
         if background_image:
             character.background_image = background_image
+        if voice_id:
+            voice = Voice.objects.filter(id=voice_id).first()
+            if voice is None:
+                return Response({'result': '音色不存在'}, status=status.HTTP_400_BAD_REQUEST)
+            character.voice = voice
 
         with transaction.atomic():
             character.save()

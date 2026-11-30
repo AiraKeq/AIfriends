@@ -12,6 +12,10 @@ from web.views.create.character.get_list import GetListCharacterView
 from web.views.create.character.get_single import GetSingleCharacterView
 from web.views.create.character.remove import RemoveCharacterView
 from web.views.create.character.update import UpdateCharacterView
+from web.views.create.character.voice.get_list import GetVoiceListView
+from web.views.create.character.voice.custom.create_voice import CreateVoiceView
+from web.views.create.character.voice.custom.list_voice import ListVoiceView
+from web.views.create.character.voice.custom.delete_voice import DeleteVoiceView
 
 from web.views.index import index
 from web.views.user.account.get_user_info import GetUserInfoView
@@ -35,6 +39,10 @@ urlpatterns = [
     path('api/create/character/remove/', RemoveCharacterView.as_view()),
     path('api/create/character/get_single/', GetSingleCharacterView.as_view()),
     path('api/create/character/get_list/', GetListCharacterView.as_view()),
+    path('api/create/character/voice/get_list/', GetVoiceListView.as_view()),
+    path('api/create/character/voice/custom/create/', CreateVoiceView.as_view()),
+    path('api/create/character/voice/custom/list/', ListVoiceView.as_view()),
+    path('api/create/character/voice/custom/delete/', DeleteVoiceView.as_view()),
 
     path('api/homepage/index/',HomepageIndexView.as_view()),
 

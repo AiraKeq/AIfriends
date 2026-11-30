@@ -23,14 +23,18 @@ let processId = 0
 let audioCtx = null
 let nextPlayTime = 0
 let activeSources = []
-const SAMPLE_RATE = 24000  // DeepSeek TTS 输出：24kHz、16 位、单声道 PCM
+let audioFrameCount = 0
+const SAMPLE_RATE = 24000  // DeepSeek / CosyVoice 都按 24kHz、16 位、单声道输出
 
 const initAudioStream = () => {
   stopAudio()
   audioCtx = new (window.AudioContext || window.webkitAudioContext)()
   nextPlayTime = 0
   activeSources = []
-  audioCtx.resume().catch(() => {})
+  audioFrameCount = 0
+  audioCtx.resume()
+      .then(() => console.log('[audio] AudioContext ready, state =', audioCtx.state))
+      .catch(e => console.warn('[audio] resume 失败:', e))
 }
 
 const stopAudio = () => {
@@ -51,7 +55,15 @@ const stopAudio = () => {
 }
 
 const handleAudioChunk = (base64Data) => {  // base64 的 PCM 片段 → 排队播放
-  if (!audioCtx) return
+  if (!audioCtx) {
+    console.warn('[audio] audioCtx 为空，丢弃这一帧')
+    return
+  }
+  // ★ 浏览器策略：AudioContext 处于 suspended 时，start() 出来的声音会被静音丢弃 ★
+  //   resume() 是异步的，可能还没完成就已经开始播了，所以每帧都检查一次
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {})
+  }
   try {
     const binary = atob(base64Data)
     const bytes = new Uint8Array(binary.length)
@@ -78,6 +90,11 @@ const handleAudioChunk = (base64Data) => {  // base64 的 PCM 片段 → 排队�
     activeSources.push(source)
     source.onended = () => {
       activeSources = activeSources.filter(s => s !== source)
+    }
+
+    audioFrameCount++
+    if (audioFrameCount <= 3 || audioFrameCount % 20 === 0) {
+      console.log(`[audio] frame #${audioFrameCount} samples=${sampleCount} ctx=${audioCtx.state}`)
     }
   } catch (e) {
     console.error("Audio Decode Error:", e)
@@ -155,6 +172,11 @@ async function handleSend(event, audio_msg) {
       },
       onmessage(data, isDone) {
         if (curId !== processId) return
+
+        // 调试用：把收到的帧结构打出来，确认 audio 字段到底有没有
+        if (audioFrameCount < 3 && data && typeof data === 'object') {
+          console.log('[sse] 帧字段:', Object.keys(data).join(','))
+        }
 
         // ★ 确认门事件：不是正文，不能追加到消息里 ★
         if (data && data.event === 'interrupt') {

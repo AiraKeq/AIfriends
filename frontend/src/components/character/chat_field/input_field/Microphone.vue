@@ -21,6 +21,7 @@ const vadBaseUrl = import.meta.env.DEV
     : `${window.location.origin}/static/frontend/vad/`
 
 const startRecording = async () => {
+  const baseUrl = "https://localhost:5173/vad/";
   try {
     vadInstance = await MicVAD.new({
       baseAssetPath: vadBaseUrl,

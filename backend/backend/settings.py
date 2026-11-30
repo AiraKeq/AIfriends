@@ -10,10 +10,10 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
-from dotenv import load_dotenv
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 load_dotenv()
 
@@ -26,6 +26,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # override=False 是为了让「真实环境变量」优先于 .env 文件 ——
 # 部署时用系统环境变量注入 key 就不用改文件。
 load_dotenv(BASE_DIR.parent / '.env', override=False)
+
+# ★ DASHSCOPE_API_KEY 例外：以 .env 为准，强制覆盖 ★
+#   2026-11-29 实际踩到：系统环境变量里残留了一个旧的 DASHSCOPE_API_KEY，
+#   优先级比 .env 高，导致 TTS 的 WebSocket 握手一直 401。
+#   只覆盖这一个键，不改变其他「系统变量优先」的部署习惯。
+_env_file = dotenv_values(BASE_DIR.parent / '.env')
+if _env_file.get('DASHSCOPE_API_KEY'):
+    os.environ['DASHSCOPE_API_KEY'] = _env_file['DASHSCOPE_API_KEY']
 
 
 # Quick-start development settings - unsuitable for production

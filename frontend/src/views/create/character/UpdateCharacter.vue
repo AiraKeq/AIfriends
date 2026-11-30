@@ -3,6 +3,7 @@ import Photo from "@/views/create/character/components/Photo.vue";
 import Name from "@/views/create/character/components/Name.vue";
 import Profile from "@/views/create/character/components/Profile.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
+import Voice from "@/views/create/character/components/Voice.vue";
 import {onMounted, ref, useTemplateRef} from "vue";
 import {base64ToFile} from "@/js/utils/base64_to_file.js";
 import api from "@/js/http/api.js";
@@ -15,6 +16,9 @@ const route = useRoute()
 const characterId = route.params.character_id
 const character = ref(null)
 
+const voices = ref([])
+const curVoiceId = ref(null)
+
 onMounted(async () => {
   try {
     const res = await api.get('/api/create/character/get_single/', {
@@ -25,13 +29,25 @@ onMounted(async () => {
     const data = res.data
     if (data.result === 'success') {
       character.value = data.character
+      curVoiceId.value = data.character.voice_id
     }
   } catch (err) {
+    console.error(err)
+  }
+
+  try {
+    const res = await api.get('/api/create/character/voice/get_list/', {})
+    if (res.data.result === 'success') {
+      voices.value = res.data.voices
+    }
+  } catch (err) {
+    console.error(err)
   }
 })
 
 const photoRef = useTemplateRef('photo-ref')
 const nameRef = useTemplateRef('name-ref')
+const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
 const errorMessage = ref('')
@@ -39,6 +55,7 @@ const errorMessage = ref('')
 async function handleUpdate() {
   const photo = photoRef.value.myPhoto
   const name = nameRef.value.myName?.trim()
+  const voice = voiceRef.value.myVoice
   const profile = profileRef.value.myProfile?.trim()
   const backgroundImage = backgroundImageRef.value.myBackgroundImage
 
@@ -47,6 +64,8 @@ async function handleUpdate() {
     errorMessage.value = '头像不能为空'
   } else if (!name) {
     errorMessage.value = '名字不能为空'
+  } else if (!voice) {
+    errorMessage.value = '音色不能为空'
   } else if (!profile) {
     errorMessage.value = '角色介绍不能为空'
   } else if (!backgroundImage) {
@@ -55,6 +74,7 @@ async function handleUpdate() {
     const formData = new FormData()
     formData.append('character_id', characterId)
     formData.append('name', name)
+    formData.append('voice_id', voice)
     formData.append('profile', profile)
 
     if (photo !== character.value.photo) {
@@ -79,6 +99,8 @@ async function handleUpdate() {
         errorMessage.value = data.result
       }
     } catch (err) {
+      errorMessage.value = '请求失败，请稍后重试'
+      console.error(err)
     }
   }
 }
@@ -91,6 +113,7 @@ async function handleUpdate() {
         <h3 class="text-lg font-bold my-4">更新角色</h3>
         <Photo ref="photo-ref" :photo="character.photo" />
         <Name ref="name-ref" :name="character.name" />
+        <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" :profile="character.profile" />
         <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />
 

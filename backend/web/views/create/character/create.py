@@ -3,7 +3,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from web.models.character import Character
+from web.models.character import Character, Voice
 from web.models.user import UserProfile
 
 
@@ -26,6 +26,7 @@ class CreateCharacterView(APIView):
         profile = (request.data.get('profile') or '').strip()[:100000]
         photo = request.FILES.get('photo')
         background_image = request.FILES.get('background_image')
+        voice_id = request.data.get('voice_id')
 
         if not name:
             return Response({'result': '名字不能为空'}, status=status.HTTP_400_BAD_REQUEST)
@@ -36,12 +37,19 @@ class CreateCharacterView(APIView):
         if not background_image:
             return Response({'result': '聊天背景不能为空'}, status=status.HTTP_400_BAD_REQUEST)
 
+        voice = None
+        if voice_id:
+            voice = Voice.objects.filter(id=voice_id).first()
+            if voice is None:
+                return Response({'result': '音色不存在'}, status=status.HTTP_400_BAD_REQUEST)
+
         character = Character.objects.create(
             author=user_profile,
             name=name,
             profile=profile,
             photo=photo,
             background_image=background_image,
+            voice=voice,
         )
         return Response({
             'result': 'success',
