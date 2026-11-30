@@ -25,8 +25,14 @@ from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
     ChatGraph,
     build_langfuse_callbacks,
+    get_thread_lock,
 )
-from web.views.friend.message.memory.update import update_memory
+from web.views.friend.message.chat.service import (
+    build_system_prompt,
+    get_pending_interrupt,
+    prepare_chat_run,
+    record_friend_message,
+)
 
 # 阿里云 CosyVoice 的 WebSocket 端点与模型
 DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
@@ -77,20 +83,6 @@ class SSERenderer(BaseRenderer):
         return data
 
 
-def build_system_prompt(friend):
-    """拼系统提示词：数据库里的『回复』提示词 + 角色性格 + 长期记忆 + 记忆规则。"""
-    system_prompts = SystemPrompt.objects.filter(title='回复').order_by('order_number')
-    prompt = ''.join(sp.prompt for sp in system_prompts)
-    prompt += f'\n【角色性格】\n{friend.character.profile}\n'
-    prompt += f'\n【长期记忆】\n{friend.memory or "暂无"}\n'
-    prompt += (
-        '\n【记忆规则】\n'
-        '当工具返回里出现「待确认」时，说明这条信息还没有保存。'
-        '你只能问用户愿不愿意让你记住，不能说「已经记住了」。\n'
-    )
-    return prompt
-
-
 class MessageChatView(APIView):
     """聊天接口：文字流 + TTS 音频流，都从同一条 SSE 推给前端。
 
@@ -121,26 +113,7 @@ class MessageChatView(APIView):
             return Response({'result': '好友不存在'})
         friend = friends.first()
 
-        app = ChatGraph.create_app()
-        config = {
-            'configurable': {'thread_id': f'friend-{friend.id}'},
-            'recursion_limit': RECURSION_LIMIT,
-            'callbacks': build_langfuse_callbacks(),
-        }
-
-        graph_state = app.get_state(config)
-        has_history = bool(graph_state.values.get('messages'))
-        if has_history:
-            inputs = {'messages': [HumanMessage(message)], 'steps': 0, 'friend_id': friend.id}
-        else:
-            inputs = {
-                'messages': [
-                    SystemMessage(build_system_prompt(friend)),
-                    HumanMessage(message),
-                ],
-                'steps': 0,
-                'friend_id': friend.id,
-            }
+        app, inputs, config, _thread_id = prepare_chat_run(friend, message)
 
         response = StreamingHttpResponse(
             self.event_stream(app, inputs, config, friend, message),
@@ -156,14 +129,16 @@ class MessageChatView(APIView):
 
     def generate(self, app, inputs, config, text_q, out_q):
         _dbg(f'generate start friend={inputs.get("friend_id")}')
+        thread_id = config['configurable']['thread_id']
         try:
-            for msg, metadata in app.stream(inputs, stream_mode='messages', config=config):
-                if isinstance(msg, BaseMessageChunk):
-                    if msg.content:
-                        text_q.put(msg.content)
-                        out_q.put({'content': msg.content})
-                    if getattr(msg, 'usage_metadata', None):
-                        out_q.put({'usage': msg.usage_metadata})
+            with get_thread_lock(thread_id):
+                for msg, metadata in app.stream(inputs, stream_mode='messages', config=config):
+                    if isinstance(msg, BaseMessageChunk):
+                        if msg.content:
+                            text_q.put(msg.content)
+                            out_q.put({'content': msg.content})
+                        if getattr(msg, 'usage_metadata', None):
+                            out_q.put({'usage': msg.usage_metadata})
         except Exception as exc:
             _dbg(f'generate error: {exc}')
             out_q.put({'error': f'模型调用失败：{exc}'})
@@ -378,38 +353,16 @@ class MessageChatView(APIView):
 
         # ★ 检查确认门（必须在 [DONE] 之前）★
         try:
-            snapshot = app.get_state(config)
-            pending = []
-            for task in getattr(snapshot, 'tasks', ()) or ():
-                for interrupt_item in getattr(task, 'interrupts', ()) or ():
-                    pending.append(interrupt_item.value)
+            with get_thread_lock(config['configurable']['thread_id']):
+                pending = get_pending_interrupt(app, config)
             if pending:
-                yield f'data: {json.dumps({"event": "interrupt", "payload": pending[0]}, ensure_ascii=False)}\n\n'
+                yield f'data: {json.dumps({"event": "interrupt", "payload": pending}, ensure_ascii=False)}\n\n'
         except Exception as exc:
             print(f'[chat] 检查中断失败：{exc}')
 
         yield 'data: [DONE]\n\n'
 
-        if full_output:
-            FriendMessage.objects.create(
-                friend=friend,
-                user_message=message[:500],
-                input=json.dumps(
-                    [m.model_dump() for m in inputs['messages']],
-                    ensure_ascii=False,
-                )[:10000],
-                output=full_output[:500],
-                input_token=full_usage.get('input_tokens', 0),
-                output_token=full_usage.get('output_tokens', 0),
-                total_tokens=full_usage.get('total_tokens', 0),
-            )
-
-            # 每 10 轮整理一次长期记忆；记忆更新失败不能影响这次对话
-            if FriendMessage.objects.filter(friend=friend).count() % 10 == 0:
-                try:
-                    update_memory(friend)
-                except Exception as exc:
-                    print(f'[memory] 更新失败：{exc}')
+        record_friend_message(friend, message, inputs, full_output, full_usage)
 
 
 class MessageResumeView(APIView):
@@ -434,14 +387,16 @@ class MessageResumeView(APIView):
         friend = friends.first()
 
         app = ChatGraph.create_app()
+        thread_id = f'friend-{friend.id}'
         config = {
-            'configurable': {'thread_id': f'friend-{friend.id}'},
+            'configurable': {'thread_id': thread_id},
             'recursion_limit': RECURSION_LIMIT,
             'callbacks': build_langfuse_callbacks(),
         }
 
         try:
-            result = app.invoke(Command(resume=approve), config=config)
+            with get_thread_lock(thread_id):
+                result = app.invoke(Command(resume=approve), config=config)
         except Exception as exc:
             return Response({'result': f'恢复失败：{exc}'})
 

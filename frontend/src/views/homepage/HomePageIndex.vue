@@ -96,7 +96,8 @@ onBeforeUnmount(() => {
           :character="character"
       />
     </div>
-    <div ref="sentinel-ref" class="h-2 mt-8 w-100 bg-red-500"></div>
+    <!-- 滚动加载哨兵：IntersectionObserver 触发翻页用，本身不可见 -->
+    <div ref="sentinel-ref" class="h-2 mt-8 w-100"></div>
     <div v-if="isLoading" class="text-gray-500 mt-4">加载中...</div>
     <div v-else-if="!hasCharacters" class="text-gray-500 mt-4">没有更多角色了</div>
   </div>

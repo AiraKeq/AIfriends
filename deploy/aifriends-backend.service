@@ -1,0 +1,16 @@
+[Unit]
+Description=AIFriends Django Backend
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/AIFriends/backend
+EnvironmentFile=/opt/AIFriends/.env
+# 4G 内存务必保持 1 个 Worker + 多线程，共享唯一一份 ONNX 向量模型并避免 SQLite 多进程锁竞争
+ExecStart=/opt/AIFriends/.venv/bin/gunicorn backend.wsgi:application -w 1 --threads 8 -b 127.0.0.1:8000 --timeout 120
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

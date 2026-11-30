@@ -1,0 +1,15 @@
+[Unit]
+Description=AIFriends QQ Bot (OneBot v11 Client)
+After=network.target aifriends-backend.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/AIFriends
+EnvironmentFile=/opt/AIFriends/.env
+ExecStart=/opt/AIFriends/.venv/bin/python /opt/AIFriends/qqbot/bot.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

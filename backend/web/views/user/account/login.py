@@ -39,7 +39,7 @@ class LoginViews(APIView):
                     value=str(refresh),
                     httponly=True,
                     samesite='Lax',
-                    secure=not settings.DEBUG,
+                    secure=getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
                     max_age=86400 * 7,
                     path='/api/',
                 )

@@ -87,7 +87,12 @@ function handleSearch(){
           </form>
         </div>
         <div class="navbar-end w-auto!">
-          <RouterLink v-if="user.isLogin()" :to="{name: 'create-index'}" active-class="btn-active" class="btn btn-ghost text-base mr-6">
+          <!-- ★ 三个按钮都要等「登录恢复完成」再出现 ★
+               刷新页面时 access token 是空的，App.vue 要用 cookie 里的 refresh
+               换回来，这段时间 isLogin() 还是 false —— 直接按它渲染会先闪出
+               「登录」两个字，恢复成头像后又是一跳。用 hasPulledUserInfo 挡住，
+               恢复期间右侧留空，稳定后只显示正确的那一套。 -->
+          <RouterLink v-if="user.hasPulledUserInfo && user.isLogin()" :to="{name: 'create-index'}" active-class="btn-active" class="btn btn-ghost text-base mr-6">
             <CreateIcon />
             创作
           </RouterLink>
@@ -96,7 +101,7 @@ function handleSearch(){
                中间有一瞬 isLogin() 为 true 而 id 还是 undefined。
                UserMenu 里的 RouterLink 要 params.user_id，拿到 undefined 会让
                vue-router 抛 "Missing required param"，整个 Navbar 渲染中断。 -->
-          <RouterLink v-if="!user.isLogin()"  :to="{name: 'user-account-login-index'}" active-class="btn-active" class="btn btn-ghost btn-sm text-base">
+          <RouterLink v-if="user.hasPulledUserInfo && !user.isLogin()"  :to="{name: 'user-account-login-index'}" active-class="btn-active" class="btn btn-ghost btn-sm text-base">
             登录
           </RouterLink>
           <UserMenu v-if="user.isLogin() && user.id" />

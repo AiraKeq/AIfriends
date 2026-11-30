@@ -24,6 +24,22 @@ from web.views.user.account.logout import LogoutView
 from web.views.user.account.refresh_token import RefreshTokenViews
 from web.views.user.account.register import RegisterView
 from web.views.user.profile.update import UpdateProfileView
+from web.views.user.qq_binding import (
+    QQBindingGenerateCodeView,
+    QQBindingStatusView,
+    QQBindingUnbindView,
+)
+from web.views.bot.views import (
+    BotAdminReviewView,
+    BotBindApplyView,
+    BotCharactersView,
+    BotChatResumeView,
+    BotChatView,
+    BotMemoryView,
+    BotStatusView,
+    BotSwitchCharacterView,
+    BotTTSToggleView,
+)
 
 urlpatterns = [
     path('api/user/account/login/', LoginViews.as_view()),
@@ -32,6 +48,19 @@ urlpatterns = [
     path('api/user/account/refresh_token/', RefreshTokenViews.as_view()),
     path('api/user/account/get_user_info/', GetUserInfoView.as_view()),
     path('api/user/profile/update/', UpdateProfileView.as_view()),
+    path('api/user/qq_binding/status/', QQBindingStatusView.as_view()),
+    path('api/user/qq_binding/code/', QQBindingGenerateCodeView.as_view()),
+    path('api/user/qq_binding/unbind/', QQBindingUnbindView.as_view()),
+
+    path('api/bot/bind/apply/', BotBindApplyView.as_view()),
+    path('api/bot/admin/review/', BotAdminReviewView.as_view()),
+    path('api/bot/status/', BotStatusView.as_view()),
+    path('api/bot/characters/', BotCharactersView.as_view()),
+    path('api/bot/switch/', BotSwitchCharacterView.as_view()),
+    path('api/bot/memory/', BotMemoryView.as_view()),
+    path('api/bot/tts/', BotTTSToggleView.as_view()),
+    path('api/bot/chat/', BotChatView.as_view()),
+    path('api/bot/chat/resume/', BotChatResumeView.as_view()),
 
     path('api/create/character/create/', CreateCharacterView.as_view()),
     # ★ 这里之前错绑成 UpdateProfileView,编辑角色会直接去改用户资料

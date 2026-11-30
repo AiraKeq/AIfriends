@@ -38,7 +38,7 @@ class RefreshTokenViews(APIView):
             value=data.get('refresh', refresh_token),
             httponly=True,
             samesite='Lax',
-            secure=not settings.DEBUG,
+            secure=getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
             max_age=int(settings.SIMPLE_JWT['REFRESH_TOKEN_LIFETIME'].total_seconds()),
             path='/api/',
         )

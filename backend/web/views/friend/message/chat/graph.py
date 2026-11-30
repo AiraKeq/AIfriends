@@ -14,6 +14,7 @@
     Command(resume=...) 恢复时不要重置，否则确认门之后步数被清掉。
 """
 import os
+import threading
 from pathlib import Path
 from typing import Annotated, Sequence, TypedDict
 
@@ -88,6 +89,19 @@ def build_langfuse_callbacks():
 
 CHECKPOINT_DB = Path(settings.BASE_DIR) / 'checkpoints.sqlite3'
 _CHECKPOINTER = None
+_CHECKPOINTER_INIT_LOCK = threading.Lock()
+_THREAD_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[str, threading.Lock] = {}
+
+
+def get_thread_lock(thread_id: str) -> threading.Lock:
+    """按会话 thread_id 分配互斥锁，避免多端并发读写同一线程状态撞 SQLite 锁。"""
+    with _THREAD_LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(thread_id)
+        if lock is None:
+            lock = threading.Lock()
+            _THREAD_LOCKS[thread_id] = lock
+        return lock
 
 
 def get_checkpointer():
@@ -100,13 +114,20 @@ def get_checkpointer():
     """
     global _CHECKPOINTER
     if _CHECKPOINTER is None:
-        import sqlite3
+        with _CHECKPOINTER_INIT_LOCK:
+            if _CHECKPOINTER is None:
+                import sqlite3
 
-        from langgraph.checkpoint.sqlite import SqliteSaver
+                from langgraph.checkpoint.sqlite import SqliteSaver
 
-        conn = sqlite3.connect(str(CHECKPOINT_DB), check_same_thread=False)
-        _CHECKPOINTER = SqliteSaver(conn)
-        _CHECKPOINTER.setup()   # 建表；重复调用是幂等的
+                conn = sqlite3.connect(
+                    str(CHECKPOINT_DB),
+                    check_same_thread=False,
+                    timeout=30.0,
+                )
+                conn.execute('PRAGMA journal_mode=WAL;')
+                _CHECKPOINTER = SqliteSaver(conn)
+                _CHECKPOINTER.setup()   # 建表；重复调用是幂等的
     return _CHECKPOINTER
 
 

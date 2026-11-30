@@ -4,7 +4,7 @@ import Username from "@/views/user/profile/components/Username.vue";
 import Photo from "@/views/user/profile/components/Photo.vue";
 import {useUserStore} from "@/stores/user.js";
 import Profile from "@/views/user/profile/components/Profile.vue";
-import {ref, useTemplateRef} from "vue";
+import {onMounted, ref, useTemplateRef} from "vue";
 import api from "@/js/http/api.js";
 import {base64ToFile} from "@/js/utils/base64_to_file.js";
 
@@ -14,6 +14,63 @@ const photoRef = useTemplateRef('photo-ref')
 const profileRef = useTemplateRef('profile-ref')
 const usernameRef = useTemplateRef('username-ref')
 const errorMessage = ref('')
+
+const qqBinding = ref(null)
+const bindCode = ref(null)
+const qqMessage = ref('')
+const qqLoading = ref(false)
+
+async function loadQQBinding() {
+  try {
+    const res = await api.get('/api/user/qq_binding/status/')
+    if (res.data?.result === 'success') {
+      qqBinding.value = res.data.binding
+      bindCode.value = res.data.bind_code
+    }
+  } catch (err) {
+    console.log(err)
+  }
+}
+
+async function handleGenerateBindCode() {
+  qqMessage.value = ''
+  qqLoading.value = true
+  try {
+    const res = await api.post('/api/user/qq_binding/code/')
+    if (res.data?.result === 'success') {
+      bindCode.value = { code: res.data.code, expires_at: res.data.expires_at }
+    } else {
+      qqMessage.value = res.data?.result || '生成失败'
+    }
+  } catch (err) {
+    qqMessage.value = '生成绑定码失败，请稍后重试'
+  } finally {
+    qqLoading.value = false
+  }
+}
+
+async function handleUnbindQQ() {
+  qqMessage.value = ''
+  qqLoading.value = true
+  try {
+    const res = await api.post('/api/user/qq_binding/unbind/')
+    if (res.data?.result === 'success') {
+      qqBinding.value = null
+      bindCode.value = null
+      qqMessage.value = '已解除 QQ 绑定'
+    } else {
+      qqMessage.value = res.data?.result || '解绑失败'
+    }
+  } catch (err) {
+    qqMessage.value = '解绑失败，请稍后重试'
+  } finally {
+    qqLoading.value = false
+  }
+}
+
+onMounted(() => {
+  loadQQBinding()
+})
 
 async function handleUpdate(){
   const photo = photoRef.value.myPhoto
@@ -50,7 +107,7 @@ async function handleUpdate(){
 </script>
 
 <template>
-  <div class="flex justify-center">
+  <div class="flex flex-col items-center gap-6 pb-12">
     <div class="card w-120 bg-base-200 shadow-sm mt-16">
       <div class="card-body w-120">
         <h3 class="text-lg font-bold my-4">编辑资料</h3>
@@ -64,7 +121,48 @@ async function handleUpdate(){
           <button @click="handleUpdate" class="btn btn-neutral w-60 mt-2">更新</button>
         </div>
       </div>
+    </div>
 
+    <div class="card w-120 bg-base-200 shadow-sm">
+      <div class="card-body w-120 gap-3">
+        <h3 class="text-lg font-bold">QQ 机器人绑定</h3>
+        <p class="text-xs opacity-70">
+          生成一次性绑定码后，私聊 QQ 机器人发送 <code class="px-1 py-0.5 rounded bg-base-300">/绑定 绑定码</code>，经管理员审核通过即可在 QQ 私聊使用。
+        </p>
+
+        <div v-if="qqBinding" class="text-sm space-y-1 bg-base-100 p-3 rounded-lg">
+          <div>绑定 QQ：<strong>{{ qqBinding.qq_id }}</strong></div>
+          <div>当前状态：<strong>{{ qqBinding.status_display }}</strong></div>
+          <div v-if="qqBinding.active_character">当前角色：{{ qqBinding.active_character }}</div>
+        </div>
+        <div v-else class="text-sm opacity-75">当前尚未绑定 QQ 号。</div>
+
+        <div v-if="bindCode" class="bg-base-100 p-3 rounded-lg text-sm space-y-1">
+          <div>一次性绑定码：<code class="font-bold text-base">{{ bindCode.code }}</code></div>
+          <div class="text-xs opacity-70">私聊发送：<code>/绑定 {{ bindCode.code }}</code>（有效期至 {{ bindCode.expires_at }}）</div>
+        </div>
+
+        <p v-if="qqMessage" class="text-sm text-info">{{ qqMessage }}</p>
+
+        <div class="flex gap-2 justify-center mt-1">
+          <button
+            v-if="!qqBinding || qqBinding.status !== 'approved'"
+            @click="handleGenerateBindCode"
+            :disabled="qqLoading"
+            class="btn btn-neutral btn-sm"
+          >
+            {{ bindCode ? '重新生成绑定码' : '生成绑定码' }}
+          </button>
+          <button
+            v-if="qqBinding"
+            @click="handleUnbindQQ"
+            :disabled="qqLoading"
+            class="btn btn-outline btn-error btn-sm"
+          >
+            解除绑定
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 </template>

@@ -36,16 +36,43 @@ if _env_file.get('DASHSCOPE_API_KEY'):
     os.environ['DASHSCOPE_API_KEY'] = _env_file['DASHSCOPE_API_KEY']
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _env_list(name: str, default: list[str] | None = None) -> list[str]:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return list(default or [])
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-#%_1gfge+vxl+er#x8*u%+%g=@y-ni!o=&x5two$g(eu--jk$n'
+SECRET_KEY = os.getenv(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-#%_1gfge+vxl+er#x8*u%+%g=@y-ni!o=&x5two$g(eu--jk$n',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = _env_bool('DJANGO_DEBUG', default=True)
 
-ALLOWED_HOSTS = []
+# ★ refresh_token cookie 的 Secure 标记 ★
+# 线上纯 HTTP 时，Secure cookie 会被浏览器直接丢弃 —— 页面一刷新就掉登录。
+# 用独立环境变量控制，不跟 DEBUG 绑死：HTTP 部署设 DJANGO_COOKIE_SECURE=False。
+COOKIE_SECURE = _env_bool('DJANGO_COOKIE_SECURE', default=not DEBUG)
+
+ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
+
+# QQ Bot 内部接口鉴权与管理员配置
+BOT_API_SECRET = (os.getenv('BOT_API_SECRET') or '').strip()
+ADMIN_QQ_IDS = set(_env_list('ADMIN_QQ_IDS', default=[]))
+GPT_SOVITS_API_URL = (os.getenv('GPT_SOVITS_API_URL') or '').strip().rstrip('/')
 
 
 # Application definition
@@ -161,9 +188,13 @@ SIMPLE_JWT = {
     # dual-token：access 短命（拿去请求），refresh 长命（只拿去换 access）
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    # 每次 refresh 换回一对新的，旧 refresh 立刻拉黑 —— 泄露的 refresh 只能用一次
-    'ROTATE_REFRESH_TOKENS': True,
-    'BLACKLIST_AFTER_ROTATION': True,
+    # ★ 不轮换 refresh ★
+    #   轮换的含义是每次 refresh 都拉黑旧的、发新的。但浏览器快速刷新时，
+    #   两个页面实例可能拿着同一张旧 cookie 先后请求：第一个把旧 token 拉黑，
+    #   第二个拿着已拉黑的旧 token 请求 → 401 → 前端 logout → 掉登录。
+    #   单页面内能用 isRefreshing 防并发，跨页面刷新防不住，所以直接关掉。
+    'ROTATE_REFRESH_TOKENS': False,
+    'BLACKLIST_AFTER_ROTATION': False,
     # 让 /auth/refresh/ 的响应也带用户信息，前端刷新后不必再查一次
     'TOKEN_OBTAIN_SERIALIZER': 'web.serializers.LoginSerializer',
     'AUTH_HEADER_TYPES': ('Bearer',),
@@ -173,10 +204,15 @@ SIMPLE_JWT = {
 
 CORS_ALLOW_CREDENTIALS = True
 
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-]
+CORS_ALLOWED_ORIGINS = _env_list(
+    'DJANGO_CORS_ORIGINS',
+    default=[
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+    ],
+)
+
+CSRF_TRUSTED_ORIGINS = _env_list('DJANGO_CSRF_TRUSTED_ORIGINS', default=[])
 
 # 日志：让 web.* 里的 logger.exception 真正落到控制台（含 traceback）。
 # 以前视图用裸 except 吞异常，异常永远不出现在终端里；这里补上输出通道。

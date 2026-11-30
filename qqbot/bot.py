@@ -1,0 +1,415 @@
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+
+import httpx
+import websockets
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / '.env', override=False)
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+)
+logger = logging.getLogger('aifriends.qqbot')
+
+NAPCAT_WS_URL = os.getenv('NAPCAT_WS_URL', 'ws://127.0.0.1:3001').strip()
+NAPCAT_TOKEN = os.getenv('NAPCAT_TOKEN', '').strip()
+AIFRIENDS_API_BASE = os.getenv('AIFRIENDS_API_BASE', 'http://127.0.0.1:8000').strip().rstrip('/')
+BOT_API_SECRET = os.getenv('BOT_API_SECRET', '').strip()
+ADMIN_QQ_IDS = {
+    item.strip() for item in os.getenv('ADMIN_QQ_IDS', '').split(',') if item.strip()
+}
+
+YES_WORDS = {'好', '好的', '好啊', '行', '嗯', '是', '可以', '记住', '记下', '记下来', '确认', '同意', 'yes', 'y', 'ok'}
+NO_WORDS = {'不', '不用', '不用了', '算了', '不要', '别', '别记', '否', '拒绝', 'no', 'n'}
+
+pending_memory_confirm: dict[str, dict] = {}
+
+
+def extract_plain_text(message) -> str:
+    if isinstance(message, str):
+        return message.strip()
+    if isinstance(message, list):
+        parts = []
+        for seg in message:
+            if isinstance(seg, dict) and seg.get('type') == 'text':
+                parts.append(str((seg.get('data') or {}).get('text') or ''))
+        return ''.join(parts).strip()
+    return ''
+
+
+async def send_private_msg(ws, user_id: str, text: str = '', audio_base64: str | None = None):
+    if text:
+        await ws.send(json.dumps({
+            'action': 'send_private_msg',
+            'params': {
+                'user_id': int(user_id),
+                'message': text,
+            },
+        }, ensure_ascii=False))
+    if audio_base64:
+        await ws.send(json.dumps({
+            'action': 'send_private_msg',
+            'params': {
+                'user_id': int(user_id),
+                'message': [
+                    {'type': 'record', 'data': {'file': f'base64://{audio_base64}'}},
+                ],
+            },
+        }, ensure_ascii=False))
+
+
+async def api_request(client: httpx.AsyncClient, method: str, path: str, **kwargs):
+    headers = kwargs.pop('headers', {})
+    headers['X-Bot-Secret'] = BOT_API_SECRET
+    resp = await client.request(
+        method,
+        f'{AIFRIENDS_API_BASE}{path}',
+        headers=headers,
+        timeout=90.0,
+        **kwargs,
+    )
+    try:
+        data = resp.json()
+    except Exception:
+        data = {'result': 'error', 'message': f'后端返回非 JSON（HTTP {resp.status_code}）'}
+    return resp.status_code, data
+
+
+def build_help_text(is_admin: bool) -> str:
+    lines = [
+        '【AIFriends QQ 助手指令】',
+        '/绑定 <绑定码> — 使用网站个人页生成的一次性绑定码绑定',
+        '/绑定 <用户名> <密码> — 验证网页账号后申请开通',
+        '/状态 — 查看当前绑定与角色状态',
+        '/角色列表 — 查看可聊天的角色',
+        '/切换 <角色ID或名称> — 切换当前聊天角色',
+        '/记忆 — 查看当前角色的长期记忆',
+        '/清空记忆 — 清空当前角色的长期记忆',
+        '/语音 on | /语音 off — 开关语音条回复',
+    ]
+    if is_admin:
+        lines.extend([
+            '',
+            '【管理员指令】',
+            '/待审核 — 查看待审批申请',
+            '/通过 <QQ号> [备注] — 审批通过',
+            '/拒绝 <QQ号> [备注] — 拒绝申请',
+            '/停用 <QQ号> [备注] — 停用已有权限',
+        ])
+    return '\n'.join(lines)
+
+
+async def handle_bind_command(ws, client: httpx.AsyncClient, user_id: str, args: list[str]):
+    if len(args) == 1:
+        payload = {'qq_id': user_id, 'code': args[0]}
+    elif len(args) >= 2:
+        payload = {'qq_id': user_id, 'username': args[0], 'password': ' '.join(args[1:])}
+    else:
+        await send_private_msg(
+            ws,
+            user_id,
+            '用法：\n/绑定 <网站绑定码>\n或\n/绑定 <AIFriends用户名> <密码>',
+        )
+        return
+
+    status_code, data = await api_request(client, 'POST', '/api/bot/bind/apply/', json=payload)
+    await send_private_msg(ws, user_id, data.get('message') or '申请处理异常')
+
+    if status_code == 200 and data.get('result') == 'success' and data.get('status') == 'pending':
+        notice = (
+            f'【新的 QQ 绑定申请】\n'
+            f'QQ号：{user_id}\n'
+            f'AIFriends 账号：{data.get("username")}\n'
+            f'校验方式：{data.get("verify_method")}\n'
+            f'回复：/通过 {user_id} 或 /拒绝 {user_id}'
+        )
+        for admin_qq in ADMIN_QQ_IDS:
+            if admin_qq != user_id:
+                await send_private_msg(ws, admin_qq, notice)
+
+
+async def handle_admin_command(
+    ws,
+    client: httpx.AsyncClient,
+    admin_qq: str,
+    cmd: str,
+    args: list[str],
+):
+    action_map = {
+        '/待审核': 'list_pending',
+        '/通过': 'approve',
+        '/拒绝': 'reject',
+        '/停用': 'revoke',
+    }
+    action = action_map[cmd]
+    payload = {'admin_qq_id': admin_qq, 'action': action}
+    if action != 'list_pending':
+        if not args:
+            await send_private_msg(ws, admin_qq, f'用法：{cmd} <目标QQ号> [备注]')
+            return
+        payload['target_qq_id'] = args[0]
+        if len(args) > 1:
+            payload['note'] = ' '.join(args[1:])
+
+    status_code, data = await api_request(client, 'POST', '/api/bot/admin/review/', json=payload)
+    if status_code != 200 or data.get('result') != 'success':
+        await send_private_msg(ws, admin_qq, data.get('message') or '审批操作失败')
+        return
+
+    if action == 'list_pending':
+        pending = data.get('pending') or []
+        if not pending:
+            await send_private_msg(ws, admin_qq, '当前没有待审核的 QQ 绑定申请。')
+            return
+        lines = ['【待审核申请列表】']
+        for item in pending:
+            lines.append(
+                f'- QQ: {item["qq_id"]} | 账号: {item["username"]} '
+                f'| {item["verify_method"]} | {item["create_time"]}'
+            )
+        await send_private_msg(ws, admin_qq, '\n'.join(lines))
+        return
+
+    target_qq = data['qq_id']
+    username = data['username']
+    status_display = data['status_display']
+    await send_private_msg(ws, admin_qq, f'已处理：QQ {target_qq}（{username}）-> {status_display}')
+
+    if action == 'approve':
+        await send_private_msg(
+            ws,
+            target_qq,
+            f'你的 AIFriends（{username}）QQ 私聊权限已审核通过！\n'
+            '现在可以直接发消息聊天，或发送 /角色列表 查看可用角色。',
+        )
+    elif action == 'reject':
+        await send_private_msg(
+            ws,
+            target_qq,
+            '你的 QQ 私聊绑定申请未通过管理员审核，暂时请使用 AIFriends 网页端。',
+        )
+
+
+async def handle_user_command(
+    ws,
+    client: httpx.AsyncClient,
+    user_id: str,
+    cmd: str,
+    args: list[str],
+):
+    if cmd == '/状态':
+        code, data = await api_request(client, 'GET', '/api/bot/status/', params={'qq_id': user_id})
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '查询失败')
+            return
+        tts_text = '开启' if data.get('tts_enabled') else '关闭'
+        await send_private_msg(
+            ws,
+            user_id,
+            f'账号：{data.get("username")}\n'
+            f'当前角色：{data.get("active_character") or "未选择"}\n'
+            f'语音回复：{tts_text}',
+        )
+        return
+
+    if cmd == '/角色列表':
+        code, data = await api_request(client, 'GET', '/api/bot/characters/', params={'qq_id': user_id})
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '获取角色失败')
+            return
+        chars = data.get('characters') or []
+        if not chars:
+            await send_private_msg(ws, user_id, '网站内暂无角色，请先在 AIFriends 网页端创建。')
+            return
+        lines = ['【可用角色列表】']
+        for c in chars:
+            tag = ' [当前]' if c.get('is_active') else (' [好友]' if c.get('is_friend') else '')
+            lines.append(f'{c["id"]}. {c["name"]}（作者：{c["author"]}）{tag}')
+        lines.append('\n发送：/切换 <ID或角色名>')
+        await send_private_msg(ws, user_id, '\n'.join(lines))
+        return
+
+    if cmd == '/切换':
+        if not args:
+            await send_private_msg(ws, user_id, '用法：/切换 <角色ID或角色名>')
+            return
+        pending_memory_confirm.pop(user_id, None)
+        code, data = await api_request(
+            client,
+            'POST',
+            '/api/bot/switch/',
+            json={'qq_id': user_id, 'target': ' '.join(args)},
+        )
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '切换失败')
+            return
+        await send_private_msg(ws, user_id, f'已切换到角色「{data["character_name"]}」，直接发消息即可聊天。')
+        return
+
+    if cmd in ('/记忆', '/清空记忆'):
+        action = 'clear' if cmd == '/清空记忆' else 'get'
+        code, data = await api_request(
+            client,
+            'POST',
+            '/api/bot/memory/',
+            json={'qq_id': user_id, 'action': action},
+        )
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '操作失败')
+            return
+        if action == 'clear':
+            await send_private_msg(ws, user_id, data.get('message'))
+        else:
+            await send_private_msg(
+                ws,
+                user_id,
+                f'【{data.get("character_name")} 长期记忆】\n{data.get("memory")}',
+            )
+        return
+
+    if cmd == '/语音':
+        flag = (args[0].lower() if args else '')
+        if flag not in ('on', 'off', '开', '关'):
+            await send_private_msg(ws, user_id, '用法：/语音 on 或 /语音 off')
+            return
+        enabled = flag in ('on', '开')
+        code, data = await api_request(
+            client,
+            'POST',
+            '/api/bot/tts/',
+            json={'qq_id': user_id, 'enabled': enabled},
+        )
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '设置失败')
+            return
+        await send_private_msg(ws, user_id, f'已{"开启" if data.get("tts_enabled") else "关闭"}语音条回复。')
+
+
+async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
+    if user_id in pending_memory_confirm:
+        normalized = text.strip().lower().rstrip('。.!！~')
+        if normalized in YES_WORDS:
+            approve = True
+        elif normalized in NO_WORDS:
+            approve = False
+        else:
+            fact = pending_memory_confirm[user_id].get('fact', '')
+            await send_private_msg(
+                ws,
+                user_id,
+                f'正在等待你确认是否记住：「{fact}」\n请回复「记住」或「不用」。',
+            )
+            return
+
+        pending_memory_confirm.pop(user_id, None)
+        code, data = await api_request(
+            client,
+            'POST',
+            '/api/bot/chat/resume/',
+            json={'qq_id': user_id, 'approve': approve},
+        )
+        if code != 200:
+            await send_private_msg(ws, user_id, data.get('message') or '恢复对话失败')
+            return
+        if data.get('interrupt'):
+            pending_memory_confirm[user_id] = data['interrupt']
+        reply = data.get('content') or ('已记住。' if approve else '好的，不会保存。')
+        await send_private_msg(ws, user_id, reply, data.get('audio_base64'))
+        return
+
+    code, data = await api_request(
+        client,
+        'POST',
+        '/api/bot/chat/',
+        json={'qq_id': user_id, 'message': text},
+    )
+    if code != 200:
+        await send_private_msg(ws, user_id, data.get('message') or '对话失败')
+        return
+
+    interrupt_payload = data.get('interrupt')
+    reply = (data.get('content') or '').strip()
+    if interrupt_payload:
+        pending_memory_confirm[user_id] = interrupt_payload
+        if not reply:
+            reply = f'是否需要我记住这件事：「{interrupt_payload.get("fact", "")}」？（请回复「记住」或「不用」）'
+
+    if reply:
+        await send_private_msg(ws, user_id, reply, data.get('audio_base64'))
+
+
+async def dispatch_event(ws, client: httpx.AsyncClient, event: dict):
+    if event.get('post_type') != 'message' or event.get('message_type') != 'private':
+        return
+    if str(event.get('user_id') or '') == str(event.get('self_id') or ''):
+        return
+
+    user_id = str(event.get('user_id') or '').strip()
+    text = extract_plain_text(event.get('message'))
+    if not user_id or not text:
+        return
+
+    if text.startswith('/'):
+        parts = text.split()
+        cmd = parts[0]
+        args = parts[1:]
+
+        if cmd in ('/帮助', '/help'):
+            await send_private_msg(ws, user_id, build_help_text(user_id in ADMIN_QQ_IDS))
+            return
+        if cmd == '/绑定':
+            await handle_bind_command(ws, client, user_id, args)
+            return
+        if cmd in ('/待审核', '/通过', '/拒绝', '/停用'):
+            await handle_admin_command(ws, client, user_id, cmd, args)
+            return
+        if cmd in ('/状态', '/角色列表', '/切换', '/记忆', '/清空记忆', '/语音'):
+            await handle_user_command(ws, client, user_id, cmd, args)
+            return
+
+    await handle_chat(ws, client, user_id, text)
+
+
+async def run_bot():
+    if not BOT_API_SECRET:
+        raise RuntimeError('请先在 .env 中设置 BOT_API_SECRET')
+
+    headers = {}
+    if NAPCAT_TOKEN:
+        headers['Authorization'] = f'Bearer {NAPCAT_TOKEN}'
+
+    backoff = 2
+    async with httpx.AsyncClient() as client:
+        while True:
+            try:
+                logger.info('正在连接 NapCat OneBot WS: %s', NAPCAT_WS_URL)
+                async with websockets.connect(
+                    NAPCAT_WS_URL,
+                    additional_headers=headers or None,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    max_size=None,
+                ) as ws:
+                    logger.info('NapCat OneBot WS 连接成功')
+                    backoff = 2
+                    async for raw in ws:
+                        try:
+                            event = json.loads(raw)
+                        except Exception:
+                            continue
+                        if isinstance(event, dict) and 'post_type' in event:
+                            asyncio.create_task(dispatch_event(ws, client, event))
+            except Exception as exc:
+                logger.warning('WS 连接断开 (%s)，%d 秒后重连...', exc, backoff)
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 30)
+
+
+if __name__ == '__main__':
+    asyncio.run(run_bot())

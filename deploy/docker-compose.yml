@@ -1,0 +1,20 @@
+services:
+  napcat:
+    image: mlikiowa/napcat-docker:latest
+    container_name: aifriends-napcat
+    restart: unless-stopped
+    environment:
+      - NAPCAT_UID=0
+      - NAPCAT_GID=0
+    ports:
+      # OneBot v11 WebSocket（只绑本地回环，不对外暴露）
+      - "127.0.0.1:3001:3001"
+      # NapCat WebUI（首次扫码登录用；建议用 SSH 隧道或安全组限流访问）
+      - "127.0.0.1:6099:6099"
+    volumes:
+      - ./napcat_config:/app/napcat/config
+      - ./napcat_qq:/app/.config/QQ
+    deploy:
+      resources:
+        limits:
+          memory: 1200M
