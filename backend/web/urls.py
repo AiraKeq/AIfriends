@@ -30,6 +30,9 @@ from web.views.user.account.login import LoginViews
 from web.views.user.account.logout import LogoutView
 from web.views.user.account.refresh_token import RefreshTokenViews
 from web.views.user.account.register import RegisterView
+from web.views.user.follow import FollowListView, FollowToggleView, UserPrivacyView
+from web.views.user.profile.backgrounds import UserBackgroundsView
+from web.views.user.profile.space_background import UpdateSpaceBackgroundView
 from web.views.user.profile.update import UpdateProfileView
 from web.views.user.qq_binding import (
     QQBindingGenerateCodeView,
@@ -55,6 +58,11 @@ urlpatterns = [
     path('api/user/account/refresh_token/', RefreshTokenViews.as_view()),
     path('api/user/account/get_user_info/', GetUserInfoView.as_view()),
     path('api/user/profile/update/', UpdateProfileView.as_view()),
+    path('api/user/profile/space_background/', UpdateSpaceBackgroundView.as_view()),
+    path('api/user/backgrounds/', UserBackgroundsView.as_view()),
+    path('api/user/privacy/', UserPrivacyView.as_view()),
+    path('api/user/follow/toggle/', FollowToggleView.as_view()),
+    path('api/user/follow/list/', FollowListView.as_view()),
     path('api/user/qq_binding/status/', QQBindingStatusView.as_view()),
     path('api/user/qq_binding/code/', QQBindingGenerateCodeView.as_view()),
     path('api/user/qq_binding/unbind/', QQBindingUnbindView.as_view()),

@@ -3,6 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from web.models.character import Character
+from web.models.follow import UserFollow
 from web.models.user import UserProfile
 
 
@@ -36,6 +37,17 @@ class GetListCharacterView(APIView):
                         'photo': request.build_absolute_uri(author.photo.url),
                     }
                 })
+            is_me = request.user.is_authenticated and request.user.id == user.id
+            is_following = (
+                request.user.is_authenticated
+                and not is_me
+                and UserFollow.objects.filter(
+                    follower__user=request.user,
+                    following=user_profile,
+                ).exists()
+            )
+            following_count = UserFollow.objects.filter(follower=user_profile).count()
+            followers_count = UserFollow.objects.filter(following=user_profile).count()
             return Response({
                 'result': 'success',
                 'user_profile': {
@@ -43,6 +55,22 @@ class GetListCharacterView(APIView):
                     'username': user.username,
                     'profile': user_profile.profile,
                     'photo': request.build_absolute_uri(user_profile.photo.url),
+                    'space_background': (
+                        request.build_absolute_uri(user_profile.space_background.url)
+                        if user_profile.space_background
+                        else ''
+                    ),
+                    'space_bg_mode': user_profile.space_bg_mode,
+                    'space_bg_pos_y': user_profile.space_bg_pos_y,
+                    'space_bg_opacity': user_profile.space_bg_opacity,
+                    'following_count': following_count,
+                    'followers_count': followers_count,
+                    'is_following': is_following,
+                    'is_me': is_me,
+                    'show_following': user_profile.show_following,
+                    'show_followers': user_profile.show_followers,
+                    'can_view_following': is_me or user_profile.show_following,
+                    'can_view_followers': is_me or user_profile.show_followers,
                 },
                 'characters': characters,
             })

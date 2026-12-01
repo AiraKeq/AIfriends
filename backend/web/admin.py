@@ -1,7 +1,8 @@
 from django.contrib import admin
 from django.utils.timezone import now
-from web.models.user import UserProfile
+from web.models.user import UserBackground, UserProfile
 from web.models.character import Character
+from web.models.follow import UserFollow
 from web.models.friend import Friend, FriendMessage
 from web.models.notification import Notification, SystemAnnouncement, notify_qq_binding_review
 from web.models.prompt import SystemPrompt
@@ -10,7 +11,21 @@ from web.models.qq import QQBindCode, QQBinding
 
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'show_following', 'show_followers', 'update_time')
     raw_id_fields = ('user',)    # 逗号千万别删
+
+
+@admin.register(UserBackground)
+class UserBackgroundAdmin(admin.ModelAdmin):
+    list_display = ('user_profile', 'page_key', 'opacity', 'pos_y', 'update_time')
+    list_filter = ('page_key',)
+    raw_id_fields = ('user_profile',)
+
+
+@admin.register(UserFollow)
+class UserFollowAdmin(admin.ModelAdmin):
+    list_display = ('follower', 'following', 'create_time')
+    raw_id_fields = ('follower', 'following')
 
 
 @admin.register(Character)

@@ -26,18 +26,25 @@ import FriendIcon from "@/components/navbar/icons/FriendIcon.vue";
 import CreateIcon from "@/components/navbar/icons/CreateIcon.vue";
 import NotificationIcon from "@/components/navbar/icons/NotificationIcon.vue";
 import SearchIcon from "@/components/navbar/icons/SearchIcon.vue";
+import BackgroundIcon from "@/components/navbar/icons/BackgroundIcon.vue";
 import {useRouter,useRoute} from "vue-router";
 import {useUserStore} from "@/stores/user.js";
 import {useNotificationStore} from "@/stores/notification.js";
+import {useSpaceBgStore} from "@/stores/spaceBg.js";
 import UserMenu from "@/components/navbar/UserMenu.vue";
 import ThemeToggle from "@/components/navbar/ThemeToggle.vue";
-import {onBeforeUnmount, onMounted, ref, watch} from "vue";
+import BackgroundSettingsModal from "@/components/navbar/BackgroundSettingsModal.vue";
+import {computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from "vue";
 
 const user = useUserStore()
 const notificationStore = useNotificationStore()
+const spaceBgStore = useSpaceBgStore()
+const bgModalRef = useTemplateRef('bg-modal-ref')
 const searchQuery = ref()
 const router = useRouter()
 const route = useRoute()
+
+const activeBg = computed(() => spaceBgStore.resolveForRoute(route.name))
 // 侧栏四个入口：路径、图标、文案
 const DRAWER_ITEMS = [
   { name: "homepage-index", label: "首页", icon: HomepageIcon },
@@ -95,9 +102,25 @@ function handleSearch(){
 
 <template>
   <div>
-    <div class="flex h-dvh flex-col overflow-hidden bg-base-100">
+    <div class="relative flex h-dvh flex-col overflow-hidden bg-base-100">
+      <!-- 整页淡化背景：覆盖顶栏、侧边栏与内容区全屏视口（按单页面 > 全局优先级解析） -->
+      <img
+        v-if="activeBg"
+        :src="activeBg.url"
+        alt=""
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover"
+        :style="{
+          objectPosition: `center ${activeBg.posY}%`,
+          opacity: activeBg.opacity / 100,
+        }"
+      >
+
       <!-- 顶栏：贯穿全宽，不属于抽屉 -->
-      <nav class="navbar relative z-20 w-full shrink-0 gap-2 bg-base-100 shadow-sm">
+      <nav
+        class="navbar relative z-20 w-full shrink-0 gap-2 transition-colors"
+        :class="activeBg ? 'bg-base-100/55 backdrop-blur-xs border-b border-base-content/10' : 'bg-base-100 shadow-sm'"
+      >
         <div class="navbar-start w-auto!">
           <label for="my-drawer-4" aria-label="展开或收起侧边栏" class="btn btn-square btn-ghost btn-sm">
             <MenuIcon />
@@ -123,6 +146,16 @@ function handleSearch(){
             </button>
           </form>
           <ThemeToggle />
+          <button
+            v-if="user.hasPulledUserInfo && user.isLogin()"
+            type="button"
+            @click="bgModalRef?.open()"
+            aria-label="个性化"
+            title="个性化"
+            class="btn btn-ghost btn-circle shrink-0 overflow-visible"
+          >
+            <BackgroundIcon />
+          </button>
         </div>
         <div class="navbar-end w-auto!">
           <!-- ★ 三个按钮都要等「登录恢复完成」再出现 ★
@@ -147,7 +180,7 @@ function handleSearch(){
       </nav>
 
       <!-- 抽屉：只占顶栏下面剩下的高度 -->
-      <div class="drawer min-h-0 flex-1 lg:drawer-open">
+      <div class="drawer relative z-10 min-h-0 flex-1 lg:drawer-open">
         <input id="my-drawer-4" type="checkbox" class="drawer-toggle">
         <div class="drawer-content flex min-h-0 flex-col">
           <main class="min-h-0 flex-1 overflow-y-auto">
@@ -156,7 +189,10 @@ function handleSearch(){
         </div>
         <div class="drawer-side z-30 max-lg:top-16 max-lg:h-[calc(100dvh-4rem)] lg:h-full is-drawer-close:overflow-visible">
           <label for="my-drawer-4" aria-label="收起侧边栏" class="drawer-overlay"></label>
-          <div class="flex min-h-full flex-col bg-base-200 is-drawer-close:w-18 is-drawer-open:w-54">
+          <div
+            class="flex min-h-full flex-col transition-colors is-drawer-close:w-18 is-drawer-open:w-54"
+            :class="activeBg ? 'max-lg:bg-base-200/95 lg:bg-base-200/45 lg:backdrop-blur-xs lg:border-r lg:border-base-content/10' : 'bg-base-200'"
+          >
             <ul class="menu w-full grow">
               <li v-for="item in DRAWER_ITEMS" :key="item.name">
                 <RouterLink
@@ -186,5 +222,6 @@ function handleSearch(){
         </div>
       </div>
     </div>
+    <BackgroundSettingsModal ref="bg-modal-ref" />
   </div>
 </template>

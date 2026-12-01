@@ -1,15 +1,17 @@
 from .chat import Conversation, Message
 from .character import Character
+from .follow import UserFollow
 from .friend import Friend, FriendMessage
 from .notification import Notification, SystemAnnouncement
 from .prompt import SystemPrompt
 from .qq import QQBindCode, QQBinding
-from .user import UserProfile
+from .user import UserBackground, UserProfile
 
 __all__ = [
     'Conversation',
     'Message',
     'Character',
+    'UserFollow',
     'Friend',
     'FriendMessage',
     'Notification',
@@ -17,5 +19,6 @@ __all__ = [
     'SystemPrompt',
     'QQBindCode',
     'QQBinding',
+    'UserBackground',
     'UserProfile',
 ]

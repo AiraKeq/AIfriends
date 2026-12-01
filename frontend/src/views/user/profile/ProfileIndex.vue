@@ -20,6 +20,49 @@ const bindCode = ref(null)
 const qqMessage = ref('')
 const qqLoading = ref(false)
 
+const showFollowing = ref(user.showFollowing)
+const showFollowers = ref(user.showFollowers)
+const privacyLoading = ref(false)
+const privacyMessage = ref('')
+
+async function loadPrivacySettings() {
+  try {
+    const res = await api.get('/api/user/privacy/')
+    if (res.data?.result === 'success') {
+      showFollowing.value = res.data.show_following
+      showFollowers.value = res.data.show_followers
+      user.showFollowing = res.data.show_following
+      user.showFollowers = res.data.show_followers
+    }
+  } catch (err) {
+    console.log(err)
+  }
+}
+
+async function handlePrivacyChange() {
+  privacyMessage.value = ''
+  privacyLoading.value = true
+  try {
+    const res = await api.post('/api/user/privacy/', {
+      show_following: showFollowing.value,
+      show_followers: showFollowers.value,
+    })
+    if (res.data?.result === 'success') {
+      showFollowing.value = res.data.show_following
+      showFollowers.value = res.data.show_followers
+      user.showFollowing = res.data.show_following
+      user.showFollowers = res.data.show_followers
+      privacyMessage.value = '隐私设置已保存'
+    } else {
+      privacyMessage.value = res.data?.result || '保存失败'
+    }
+  } catch (err) {
+    privacyMessage.value = '保存隐私设置失败，请稍后重试'
+  } finally {
+    privacyLoading.value = false
+  }
+}
+
 async function loadQQBinding() {
   try {
     const res = await api.get('/api/user/qq_binding/status/')
@@ -70,6 +113,7 @@ async function handleUnbindQQ() {
 
 onMounted(() => {
   loadQQBinding()
+  loadPrivacySettings()
 })
 
 async function handleUpdate(){
@@ -162,6 +206,39 @@ async function handleUpdate(){
             解除绑定
           </button>
         </div>
+      </div>
+    </div>
+
+    <div id="privacy" class="card w-120 bg-base-200 shadow-sm">
+      <div class="card-body w-120 gap-3">
+        <h3 class="text-lg font-bold">隐私设置</h3>
+        <p class="text-xs opacity-70">
+          控制其他用户查看你的个人主页时，是否允许查看具体关注了谁或有哪些粉丝（关注与粉丝数量始终展示）。
+        </p>
+
+        <label class="label cursor-pointer justify-between bg-base-100 px-3 py-2.5 rounded-lg">
+          <span class="text-sm font-medium">允许他人查看我的关注列表</span>
+          <input
+            v-model="showFollowing"
+            type="checkbox"
+            class="toggle toggle-neutral toggle-sm"
+            :disabled="privacyLoading"
+            @change="handlePrivacyChange"
+          />
+        </label>
+
+        <label class="label cursor-pointer justify-between bg-base-100 px-3 py-2.5 rounded-lg">
+          <span class="text-sm font-medium">允许他人查看我的粉丝列表</span>
+          <input
+            v-model="showFollowers"
+            type="checkbox"
+            class="toggle toggle-neutral toggle-sm"
+            :disabled="privacyLoading"
+            @change="handlePrivacyChange"
+          />
+        </label>
+
+        <p v-if="privacyMessage" class="text-sm text-info">{{ privacyMessage }}</p>
       </div>
     </div>
   </div>
