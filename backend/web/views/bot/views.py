@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from web.models.character import Character
 from web.models.friend import Friend
+from web.models.notification import notify_qq_binding_review
 from web.models.qq import QQBindCode, QQBinding
 from web.models.user import UserProfile
 from web.views.friend.message.chat.service import (
@@ -300,12 +301,16 @@ class BotAdminReviewView(BotBaseAPIView):
         if binding is None:
             return Response({'result': 'error', 'message': f'未找到 QQ {target_qq_id} 的绑定记录'}, status=404)
 
+        prev_status = binding.status
         current = now()
         binding.status = status_map[action]
         binding.reviewed_at = current
         binding.review_note = note
         binding.update_time = current
         binding.save(update_fields=['status', 'reviewed_at', 'review_note', 'update_time'])
+
+        if binding.status != prev_status:
+            notify_qq_binding_review(binding, status=binding.status, note=note)
 
         return Response({
             'result': 'success',

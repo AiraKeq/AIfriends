@@ -7,6 +7,13 @@ from web.views.friend.message.chat.chat import MessageChatView, MessageResumeVie
 from web.views.friend.message.asr.asr import ASRView
 from web.views.friend.message.get_history import GetHistoryView
 from web.views.homepage.index import HomepageIndexView
+from web.views.notification.views import (
+    NotificationListView,
+    NotificationMarkReadView,
+    NotificationRemoveView,
+    NotificationSendView,
+    NotificationUnreadCountView,
+)
 from web.views.create.character.create import CreateCharacterView
 from web.views.create.character.get_list import GetListCharacterView
 from web.views.create.character.get_single import GetSingleCharacterView
@@ -82,6 +89,12 @@ urlpatterns = [
     path('api/friend/message/chat/resume/',MessageResumeView.as_view()),
     path('api/friend/message/asr/asr/',ASRView.as_view()),
     path('api/friend/message/get_history/',GetHistoryView.as_view()),
+
+    path('api/notification/unread_count/', NotificationUnreadCountView.as_view()),
+    path('api/notification/get_list/', NotificationListView.as_view()),
+    path('api/notification/read/', NotificationMarkReadView.as_view()),
+    path('api/notification/remove/', NotificationRemoveView.as_view()),
+    path('api/notification/send/', NotificationSendView.as_view()),
     path('', index),
 
     # 管理后台交给 Django，前端兜底不要接住 /admin。

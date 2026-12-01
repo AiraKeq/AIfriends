@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user.js'
 import api from "@/js/http/api.js";
 
@@ -8,6 +8,7 @@ const user = useUserStore()
 
 
 const router = useRouter()
+const route = useRoute()
 const username = ref('')
 const password = ref('')
 const errorMessage = ref('')
@@ -28,9 +29,14 @@ async function handleLogin(){
       if(data.result === 'success'){
         user.setAccessToken(data.access)
         user.setUserInfo(data)
-        router.push({
-          name: 'homepage-index'
-        })
+        // 登录前是「点角色卡片被拦下来的」，就跳回那一页；
+        // 直接从导航栏点进来的（没有 redirect）才回首页。
+        const redirect = route.query.redirect
+        if (typeof redirect === 'string' && redirect.startsWith('/')) {
+          await router.replace(redirect)
+        } else {
+          await router.push({ name: 'homepage-index' })
+        }
       }else{
         errorMessage.value = data.result
       }

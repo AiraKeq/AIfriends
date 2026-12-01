@@ -24,22 +24,59 @@ import MenuIcon from "@/components/navbar/icons/MenuIcon.vue";
 import HomepageIcon from "@/components/navbar/icons/HomepageIcon.vue";
 import FriendIcon from "@/components/navbar/icons/FriendIcon.vue";
 import CreateIcon from "@/components/navbar/icons/CreateIcon.vue";
+import NotificationIcon from "@/components/navbar/icons/NotificationIcon.vue";
 import SearchIcon from "@/components/navbar/icons/SearchIcon.vue";
 import {useRouter,useRoute} from "vue-router";
 import {useUserStore} from "@/stores/user.js";
+import {useNotificationStore} from "@/stores/notification.js";
 import UserMenu from "@/components/navbar/UserMenu.vue";
-import {ref, watch} from "vue";
+import ThemeToggle from "@/components/navbar/ThemeToggle.vue";
+import {onBeforeUnmount, onMounted, ref, watch} from "vue";
 
 const user = useUserStore()
+const notificationStore = useNotificationStore()
 const searchQuery = ref()
 const router = useRouter()
 const route = useRoute()
-// 侧栏三个入口：路径、图标、文案、折叠时的提示语
+// 侧栏四个入口：路径、图标、文案
 const DRAWER_ITEMS = [
   { name: "homepage-index", label: "首页", icon: HomepageIcon },
   { name: "friend-index", label: "好友", icon: FriendIcon },
   { name: "create-index", label: "创作", icon: CreateIcon },
+  { name: "notification-index", label: "通知", icon: NotificationIcon, isNotification: true },
 ];
+
+let unreadPollTimer = null
+
+function syncUnreadCount() {
+  if (user.isLogin()) {
+    notificationStore.fetchUnreadCount()
+  } else {
+    notificationStore.reset()
+  }
+}
+
+watch(
+  () => user.accessToken,
+  () => {
+    syncUnreadCount()
+  },
+  { immediate: true }
+)
+
+onMounted(() => {
+  unreadPollTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible' && user.isLogin()) {
+      notificationStore.fetchUnreadCount()
+    }
+  }, 60000)
+})
+
+onBeforeUnmount(() => {
+  if (unreadPollTimer !== null) {
+    clearInterval(unreadPollTimer)
+  }
+})
 
 watch(()=> route.query.q,newQ => {
   searchQuery.value = newQ || ''
@@ -74,8 +111,8 @@ function handleSearch(){
              居中必须用 justify-center，别改用子元素的 mx-auto —— 实测在 .drawer
              这个 grid 容器里，grid 的 justify-items:start 会把这一格钉在左边，
              auto 外边距拿不到剩余空间，搜索框会停在最左（量到 x=160，应该是 389）。 -->
-        <div class="navbar-center min-w-0 flex-1 justify-center  px-2 sm:px-6">
-          <form @submit.prevent="handleSearch" class="join w-full max-w-2xl">
+        <div class="navbar-center min-w-0 flex-1 justify-center gap-2 sm:gap-3 px-2 sm:px-6">
+          <form @submit.prevent="handleSearch" class="join min-w-0 flex-1 max-w-2xl">
             <input v-model="searchQuery" type="search" class="input join-item w-full" placeholder="搜索你感兴趣的内容">
             <!-- overflow-visible 不能删：<button> 自己也算 overflow:hidden 的一份子，
                  图标只要贴到边，缩放/取整时就会缺一块。图标组件里也放开了 svg 的。
@@ -85,6 +122,7 @@ function handleSearch(){
               搜索
             </button>
           </form>
+          <ThemeToggle />
         </div>
         <div class="navbar-end w-auto!">
           <!-- ★ 三个按钮都要等「登录恢复完成」再出现 ★
@@ -123,11 +161,24 @@ function handleSearch(){
               <li v-for="item in DRAWER_ITEMS" :key="item.name">
                 <RouterLink
                   :to="{ name: item.name }"
+                  active-class="menu-active"
                   class="is-drawer-close:tooltip is-drawer-close:tooltip-right lg:is-drawer-close:tooltip lg:is-drawer-close:tooltip-open lg:is-drawer-close:tooltip-right min-h-12"
-                  :data-tip="item.label"
+                  :data-tip="item.isNotification && notificationStore.unreadCount > 0 ? `${item.label} (${notificationStore.unreadCount})` : item.label"
                 >
-                  <component :is="item.icon" />
+                  <span class="relative inline-flex shrink-0">
+                    <component :is="item.icon" />
+                    <span
+                      v-if="item.isNotification && notificationStore.unreadCount > 0"
+                      class="is-drawer-open:hidden absolute -top-0.5 -right-0.5 size-2 rounded-full bg-error"
+                    ></span>
+                  </span>
                   <span class="is-drawer-close:hidden ml-1 whitespace-nowrap">{{ item.label }}</span>
+                  <span
+                    v-if="item.isNotification && notificationStore.unreadCount > 0"
+                    class="is-drawer-close:hidden badge badge-error badge-xs ml-auto"
+                  >
+                    {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+                  </span>
                 </RouterLink>
               </li>
             </ul>

@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from web.models.character import Character
 from web.models.friend import Friend
+from web.models.notification import Notification, SystemAnnouncement
 from web.models.qq import QQBindCode, QQBinding
 from web.models.user import UserProfile
 
@@ -181,3 +182,109 @@ class QQBindingAndBotAPITests(TestCase):
         self.assertEqual(mem_clear.status_code, 200)
         friend.refresh_from_db()
         self.assertEqual(friend.memory, '')
+
+
+@override_settings(
+    BOT_API_SECRET='test-bot-secret',
+    ADMIN_QQ_IDS={'999999'},
+)
+class NotificationAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user1 = User.objects.create_user(username='alice', password='StrongPassword123')
+        self.profile1 = UserProfile.objects.create(user=self.user1)
+        self.user2 = User.objects.create_user(username='bob', password='StrongPassword123')
+        self.profile2 = UserProfile.objects.create(user=self.user2)
+        self.staff = User.objects.create_user(
+            username='admin',
+            password='StrongPassword123',
+            is_staff=True,
+        )
+        UserProfile.objects.create(user=self.staff)
+
+    def test_qq_review_creates_notification_for_user(self):
+        QQBinding.objects.create(
+            qq_id='50005',
+            user_profile=self.profile1,
+            status=QQBinding.STATUS_PENDING,
+        )
+        resp = self.client.post(
+            '/api/bot/admin/review/',
+            {'admin_qq_id': '999999', 'action': 'approve', 'target_qq_id': '50005'},
+            format='json',
+            HTTP_X_BOT_SECRET='test-bot-secret',
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        notices = Notification.objects.filter(recipient=self.profile1)
+        self.assertEqual(notices.count(), 1)
+        notice = notices.first()
+        self.assertEqual(notice.category, Notification.CATEGORY_QQ_BIND)
+        self.assertFalse(notice.is_read)
+        self.assertEqual(notice.link, '/user/profile/')
+
+    def test_system_announcement_broadcast_and_user_isolation(self):
+        announcement = SystemAnnouncement.objects.create(
+            title='系统维护通知',
+            content='今晚 23:00 进行例行维护。',
+            is_published=True,
+        )
+        sent_count = announcement.publish_to_all_users()
+        self.assertEqual(sent_count, 3)
+
+        # 重复调用不应重复发送
+        self.assertEqual(announcement.publish_to_all_users(), 0)
+
+        # alice 查看未读数与列表并标记已读
+        self.client.force_authenticate(user=self.user1)
+        unread_resp = self.client.get('/api/notification/unread_count/')
+        self.assertEqual(unread_resp.status_code, 200)
+        self.assertEqual(unread_resp.json()['unread_count'], 1)
+
+        list_resp = self.client.get('/api/notification/get_list/')
+        self.assertEqual(list_resp.status_code, 200)
+        items = list_resp.json()['notifications']
+        self.assertEqual(len(items), 1)
+        notice_id = items[0]['id']
+
+        # bob 不能操作 alice 的通知
+        self.client.force_authenticate(user=self.user2)
+        bob_read = self.client.post('/api/notification/read/', {'notification_id': notice_id}, format='json')
+        self.assertEqual(bob_read.status_code, 404)
+
+        # alice 自己标为已读
+        self.client.force_authenticate(user=self.user1)
+        alice_read = self.client.post('/api/notification/read/', {'notification_id': notice_id}, format='json')
+        self.assertEqual(alice_read.status_code, 200)
+        self.assertEqual(alice_read.json()['unread_count'], 0)
+
+        # 筛选未读应为空
+        unread_list = self.client.get('/api/notification/get_list/', {'filter': 'unread'})
+        self.assertEqual(len(unread_list.json()['notifications']), 0)
+
+        # 删除通知
+        del_resp = self.client.post('/api/notification/remove/', {'notification_id': notice_id}, format='json')
+        self.assertEqual(del_resp.status_code, 200)
+        self.assertEqual(Notification.objects.filter(recipient=self.profile1).count(), 0)
+
+    def test_admin_send_notification_endpoint(self):
+        # 普通用户无权调用管理员发送接口
+        self.client.force_authenticate(user=self.user1)
+        forbidden = self.client.post(
+            '/api/notification/send/',
+            {'title': '越权通知', 'content': 'test'},
+            format='json',
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+        # 管理员定向发送给 bob
+        self.client.force_authenticate(user=self.staff)
+        ok = self.client.post(
+            '/api/notification/send/',
+            {'title': '定向通知', 'content': '欢迎使用 AIFriends', 'user_id': self.user2.id},
+            format='json',
+        )
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.json()['sent_count'], 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.profile2).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=self.profile1).count(), 0)

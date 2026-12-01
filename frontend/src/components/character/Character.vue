@@ -43,8 +43,10 @@ const friend = ref(null)
 
 async function openChatField() {
   if(!user.isLogin()){
+    // 带上当前页面地址，登录成功后跳回这里，而不是丢到首页
     await router.push({
       name: "user-account-login-index",
+      query: { redirect: router.currentRoute.value.fullPath },
     })
   }else {
     try {

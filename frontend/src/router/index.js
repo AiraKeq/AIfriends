@@ -7,6 +7,7 @@ import LoginIndex from "@/views/user/account/LoginIndex.vue"
 import RegisterIndex from "@/views/user/account/RegisterIndex.vue"
 import SpaceIndex from "@/views/user/space/SpaceIndex.vue"
 import ProfileIndex from "@/views/user/profile/ProfileIndex.vue"
+import NotificationIndex from "@/views/notification/NotificationIndex.vue"
 import NotFoundIndex from "@/views/error/NotFoundIndex.vue"
 import {useUserStore} from "@/stores/user.js"
 
@@ -19,7 +20,11 @@ const router = createRouter({
       component: HomepageIndex,
       name: 'homepage-index',
       meta:{
-        needLogin : true
+        // ★ 首页允许游客浏览 ★
+        //   角色列表本身就是公开内容，没登录也该能看。
+        //   真正需要登录的是「点开角色开始聊天」——那一步在 Character.vue 的
+        //   openChatField() 里判断，未登录会跳登录页，不用在这里挡。
+        needLogin : false
       }
     },
     {
@@ -35,6 +40,14 @@ const router = createRouter({
       path: '/create/',
       component: CreateIndex,
       name: 'create-index' ,
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/notifications/',
+      component: NotificationIndex,
+      name: 'notification-index',
       meta:{
         needLogin : true
       }
@@ -108,8 +121,11 @@ router.beforeEach((to) => {
         user.hasPulledUserInfo &&
         !user.isLogin()
     ) {
+        // ★ 必须把目标地址带上 ★
+        //   不带的话登录成功后只能回首页，用户从好友页/创作页被拦下来就回不去了。
         return {
             name: 'user-account-login-index',
+            query: { redirect: to.fullPath },
         }
     }
 
