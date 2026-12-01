@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.utils.timezone import now
 from web.models.user import UserBackground, UserProfile
 from web.models.character import Character
+from web.models.direct_message import DirectMessage
 from web.models.follow import UserFollow
 from web.models.friend import Friend, FriendMessage
 from web.models.notification import Notification, SystemAnnouncement, notify_qq_binding_review
@@ -26,6 +27,14 @@ class UserBackgroundAdmin(admin.ModelAdmin):
 class UserFollowAdmin(admin.ModelAdmin):
     list_display = ('follower', 'following', 'create_time')
     raw_id_fields = ('follower', 'following')
+
+
+@admin.register(DirectMessage)
+class DirectMessageAdmin(admin.ModelAdmin):
+    list_display = ('sender', 'receiver', 'content', 'is_read', 'create_time')
+    list_filter = ('is_read',)
+    search_fields = ('content', 'sender__user__username', 'receiver__user__username')
+    raw_id_fields = ('sender', 'receiver')
 
 
 @admin.register(Character)

@@ -49,6 +49,20 @@ async function handleToggleFollow() {
     followLoading.value = false
   }
 }
+async function handleGoMessage() {
+  if (!props.userProfile) return
+  if (!user.isLogin()) {
+    await router.push({
+      name: 'user-account-login-index',
+      query: { redirect: `/messages/?user_id=${props.userProfile.user_id}` },
+    })
+    return
+  }
+  await router.push({
+    name: 'message-index',
+    query: { user_id: String(props.userProfile.user_id) },
+  })
+}
 </script>
 
 <template>
@@ -66,7 +80,7 @@ async function handleToggleFollow() {
         </div>
 
         <div class="flex flex-col justify-center w-full max-w-xl min-h-36 text-center sm:text-left">
-          <div class="flex items-center justify-center sm:justify-start gap-3">
+          <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
             <div class="text-2xl sm:text-3xl font-bold line-clamp-1 break-all">{{ userProfile.username }}</div>
             <button
               v-if="!isMe"
@@ -77,6 +91,14 @@ async function handleToggleFollow() {
               :class="userProfile.is_following ? 'btn-outline' : 'btn-neutral'"
             >
               {{ userProfile.is_following ? '已关注' : '关注' }}
+            </button>
+            <button
+              v-if="!isMe"
+              type="button"
+              @click="handleGoMessage"
+              class="btn btn-sm btn-outline shrink-0"
+            >
+              发消息
             </button>
           </div>
 

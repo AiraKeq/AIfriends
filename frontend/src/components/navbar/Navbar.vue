@@ -25,11 +25,13 @@ import HomepageIcon from "@/components/navbar/icons/HomepageIcon.vue";
 import FriendIcon from "@/components/navbar/icons/FriendIcon.vue";
 import CreateIcon from "@/components/navbar/icons/CreateIcon.vue";
 import NotificationIcon from "@/components/navbar/icons/NotificationIcon.vue";
+import MessageIcon from "@/components/navbar/icons/MessageIcon.vue";
 import SearchIcon from "@/components/navbar/icons/SearchIcon.vue";
 import BackgroundIcon from "@/components/navbar/icons/BackgroundIcon.vue";
 import {useRouter,useRoute} from "vue-router";
 import {useUserStore} from "@/stores/user.js";
 import {useNotificationStore} from "@/stores/notification.js";
+import {useMessageStore} from "@/stores/message.js";
 import {useSpaceBgStore} from "@/stores/spaceBg.js";
 import UserMenu from "@/components/navbar/UserMenu.vue";
 import ThemeToggle from "@/components/navbar/ThemeToggle.vue";
@@ -38,6 +40,7 @@ import {computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from "
 
 const user = useUserStore()
 const notificationStore = useNotificationStore()
+const messageStore = useMessageStore()
 const spaceBgStore = useSpaceBgStore()
 const bgModalRef = useTemplateRef('bg-modal-ref')
 const searchQuery = ref()
@@ -45,21 +48,33 @@ const router = useRouter()
 const route = useRoute()
 
 const activeBg = computed(() => spaceBgStore.resolveForRoute(route.name))
-// 侧栏四个入口：路径、图标、文案
+const totalUnreadCount = computed(
+  () => notificationStore.unreadCount + messageStore.unreadCount
+)
+// 侧栏五个入口：路径、图标、文案
 const DRAWER_ITEMS = [
   { name: "homepage-index", label: "首页", icon: HomepageIcon },
   { name: "friend-index", label: "好友", icon: FriendIcon },
   { name: "create-index", label: "创作", icon: CreateIcon },
-  { name: "notification-index", label: "通知", icon: NotificationIcon, isNotification: true },
+  { name: "notification-index", label: "通知", icon: NotificationIcon, badgeType: 'notification' },
+  { name: "message-index", label: "消息", icon: MessageIcon, badgeType: 'message' },
 ];
+
+function itemUnreadCount(item) {
+  if (item.badgeType === 'notification') return notificationStore.unreadCount
+  if (item.badgeType === 'message') return messageStore.unreadCount
+  return 0
+}
 
 let unreadPollTimer = null
 
 function syncUnreadCount() {
   if (user.isLogin()) {
     notificationStore.fetchUnreadCount()
+    messageStore.fetchUnreadCount()
   } else {
     notificationStore.reset()
+    messageStore.reset()
   }
 }
 
@@ -75,8 +90,9 @@ onMounted(() => {
   unreadPollTimer = window.setInterval(() => {
     if (document.visibilityState === 'visible' && user.isLogin()) {
       notificationStore.fetchUnreadCount()
+      messageStore.fetchUnreadCount()
     }
-  }, 60000)
+  }, 30000)
 })
 
 onBeforeUnmount(() => {
@@ -122,8 +138,12 @@ function handleSearch(){
         :class="activeBg ? 'bg-base-100/55 backdrop-blur-xs border-b border-base-content/10' : 'bg-base-100 shadow-sm'"
       >
         <div class="navbar-start w-auto!">
-          <label for="my-drawer-4" aria-label="展开或收起侧边栏" class="btn btn-square btn-ghost btn-sm">
+          <label for="my-drawer-4" aria-label="展开或收起侧边栏" class="btn btn-square btn-ghost btn-sm relative overflow-visible">
             <MenuIcon />
+            <span
+              v-if="totalUnreadCount > 0"
+              class="lg:hidden absolute top-0.5 right-0.5 size-2 rounded-full bg-red-500"
+            ></span>
           </label>
           <RouterLink :to="{ name: 'homepage-index' }" class="px-3 text-xl font-bold whitespace-nowrap">
             <!-- 小屏把品牌字收起来：420px 宽时它和搜索框会互相挤，搜索框只剩 84px -->
@@ -198,22 +218,23 @@ function handleSearch(){
                 <RouterLink
                   :to="{ name: item.name }"
                   active-class="menu-active"
+                  v-slot="{ isActive }"
                   class="is-drawer-close:tooltip is-drawer-close:tooltip-right lg:is-drawer-close:tooltip lg:is-drawer-close:tooltip-open lg:is-drawer-close:tooltip-right min-h-12"
-                  :data-tip="item.isNotification && notificationStore.unreadCount > 0 ? `${item.label} (${notificationStore.unreadCount})` : item.label"
+                  :data-tip="itemUnreadCount(item) > 0 ? `${item.label} (${itemUnreadCount(item)})` : item.label"
                 >
                   <span class="relative inline-flex shrink-0">
-                    <component :is="item.icon" />
+                    <component :is="item.icon" :active="isActive" />
                     <span
-                      v-if="item.isNotification && notificationStore.unreadCount > 0"
-                      class="is-drawer-open:hidden absolute -top-0.5 -right-0.5 size-2 rounded-full bg-error"
+                      v-if="itemUnreadCount(item) > 0"
+                      class="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-base-200"
                     ></span>
                   </span>
                   <span class="is-drawer-close:hidden ml-1 whitespace-nowrap">{{ item.label }}</span>
                   <span
-                    v-if="item.isNotification && notificationStore.unreadCount > 0"
-                    class="is-drawer-close:hidden badge badge-error badge-xs ml-auto"
+                    v-if="itemUnreadCount(item) > 0"
+                    class="is-drawer-close:hidden badge badge-xs border-0 bg-red-500 text-white ml-auto"
                   >
-                    {{ notificationStore.unreadCount > 99 ? '99+' : notificationStore.unreadCount }}
+                    {{ itemUnreadCount(item) > 99 ? '99+' : itemUnreadCount(item) }}
                   </span>
                 </RouterLink>
               </li>

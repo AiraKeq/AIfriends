@@ -160,16 +160,24 @@ defineExpose({
               </div>
             </RouterLink>
 
-            <button
-              v-if="!item.is_me && user.id !== item.user_id"
-              type="button"
-              @click="handleToggleUserFollow(item)"
-              :disabled="togglingUserId === item.user_id"
-              class="btn btn-xs shrink-0"
-              :class="item.is_following ? 'btn-outline' : 'btn-neutral'"
-            >
-              {{ item.is_following ? '已关注' : '关注' }}
-            </button>
+            <div v-if="!item.is_me && user.id !== item.user_id" class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                @click="router.push(user.isLogin() ? { name: 'message-index', query: { user_id: String(item.user_id) } } : { name: 'user-account-login-index', query: { redirect: `/messages/?user_id=${item.user_id}` } })"
+                class="btn btn-xs btn-ghost"
+              >
+                私信
+              </button>
+              <button
+                type="button"
+                @click="handleToggleUserFollow(item)"
+                :disabled="togglingUserId === item.user_id"
+                class="btn btn-xs"
+                :class="item.is_following ? 'btn-outline' : 'btn-neutral'"
+              >
+                {{ item.is_following ? '已关注' : '关注' }}
+              </button>
+            </div>
           </div>
         </div>
 

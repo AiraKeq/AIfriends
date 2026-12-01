@@ -5,6 +5,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from web.models.character import Character
+from web.models.direct_message import DirectMessage
 from web.models.follow import UserFollow
 from web.models.friend import Friend
 from web.models.notification import Notification, SystemAnnouncement
@@ -467,3 +468,73 @@ class FollowAndPrivacyAPITests(TestCase):
             bgs = reset_home.json()['backgrounds']
             self.assertNotIn('homepage-index', bgs)
             self.assertIn('global', bgs)
+
+
+class DirectMessageAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.alice = User.objects.create_user(username='alice', password='StrongPassword123')
+        self.alice_profile = UserProfile.objects.create(user=self.alice)
+        self.bob = User.objects.create_user(username='bob', password='StrongPassword123')
+        self.bob_profile = UserProfile.objects.create(user=self.bob)
+
+    def test_non_mutual_limited_to_one_message_and_mutual_unlimited(self):
+        # 仅 alice 关注 bob（非互相关注）
+        UserFollow.objects.create(follower=self.alice_profile, following=self.bob_profile)
+
+        # alice 发第 1 条成功
+        self.client.force_authenticate(user=self.alice)
+        first = self.client.post(
+            '/api/message/send/',
+            {'peer_user_id': self.bob.id, 'content': '你好，交个朋友吧'},
+            format='json',
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertFalse(first.json()['is_mutual'])
+        self.assertFalse(first.json()['can_send'])
+
+        # alice 发第 2 条被拒绝
+        second = self.client.post(
+            '/api/message/send/',
+            {'peer_user_id': self.bob.id, 'content': '第二条消息'},
+            format='json',
+        )
+        self.assertEqual(second.status_code, 403)
+        self.assertEqual(second.json()['result'], 'forbidden')
+
+        # bob 未读数为 1；读取聊天记录后自动标为已读
+        self.client.force_authenticate(user=self.bob)
+        unread = self.client.get('/api/message/unread_count/')
+        self.assertEqual(unread.json()['unread_count'], 1)
+
+        history = self.client.get('/api/message/history/', {'peer_user_id': self.alice.id})
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.json()['unread_count'], 0)
+        self.assertEqual(len(history.json()['messages']), 1)
+
+        # bob 回关 alice -> 成为互相关注，双方均可无限发送消息
+        UserFollow.objects.create(follower=self.bob_profile, following=self.alice_profile)
+
+        self.client.force_authenticate(user=self.alice)
+        third = self.client.post(
+            '/api/message/send/',
+            {'peer_user_id': self.bob.id, 'content': '太好了我们互关啦'},
+            format='json',
+        )
+        self.assertEqual(third.status_code, 200)
+        self.assertTrue(third.json()['is_mutual'])
+        self.assertTrue(third.json()['can_send'])
+
+        fourth = self.client.post(
+            '/api/message/send/',
+            {'peer_user_id': self.bob.id, 'content': '再发一条也没问题'},
+            format='json',
+        )
+        self.assertEqual(fourth.status_code, 200)
+        self.assertEqual(DirectMessage.objects.filter(sender=self.alice_profile, receiver=self.bob_profile).count(), 3)
+
+        # 会话列表可正常返回
+        conv_resp = self.client.get('/api/message/conversations/')
+        self.assertEqual(conv_resp.status_code, 200)
+        self.assertEqual(len(conv_resp.json()['conversations']), 1)
+        self.assertTrue(conv_resp.json()['conversations'][0]['is_mutual'])

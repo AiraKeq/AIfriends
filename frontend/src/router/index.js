@@ -8,6 +8,7 @@ import RegisterIndex from "@/views/user/account/RegisterIndex.vue"
 import SpaceIndex from "@/views/user/space/SpaceIndex.vue"
 import ProfileIndex from "@/views/user/profile/ProfileIndex.vue"
 import NotificationIndex from "@/views/notification/NotificationIndex.vue"
+import MessageIndex from "@/views/message/MessageIndex.vue"
 import NotFoundIndex from "@/views/error/NotFoundIndex.vue"
 import {useUserStore} from "@/stores/user.js"
 
@@ -48,6 +49,14 @@ const router = createRouter({
       path: '/notifications/',
       component: NotificationIndex,
       name: 'notification-index',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/messages/',
+      component: MessageIndex,
+      name: 'message-index',
       meta:{
         needLogin : true
       }

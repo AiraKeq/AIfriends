@@ -7,6 +7,7 @@ export const PAGE_LABELS = {
     'friend-index': '好友',
     'create-index': '创作',
     'notification-index': '通知',
+    'message-index': '消息',
     'user-profile-index': '个人资料与设置',
     'update-character': '编辑角色',
     'user-space-index': '个人空间',
