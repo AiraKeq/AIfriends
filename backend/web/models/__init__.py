@@ -6,7 +6,7 @@ from .friend import Friend, FriendMessage
 from .notification import Notification, SystemAnnouncement
 from .prompt import SystemPrompt
 from .qq import QQBindCode, QQBinding
-from .user import UserBackground, UserProfile
+from .user import EmailVerificationCode, UserBackground, UserProfile
 
 __all__ = [
     'Conversation',
@@ -23,6 +23,7 @@ __all__ = [
     'SystemPrompt',
     'QQBindCode',
     'QQBinding',
+    'EmailVerificationCode',
     'UserBackground',
     'UserProfile',
 ]

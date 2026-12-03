@@ -9,6 +9,10 @@ export const PAGE_LABELS = {
     'notification-index': '通知',
     'message-index': '消息',
     'user-profile-index': '个人资料与设置',
+    'user-security-index': '账号与安全',
+    'user-security-email': '关联 QQ 邮箱',
+    'user-security-password': '修改密码',
+    'user-privacy-index': '隐私设置',
     'update-character': '编辑角色',
     'user-space-index': '个人空间',
 }

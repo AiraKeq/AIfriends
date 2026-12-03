@@ -5,8 +5,13 @@ import CreateIndex from "@/views/create/CreateIndex.vue"
 import UpdateCharacter from "@/views/create/character/UpdateCharacter.vue"
 import LoginIndex from "@/views/user/account/LoginIndex.vue"
 import RegisterIndex from "@/views/user/account/RegisterIndex.vue"
+import ForgotPasswordIndex from "@/views/user/account/ForgotPasswordIndex.vue"
 import SpaceIndex from "@/views/user/space/SpaceIndex.vue"
 import ProfileIndex from "@/views/user/profile/ProfileIndex.vue"
+import SecurityIndex from "@/views/user/security/SecurityIndex.vue"
+import EmailBindIndex from "@/views/user/security/EmailBindIndex.vue"
+import PasswordChangeIndex from "@/views/user/security/PasswordChangeIndex.vue"
+import PrivacyIndex from "@/views/user/privacy/PrivacyIndex.vue"
 import NotificationIndex from "@/views/notification/NotificationIndex.vue"
 import MessageIndex from "@/views/message/MessageIndex.vue"
 import NotFoundIndex from "@/views/error/NotFoundIndex.vue"
@@ -86,6 +91,14 @@ const router = createRouter({
       }
     },
     {
+      path: '/user/account/forgot-password/',
+      component: ForgotPasswordIndex,
+      name: 'user-account-forgot-password',
+      meta:{
+        needLogin : false
+      }
+    },
+    {
       path: '/user/space/:user_id/',
       component: SpaceIndex,
       name: 'user-space-index',
@@ -97,6 +110,38 @@ const router = createRouter({
       path: '/user/profile/',
       component: ProfileIndex,
       name: 'user-profile-index',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/user/security/',
+      component: SecurityIndex,
+      name: 'user-security-index',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/user/security/email/',
+      component: EmailBindIndex,
+      name: 'user-security-email',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/user/security/password/',
+      component: PasswordChangeIndex,
+      name: 'user-security-password',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/user/privacy/',
+      component: PrivacyIndex,
+      name: 'user-privacy-index',
       meta:{
         needLogin : true
       }

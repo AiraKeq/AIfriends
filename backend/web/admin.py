@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.utils.timezone import now
-from web.models.user import UserBackground, UserProfile
+from web.models.user import EmailVerificationCode, UserBackground, UserProfile
 from web.models.character import Character
 from web.models.direct_message import DirectMessage, DirectMessageConversationSetting, DirectMessageReport
 from web.models.follow import UserFollow
@@ -12,8 +12,15 @@ from web.models.qq import QQBindCode, QQBinding
 
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):
-    list_display = ('user', 'show_following', 'show_followers', 'update_time')
+    list_display = ('user', 'qq_email', 'show_following', 'show_followers', 'update_time')
     raw_id_fields = ('user',)    # 逗号千万别删
+
+
+@admin.register(EmailVerificationCode)
+class EmailVerificationCodeAdmin(admin.ModelAdmin):
+    list_display = ('user_profile', 'email', 'purpose', 'code', 'attempts', 'is_used', 'expires_at')
+    list_filter = ('purpose', 'is_used')
+    raw_id_fields = ('user_profile',)
 
 
 @admin.register(UserBackground)

@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
                     <span class="text-sm">消息免打扰</span>
                     <input
                       type="checkbox"
-                      class="toggle toggle-sm toggle-primary"
+                      class="toggle toggle-sm toggle-primary border border-base-content/35 bg-base-content/20 checked:border-primary checked:bg-primary"
                       :checked="messageStore.chatMeta.is_muted"
                       :disabled="settingLoading"
                       @change="handleToggleMute($event.target.checked)"
@@ -551,7 +551,7 @@ onBeforeUnmount(() => {
                     <span class="text-sm">置顶聊天</span>
                     <input
                       type="checkbox"
-                      class="toggle toggle-sm toggle-primary"
+                      class="toggle toggle-sm toggle-primary border border-base-content/35 bg-base-content/20 checked:border-primary checked:bg-primary"
                       :checked="messageStore.chatMeta.is_pinned"
                       :disabled="settingLoading"
                       @change="handleTogglePin($event.target.checked)"

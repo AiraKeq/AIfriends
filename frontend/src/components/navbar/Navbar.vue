@@ -43,7 +43,9 @@ const notificationStore = useNotificationStore()
 const messageStore = useMessageStore()
 const spaceBgStore = useSpaceBgStore()
 const bgModalRef = useTemplateRef('bg-modal-ref')
-const searchQuery = ref()
+const searchInputRef = useTemplateRef('search-input-ref')
+const searchQuery = ref('')
+const searchError = ref('')
 const router = useRouter()
 const route = useRoute()
 
@@ -67,6 +69,15 @@ function itemUnreadCount(item) {
 }
 
 let unreadPollTimer = null
+let searchErrorTimer = null
+
+function clearSearchError() {
+  searchError.value = ''
+  if (searchErrorTimer !== null) {
+    clearTimeout(searchErrorTimer)
+    searchErrorTimer = null
+  }
+}
 
 function syncUnreadCount() {
   if (user.isLogin()) {
@@ -99,17 +110,43 @@ onBeforeUnmount(() => {
   if (unreadPollTimer !== null) {
     clearInterval(unreadPollTimer)
   }
+  if (searchErrorTimer !== null) {
+    clearTimeout(searchErrorTimer)
+  }
 })
 
-watch(()=> route.query.q,newQ => {
-  searchQuery.value = newQ || ''
+watch(
+  () => route.query.q,
+  newQ => {
+    searchQuery.value = newQ || ''
+  },
+  { immediate: true }
+)
+
+watch(() => route.fullPath, () => {
+  clearSearchError()
 })
 
 function handleSearch(){
+  const keyword = (searchQuery.value || '').trim()
+  if (!keyword) {
+    searchError.value = '请输入你想寻找的角色名！'
+    searchInputRef.value?.focus()
+    if (searchErrorTimer !== null) {
+      clearTimeout(searchErrorTimer)
+    }
+    searchErrorTimer = window.setTimeout(() => {
+      searchError.value = ''
+      searchErrorTimer = null
+    }, 3500)
+    return
+  }
+
+  clearSearchError()
   router.push({
     name:'homepage-index',
     query:{
-      q:searchQuery.value.trim(),
+      q: keyword,
     }
   })
 }
@@ -155,16 +192,33 @@ function handleSearch(){
              这个 grid 容器里，grid 的 justify-items:start 会把这一格钉在左边，
              auto 外边距拿不到剩余空间，搜索框会停在最左（量到 x=160，应该是 389）。 -->
         <div class="navbar-center min-w-0 flex-1 justify-center gap-2 sm:gap-3 px-2 sm:px-6">
-          <form @submit.prevent="handleSearch" class="join min-w-0 flex-1 max-w-2xl">
-            <input v-model="searchQuery" type="search" class="input join-item w-full bg-base-200/70 border-base-content/25 focus:bg-base-100" placeholder="搜索你感兴趣的内容">
-            <!-- overflow-visible 不能删：<button> 自己也算 overflow:hidden 的一份子，
-                 图标只要贴到边，缩放/取整时就会缺一块。图标组件里也放开了 svg 的。
-                 图标与文字的间距写死成 gap-1.5（6px），别再让 btn 的默认 gap 参与。 -->
-            <button class="btn join-item gap-1.5 overflow-visible border-base-content/25">
-              <SearchIcon />
-              搜索
-            </button>
-          </form>
+          <div class="relative min-w-0 flex-1 max-w-2xl">
+            <form @submit.prevent="handleSearch" class="join w-full">
+              <input
+                ref="search-input-ref"
+                v-model="searchQuery"
+                @input="clearSearchError"
+                type="search"
+                class="input join-item w-full bg-base-200/70 focus:bg-base-100"
+                :class="searchError ? 'input-error border-error' : 'border-base-content/25'"
+                placeholder="搜索你感兴趣的内容"
+              >
+              <!-- overflow-visible 不能删：<button> 自己也算 overflow:hidden 的一份子，
+                   图标只要贴到边，缩放/取整时就会缺一块。图标组件里也放开了 svg 的。
+                   图标与文字的间距写死成 gap-1.5（6px），别再让 btn 的默认 gap 参与。 -->
+              <button class="btn join-item gap-1.5 overflow-visible border-base-content/25">
+                <SearchIcon />
+                搜索
+              </button>
+            </form>
+            <p
+              v-if="searchError"
+              role="alert"
+              class="absolute left-1 top-full mt-1.5 z-30 rounded-md bg-base-100/95 px-2.5 py-1 text-xs font-medium text-error border border-error/45 shadow-md whitespace-nowrap"
+            >
+              {{ searchError }}
+            </p>
+          </div>
           <ThemeToggle />
           <button
             v-if="user.hasPulledUserInfo && user.isLogin()"
@@ -172,7 +226,7 @@ function handleSearch(){
             @click="bgModalRef?.open()"
             aria-label="个性化"
             title="个性化"
-            class="btn btn-ghost btn-circle shrink-0 overflow-visible"
+            class="btn btn-ghost btn-circle shrink-0 overflow-visible bg-base-200/70 border border-base-content/20 hover:border-primary/50 hover:text-primary"
           >
             <BackgroundIcon />
           </button>

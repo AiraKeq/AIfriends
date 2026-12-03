@@ -123,7 +123,7 @@ defineExpose({
           </h4>
           <RouterLink
             v-if="isMe"
-            to="/user/profile/#privacy"
+            :to="{ name: 'user-privacy-index' }"
             class="btn btn-ghost btn-xs"
           >
             隐私设置

@@ -48,6 +48,14 @@ from web.views.user.qq_binding import (
     QQBindingStatusView,
     QQBindingUnbindView,
 )
+from web.views.user.security.views import (
+    AccountSecurityStatusView,
+    BindQQEmailView,
+    ChangePasswordView,
+    ResetPasswordByEmailView,
+    SendEmailVerificationCodeView,
+    SendResetPasswordCodeView,
+)
 from web.views.bot.views import (
     BotAdminReviewView,
     BotBindApplyView,
@@ -75,6 +83,12 @@ urlpatterns = [
     path('api/user/qq_binding/status/', QQBindingStatusView.as_view()),
     path('api/user/qq_binding/code/', QQBindingGenerateCodeView.as_view()),
     path('api/user/qq_binding/unbind/', QQBindingUnbindView.as_view()),
+    path('api/user/security/status/', AccountSecurityStatusView.as_view()),
+    path('api/user/security/send_code/', SendEmailVerificationCodeView.as_view()),
+    path('api/user/security/bind_email/', BindQQEmailView.as_view()),
+    path('api/user/security/change_password/', ChangePasswordView.as_view()),
+    path('api/user/security/forgot_password/send_code/', SendResetPasswordCodeView.as_view()),
+    path('api/user/security/forgot_password/reset/', ResetPasswordByEmailView.as_view()),
 
     path('api/bot/bind/apply/', BotBindApplyView.as_view()),
     path('api/bot/admin/review/', BotAdminReviewView.as_view()),

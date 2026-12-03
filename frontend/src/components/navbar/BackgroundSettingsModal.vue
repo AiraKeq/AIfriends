@@ -234,15 +234,15 @@ defineExpose({
 
 <template>
   <dialog ref="modal-ref" class="modal" @close="pendingFile = null; clearPreviewObjectUrl()">
-    <div class="modal-box max-w-2xl space-y-4">
-      <button type="button" @click="close" class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2">✕</button>
+    <div class="modal-box max-w-2xl space-y-4 border border-base-content/25 shadow-xl">
+      <button type="button" @click="close" class="btn btn-sm btn-circle btn-ghost border border-base-content/15 absolute right-2 top-2">✕</button>
       <div class="flex items-center gap-2 pr-8">
         <BackgroundIcon class="text-primary" />
         <h3 class="text-base font-bold">个性化背景</h3>
       </div>
 
       <!-- 实时预览区 -->
-      <div class="relative h-52 w-full overflow-hidden rounded-xl bg-base-100 border border-base-300 flex items-center justify-center">
+      <div class="relative h-52 w-full overflow-hidden rounded-xl bg-base-200/70 border border-base-content/25 flex items-center justify-center">
         <img
           v-if="previewSrc"
           :src="previewSrc"
@@ -254,20 +254,24 @@ defineExpose({
           }"
         >
         <div class="relative z-10 text-center px-6 space-y-2">
-          <div v-if="!previewSrc" class="text-sm opacity-65">
+          <div v-if="!previewSrc" class="text-sm opacity-75">
             {{ applyToAllPages ? '尚未设置全局背景图' : `「${currentPageLabel}」尚未设置独立背景` }}
           </div>
-          <button type="button" @click="fileInputRef.click()" class="btn btn-sm btn-neutral">
+          <button
+            type="button"
+            @click="fileInputRef.click()"
+            class="btn btn-sm bg-base-100/90 text-base-content border border-base-content/30 hover:bg-base-100 shadow-md backdrop-blur-xs"
+          >
             {{ previewSrc ? '选择 / 更换本地图片' : '选择本地图片' }}
           </button>
         </div>
       </div>
 
       <!-- 是否应用于所有页面开关 -->
-      <label class="label cursor-pointer justify-between rounded-xl bg-base-200 px-4 py-3">
+      <label class="label cursor-pointer justify-between rounded-xl bg-base-200/80 border border-base-content/20 px-4 py-3">
         <div class="space-y-0.5">
-          <div class="text-sm font-bold">应用于所有页面</div>
-          <div class="text-xs opacity-70 whitespace-normal">
+          <div class="text-sm font-bold text-base-content">应用于所有页面</div>
+          <div class="text-xs opacity-75 whitespace-normal">
             <template v-if="isOtherUserSpace">
               正在浏览他人空间，目前仅可调整全局背景（所有页面通用）。
             </template>
@@ -282,16 +286,16 @@ defineExpose({
         <input
           v-model="applyToAllPages"
           type="checkbox"
-          class="toggle toggle-neutral"
+          class="toggle toggle-primary border border-base-content/35 bg-base-content/20 checked:border-primary checked:bg-primary"
           :disabled="isOtherUserSpace"
           @change="handleToggleAllPages"
         >
       </label>
 
       <!-- 淡化比例调节 -->
-      <div class="space-y-1">
+      <div class="space-y-1.5">
         <div class="flex justify-between text-xs">
-          <span class="font-medium">背景淡化比例 <span class="opacity-60">（0% 原图最清晰 · 90% 最淡）</span></span>
+          <span class="font-medium">背景淡化比例 <span class="opacity-65">（0% 原图最清晰 · 90% 最淡）</span></span>
           <span class="font-bold">{{ draftFade }}%</span>
         </div>
         <input
@@ -300,12 +304,12 @@ defineExpose({
           min="0"
           max="90"
           step="5"
-          class="range range-xs range-neutral w-full"
+          class="range range-sm range-primary w-full rounded-full bg-base-content/15"
         >
       </div>
 
       <!-- 上下位置调节 -->
-      <div class="space-y-1">
+      <div class="space-y-1.5">
         <div class="flex justify-between text-xs">
           <span class="font-medium">上下位置调节</span>
           <span class="font-bold">{{ draftPosY }}%</span>
@@ -315,18 +319,18 @@ defineExpose({
           type="range"
           min="0"
           max="100"
-          class="range range-xs range-neutral w-full"
+          class="range range-sm range-primary w-full rounded-full bg-base-content/15"
         >
       </div>
 
       <!-- 已设置的各页面独立背景快捷管理 -->
-      <div v-if="customPageList.length > 0" class="pt-2 border-t border-base-300 space-y-2">
+      <div v-if="customPageList.length > 0" class="pt-2 border-t border-base-content/20 space-y-2">
         <div class="text-xs font-medium opacity-75">已单独设置背景的页面（优先级高于全局）：</div>
         <div class="flex flex-wrap gap-2">
           <span
             v-for="item in customPageList"
             :key="item.key"
-            class="badge badge-neutral badge-outline gap-1.5 py-2.5"
+            class="badge badge-outline border-base-content/30 text-base-content gap-1.5 py-2.5"
           >
             {{ item.label }}
             <button
@@ -353,12 +357,12 @@ defineExpose({
         >
           {{ applyToAllPages ? '清除全局背景' : '清除当前页背景' }}
         </button>
-        <button type="button" @click="close" class="btn">关闭</button>
+        <button type="button" @click="close" class="btn btn-outline border-base-content/25">关闭</button>
         <button
           type="button"
           @click="handleSave"
           :disabled="isSaving"
-          class="btn btn-neutral"
+          class="btn btn-primary"
         >
           {{ isSaving ? '保存中...' : '保存应用' }}
         </button>

@@ -74,6 +74,20 @@ BOT_API_SECRET = (os.getenv('BOT_API_SECRET') or '').strip()
 ADMIN_QQ_IDS = set(_env_list('ADMIN_QQ_IDS', default=[]))
 GPT_SOVITS_API_URL = (os.getenv('GPT_SOVITS_API_URL') or '').strip().rstrip('/')
 
+# QQ 邮箱 SMTP 发信配置（未配置授权码时在本地 DEBUG 模式退回控制台输出，便于开发测试）
+EMAIL_HOST = (os.getenv('EMAIL_HOST') or 'smtp.qq.com').strip()
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '465'))
+EMAIL_USE_SSL = _env_bool('EMAIL_USE_SSL', default=True)
+EMAIL_USE_TLS = _env_bool('EMAIL_USE_TLS', default=False)
+EMAIL_HOST_USER = (os.getenv('EMAIL_HOST_USER') or '').strip()
+EMAIL_HOST_PASSWORD = (os.getenv('EMAIL_HOST_PASSWORD') or '').strip()
+DEFAULT_FROM_EMAIL = (os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'noreply@aifriends.local').strip()
+EMAIL_BACKEND = (
+    'django.core.mail.backends.smtp.EmailBackend'
+    if (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD)
+    else 'django.core.mail.backends.console.EmailBackend'
+)
+
 
 # Application definition
 

@@ -31,6 +31,7 @@ class UserProfile(models.Model):
     space_bg_pos_y = models.PositiveSmallIntegerField(default=50)
     space_bg_opacity = models.PositiveSmallIntegerField(default=30)
     profile = models.TextField(default='谢谢你的关注',max_length=500)
+    qq_email = models.EmailField(max_length=254, blank=True, default='')
     show_following = models.BooleanField(default=True)
     show_followers = models.BooleanField(default=True)
     create_time = models.DateTimeField(default=now)
@@ -67,3 +68,35 @@ class UserBackground(models.Model):
 
     def __str__(self):
         return f'{self.user_profile.user.username} [{self.page_key}]'
+
+
+class EmailVerificationCode(models.Model):
+    """QQ 邮箱验证码（用于绑定 QQ 邮箱、修改密码等安全验证）。"""
+
+    PURPOSE_BIND_EMAIL = 'bind_email'
+    PURPOSE_CHANGE_PASSWORD = 'change_password'
+    PURPOSE_RESET_PASSWORD = 'reset_password'
+    PURPOSE_CHOICES = [
+        (PURPOSE_BIND_EMAIL, '关联 QQ 邮箱'),
+        (PURPOSE_CHANGE_PASSWORD, '修改密码'),
+        (PURPOSE_RESET_PASSWORD, '忘记密码重置'),
+    ]
+
+    user_profile = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name='email_verification_codes',
+    )
+    email = models.EmailField(max_length=254)
+    purpose = models.CharField(max_length=32, choices=PURPOSE_CHOICES)
+    code = models.CharField(max_length=6)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField()
+    create_time = models.DateTimeField(default=now)
+
+    class Meta:
+        ordering = ['-create_time', '-id']
+
+    def __str__(self):
+        return f'{self.user_profile.user.username} [{self.purpose}] -> {self.email}'

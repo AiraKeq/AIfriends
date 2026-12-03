@@ -3,6 +3,8 @@
 import {useUserStore} from "@/stores/user.js";
 import UserSpaceIndex from "@/components/icons/UserSpaceIndex.vue";
 import UserProfileIcon from "@/components/icons/UserProfileIcon.vue";
+import AccountSecurityIcon from "@/components/icons/AccountSecurityIcon.vue";
+import PrivacyLockIcon from "@/components/icons/PrivacyLockIcon.vue";
 import UserLogoutIcon from "@/components/icons/UserLogoutIcon.vue";
 import {useRouter} from "vue-router";
 import {ref} from "vue";
@@ -64,6 +66,18 @@ async function handleLogout(){
         <RouterLink  @click="closeMenu" :to="{name:'user-profile-index'}" class="text-sm font-bold py-3">
           <UserProfileIcon/>
           编辑资料
+        </RouterLink>
+      </li>
+      <li>
+        <RouterLink  @click="closeMenu" :to="{name:'user-security-index'}" class="text-sm font-bold py-3">
+          <AccountSecurityIcon/>
+          账号与安全
+        </RouterLink>
+      </li>
+      <li>
+        <RouterLink  @click="closeMenu" :to="{name:'user-privacy-index'}" class="text-sm font-bold py-3">
+          <PrivacyLockIcon/>
+          隐私设置
         </RouterLink>
       </li>
       <li></li>

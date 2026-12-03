@@ -68,8 +68,17 @@ async function handleLogin(){
 
             <p v-if="errorMessage" class="text-sm text-red-500 mt-1">{{ errorMessage }}</p>
             <button type="submit" class="btn btn-neutral mt-4">登录</button>
-            <div class="flex justify-end">
-              <RouterLink :to="{name:'user-account-register-index'}" class="btn btn-sm btn-ghost text-gray-500">
+            <div class="flex items-center justify-between mt-1">
+              <RouterLink
+                :to="{ name: 'user-account-forgot-password' }"
+                class="btn btn-sm btn-ghost text-base-content/70 hover:text-primary px-1"
+              >
+                忘记密码？
+              </RouterLink>
+              <RouterLink
+                :to="{ name: 'user-account-register-index' }"
+                class="btn btn-sm btn-ghost text-base-content/70 hover:text-primary px-1"
+              >
                 注册
               </RouterLink>
             </div>

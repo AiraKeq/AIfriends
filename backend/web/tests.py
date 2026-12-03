@@ -10,7 +10,7 @@ from web.models.follow import UserFollow
 from web.models.friend import Friend
 from web.models.notification import Notification, SystemAnnouncement
 from web.models.qq import QQBindCode, QQBinding
-from web.models.user import UserProfile
+from web.models.user import EmailVerificationCode, UserProfile
 
 
 @override_settings(
@@ -641,6 +641,249 @@ class DirectMessageAPITests(TestCase):
         self.assertEqual(report.reporter, self.bob_profile)
         self.assertEqual(report.reported_user, charlie_profile)
         self.assertEqual(report.reason, '垃圾广告')
+
+
+class AccountSecurityAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.alice = User.objects.create_user(username='alice', password='OldPassword123!')
+        self.alice_profile = UserProfile.objects.create(user=self.alice)
+        self.bob = User.objects.create_user(username='bob', password='BobPassword123!')
+        self.bob_profile = UserProfile.objects.create(user=self.bob)
+
+    @override_settings(DEBUG=True, EMAIL_HOST_USER='', EMAIL_HOST_PASSWORD='')
+    def test_bind_qq_email_and_change_password_via_verification_code(self):
+        self.client.force_authenticate(user=self.alice)
+
+        # 未绑定邮箱时不能直接发送修改密码验证码
+        status_resp = self.client.get('/api/user/security/status/')
+        self.assertEqual(status_resp.status_code, 200)
+        self.assertFalse(status_resp.json()['has_qq_email'])
+
+        blocked_pwd_code = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'change_password'},
+            format='json',
+        )
+        self.assertEqual(blocked_pwd_code.status_code, 400)
+
+        # 非 QQ 邮箱被拒绝
+        bad_email = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'bind_email', 'email': 'alice@163.com'},
+            format='json',
+        )
+        self.assertEqual(bad_email.status_code, 400)
+
+        # 发送关联 QQ 邮箱验证码并绑定成功
+        send_bind = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'bind_email', 'email': '123456789@qq.com'},
+            format='json',
+        )
+        self.assertEqual(send_bind.status_code, 200)
+        bind_code = EmailVerificationCode.objects.filter(
+            user_profile=self.alice_profile,
+            purpose='bind_email',
+            is_used=False,
+        ).first()
+        self.assertIsNotNone(bind_code)
+
+        # 错码失败
+        wrong_bind = self.client.post(
+            '/api/user/security/bind_email/',
+            {'qq_email': '123456789@qq.com', 'code': '000000' if bind_code.code != '000000' else '111111'},
+            format='json',
+        )
+        self.assertEqual(wrong_bind.status_code, 400)
+
+        # 正确验证码关联成功
+        ok_bind = self.client.post(
+            '/api/user/security/bind_email/',
+            {'qq_email': '123456789@qq.com', 'code': bind_code.code},
+            format='json',
+        )
+        self.assertEqual(ok_bind.status_code, 200)
+        self.alice_profile.refresh_from_db()
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice_profile.qq_email, '123456789@qq.com')
+        self.assertEqual(self.alice.email, '123456789@qq.com')
+
+        # 其他用户不可重复绑定同一个 QQ 邮箱
+        self.client.force_authenticate(user=self.bob)
+        dup_email = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'bind_email', 'email': '123456789@qq.com'},
+            format='json',
+        )
+        self.assertEqual(dup_email.status_code, 400)
+
+        # 更换绑定邮箱时必须校验当前登录密码
+        self.client.force_authenticate(user=self.alice)
+        no_pwd_rebind = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'bind_email', 'email': '987654321@qq.com', 'current_password': 'WrongPassword'},
+            format='json',
+        )
+        self.assertEqual(no_pwd_rebind.status_code, 400)
+
+        rebind_send = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'bind_email', 'email': '987654321@qq.com', 'current_password': 'OldPassword123!'},
+            format='json',
+        )
+        self.assertEqual(rebind_send.status_code, 200)
+        rebind_code = EmailVerificationCode.objects.filter(
+            user_profile=self.alice_profile,
+            purpose='bind_email',
+            email='987654321@qq.com',
+            is_used=False,
+        ).first()
+        self.assertIsNotNone(rebind_code)
+
+        # 未提供正确当前密码调用 bind_email 同样被拒绝
+        bad_pwd_bind = self.client.post(
+            '/api/user/security/bind_email/',
+            {'qq_email': '987654321@qq.com', 'code': rebind_code.code, 'current_password': 'WrongPassword'},
+            format='json',
+        )
+        self.assertEqual(bad_pwd_bind.status_code, 400)
+
+        ok_rebind = self.client.post(
+            '/api/user/security/bind_email/',
+            {'qq_email': '987654321@qq.com', 'code': rebind_code.code, 'current_password': 'OldPassword123!'},
+            format='json',
+        )
+        self.assertEqual(ok_rebind.status_code, 200)
+        self.alice_profile.refresh_from_db()
+        self.assertEqual(self.alice_profile.qq_email, '987654321@qq.com')
+
+        # alice 先登录签发 refresh token，随后通过新邮箱验证码修改密码
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+        self.client.post(
+            '/api/user/account/login/',
+            {'username': 'alice', 'password': 'OldPassword123!'},
+            format='json',
+        )
+        send_pwd = self.client.post(
+            '/api/user/security/send_code/',
+            {'purpose': 'change_password'},
+            format='json',
+        )
+        self.assertEqual(send_pwd.status_code, 200)
+        pwd_code = EmailVerificationCode.objects.filter(
+            user_profile=self.alice_profile,
+            purpose='change_password',
+            is_used=False,
+        ).first()
+        self.assertIsNotNone(pwd_code)
+
+        # 不能与当前密码相同
+        same_pwd = self.client.post(
+            '/api/user/security/change_password/',
+            {
+                'code': pwd_code.code,
+                'new_password': 'OldPassword123!',
+                'confirm_password': 'OldPassword123!',
+            },
+            format='json',
+        )
+        self.assertEqual(same_pwd.status_code, 400)
+
+        # 验证成功后修改密码、吊销旧 refresh token 并可用新密码登录
+        change_resp = self.client.post(
+            '/api/user/security/change_password/',
+            {
+                'code': pwd_code.code,
+                'new_password': 'NewStrongPassword99!',
+                'confirm_password': 'NewStrongPassword99!',
+            },
+            format='json',
+        )
+        self.assertEqual(change_resp.status_code, 200)
+        self.assertTrue(change_resp.json()['relogin_required'])
+        self.assertTrue(BlacklistedToken.objects.filter(token__user=self.alice).exists())
+
+        self.client.force_authenticate(user=None)
+        login_resp = self.client.post(
+            '/api/user/account/login/',
+            {'username': 'alice', 'password': 'NewStrongPassword99!'},
+            format='json',
+        )
+        self.assertEqual(login_resp.status_code, 200)
+        self.assertEqual(login_resp.json()['result'], 'success')
+
+    @override_settings(DEBUG=True, EMAIL_HOST_USER='', EMAIL_HOST_PASSWORD='')
+    def test_forgot_password_reset_via_qq_email(self):
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+
+        # 未绑定的 QQ 邮箱被拒绝
+        missing_resp = self.client.post(
+            '/api/user/security/forgot_password/send_code/',
+            {'qq_email': 'nobody@qq.com'},
+            format='json',
+        )
+        self.assertEqual(missing_resp.status_code, 400)
+
+        # 为 alice 绑定 QQ 邮箱并先登录签发 token
+        self.alice_profile.qq_email = 'alice99@qq.com'
+        self.alice_profile.save(update_fields=['qq_email'])
+        self.client.post(
+            '/api/user/account/login/',
+            {'username': 'alice', 'password': 'OldPassword123!'},
+            format='json',
+        )
+
+        # 未登录发送找回密码验证码，响应绝不泄露 dev_code
+        send_resp = self.client.post(
+            '/api/user/security/forgot_password/send_code/',
+            {'qq_email': 'alice99@qq.com'},
+            format='json',
+        )
+        self.assertEqual(send_resp.status_code, 200)
+        self.assertNotIn('dev_code', send_resp.json())
+
+        reset_record = EmailVerificationCode.objects.filter(
+            user_profile=self.alice_profile,
+            purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
+            is_used=False,
+        ).first()
+        self.assertIsNotNone(reset_record)
+
+        # 错码失败
+        wrong_resp = self.client.post(
+            '/api/user/security/forgot_password/reset/',
+            {
+                'qq_email': 'alice99@qq.com',
+                'code': '000000' if reset_record.code != '000000' else '111111',
+                'new_password': 'ResetPassword888!',
+                'confirm_password': 'ResetPassword888!',
+            },
+            format='json',
+        )
+        self.assertEqual(wrong_resp.status_code, 400)
+
+        # 正确验证码重置密码，吊销旧 token 且新密码可登录
+        ok_resp = self.client.post(
+            '/api/user/security/forgot_password/reset/',
+            {
+                'qq_email': 'alice99@qq.com',
+                'code': reset_record.code,
+                'new_password': 'ResetPassword888!',
+                'confirm_password': 'ResetPassword888!',
+            },
+            format='json',
+        )
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertTrue(BlacklistedToken.objects.filter(token__user=self.alice).exists())
+
+        login_ok = self.client.post(
+            '/api/user/account/login/',
+            {'username': 'alice', 'password': 'ResetPassword888!'},
+            format='json',
+        )
+        self.assertEqual(login_ok.status_code, 200)
+        self.assertEqual(login_ok.json()['result'], 'success')
 
 
 class ChatGraphRAGTests(TestCase):
