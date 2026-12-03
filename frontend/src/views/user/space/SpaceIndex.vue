@@ -150,9 +150,8 @@ onBeforeUnmount(() => {
     />
 
     <div
-      v-if="userProfile"
-      class="relative z-10 w-full border-t"
-      :class="spaceBgStore.resolveForRoute('user-space-index') ? 'border-base-content/15' : 'border-base-300'"
+      v-if="userProfile && spaceBgStore.resolveForRoute('user-space-index')"
+      class="relative z-10 w-full border-t border-base-content/22"
     ></div>
 
     <div class="relative z-10 flex w-full flex-1 flex-col items-center pb-12">

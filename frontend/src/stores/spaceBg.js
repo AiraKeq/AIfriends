@@ -48,6 +48,20 @@ export const useSpaceBgStore = defineStore('spaceBg', () => {
         userBackgrounds.value = {}
     }
 
+    async function fetchUserBackgrounds() {
+        try {
+            const res = await api.get('/api/user/backgrounds/')
+            if (res.data?.result === 'success') {
+                setUserBackgrounds(res.data.backgrounds)
+                return true
+            }
+        } catch {
+            // 未配置或加载失败时保持/回退默认背景
+        }
+        clearUserBackgrounds()
+        return false
+    }
+
     async function saveUserBackground({ pageKey = 'global', file = null, posY: nextPosY = 50, opacity: nextOpacity = 30, reset = false }) {
         const formData = new FormData()
         formData.append('page_key', pageKey)
@@ -118,6 +132,7 @@ export const useSpaceBgStore = defineStore('spaceBg', () => {
         clearSpaceBg,
         setUserBackgrounds,
         clearUserBackgrounds,
+        fetchUserBackgrounds,
         saveUserBackground,
         resolveForRoute,
     }

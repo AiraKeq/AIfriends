@@ -69,7 +69,7 @@ async function handleGoMessage() {
   <div v-if="userProfile" class="relative z-10 w-full">
     <div
       class="relative w-full px-6 sm:px-10 py-10 sm:py-12 flex items-center"
-      :class="hasActiveBg ? 'min-h-60 sm:min-h-68' : 'bg-base-200/70 min-h-56'"
+      :class="hasActiveBg ? 'min-h-60 sm:min-h-68' : 'bg-base-100 border-b border-base-content/20 shadow-xs min-h-56'"
     >
       <!-- 个人信息主体 -->
       <div class="relative z-10 mx-auto flex w-full max-w-5xl flex-col sm:flex-row items-center justify-center sm:justify-start gap-6 sm:gap-8">

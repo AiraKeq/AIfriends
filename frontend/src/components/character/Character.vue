@@ -68,9 +68,9 @@ async function openChatField() {
 <template>
   <div>
     <div class="avatar cursor-pointer" @mouseover="isHover=true" @mouseout="isHover=false" @click="openChatField">
-      <div class="w-60 h-100 rounded-2xl relative">
+      <div class="w-60 h-100 rounded-2xl relative overflow-hidden bg-base-100 ring-1 ring-base-content/22 shadow-md">
         <img :src="character.background_image" class="transition-transform duration-300" :class="{'scale-120': isHover}" alt="">
-        <div class="absolute left-0 top-50 w-60 h-50 bg-linear-to-t from-black/40 to-transparent"></div>
+        <div class="absolute left-0 top-50 w-60 h-50 bg-linear-to-t from-black/70 via-black/25 to-transparent"></div>
 
         <div v-if="canEdit && character.author.user_id === user.id" class="absolute right-0 top-50">
           <RouterLink @click.stop :to="{name: 'update-character', params: {character_id: character.id}}" class="btn btn-circle btn-ghost bg-transparent">
@@ -100,7 +100,7 @@ async function openChatField() {
         </div>
       </div>
     </div>
-    <RouterLink :to="{name: 'user-space-index', params: {user_id: character.author.user_id}}" class="flex items-center mt-4 gap-2 w-60">
+    <RouterLink :to="{name: 'user-space-index', params: {user_id: character.author.user_id}}" class="flex items-center mt-3.5 gap-2 w-60 text-base-content/85 hover:text-base-content transition-colors">
       <div class="avatar">
         <div class="w-7 rounded-full">
           <img :src="character.author.photo" alt="">

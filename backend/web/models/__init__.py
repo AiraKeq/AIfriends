@@ -1,6 +1,6 @@
 from .chat import Conversation, Message
 from .character import Character
-from .direct_message import DirectMessage
+from .direct_message import DirectMessage, DirectMessageConversationSetting, DirectMessageReport
 from .follow import UserFollow
 from .friend import Friend, FriendMessage
 from .notification import Notification, SystemAnnouncement
@@ -13,6 +13,8 @@ __all__ = [
     'Message',
     'Character',
     'DirectMessage',
+    'DirectMessageConversationSetting',
+    'DirectMessageReport',
     'UserFollow',
     'Friend',
     'FriendMessage',

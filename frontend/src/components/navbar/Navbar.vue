@@ -118,7 +118,7 @@ function handleSearch(){
 
 <template>
   <div>
-    <div class="relative flex h-dvh flex-col overflow-hidden bg-base-100">
+    <div class="relative flex h-dvh flex-col overflow-hidden bg-base-200">
       <!-- 整页淡化背景：覆盖顶栏、侧边栏与内容区全屏视口（按单页面 > 全局优先级解析） -->
       <img
         v-if="activeBg"
@@ -135,7 +135,7 @@ function handleSearch(){
       <!-- 顶栏：贯穿全宽，不属于抽屉 -->
       <nav
         class="navbar relative z-20 w-full shrink-0 gap-2 transition-colors"
-        :class="activeBg ? 'bg-base-100/55 backdrop-blur-xs border-b border-base-content/10' : 'bg-base-100 shadow-sm'"
+        :class="activeBg ? 'bg-base-100/70 backdrop-blur-xs border-b border-base-content/22 shadow-xs' : 'bg-base-100 border-b border-base-content/20 shadow-xs'"
       >
         <div class="navbar-start w-auto!">
           <label for="my-drawer-4" aria-label="展开或收起侧边栏" class="btn btn-square btn-ghost btn-sm relative overflow-visible">
@@ -156,11 +156,11 @@ function handleSearch(){
              auto 外边距拿不到剩余空间，搜索框会停在最左（量到 x=160，应该是 389）。 -->
         <div class="navbar-center min-w-0 flex-1 justify-center gap-2 sm:gap-3 px-2 sm:px-6">
           <form @submit.prevent="handleSearch" class="join min-w-0 flex-1 max-w-2xl">
-            <input v-model="searchQuery" type="search" class="input join-item w-full" placeholder="搜索你感兴趣的内容">
+            <input v-model="searchQuery" type="search" class="input join-item w-full bg-base-200/70 border-base-content/25 focus:bg-base-100" placeholder="搜索你感兴趣的内容">
             <!-- overflow-visible 不能删：<button> 自己也算 overflow:hidden 的一份子，
                  图标只要贴到边，缩放/取整时就会缺一块。图标组件里也放开了 svg 的。
                  图标与文字的间距写死成 gap-1.5（6px），别再让 btn 的默认 gap 参与。 -->
-            <button class="btn join-item gap-1.5 overflow-visible">
+            <button class="btn join-item gap-1.5 overflow-visible border-base-content/25">
               <SearchIcon />
               搜索
             </button>
@@ -211,7 +211,7 @@ function handleSearch(){
           <label for="my-drawer-4" aria-label="收起侧边栏" class="drawer-overlay"></label>
           <div
             class="flex min-h-full flex-col transition-colors is-drawer-close:w-18 is-drawer-open:w-54"
-            :class="activeBg ? 'max-lg:bg-base-200/95 lg:bg-base-200/45 lg:backdrop-blur-xs lg:border-r lg:border-base-content/10' : 'bg-base-200'"
+            :class="activeBg ? 'max-lg:bg-base-100/95 lg:bg-base-100/65 lg:backdrop-blur-xs lg:border-r lg:border-base-content/22' : 'bg-base-100 border-r border-base-content/20'"
           >
             <ul class="menu w-full grow">
               <li v-for="item in DRAWER_ITEMS" :key="item.name">
@@ -226,7 +226,7 @@ function handleSearch(){
                     <component :is="item.icon" :active="isActive" />
                     <span
                       v-if="itemUnreadCount(item) > 0"
-                      class="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-base-200"
+                      class="absolute -top-1 -right-1 size-2.5 rounded-full bg-red-500 ring-2 ring-base-100"
                     ></span>
                   </span>
                   <span class="is-drawer-close:hidden ml-1 whitespace-nowrap">{{ item.label }}</span>

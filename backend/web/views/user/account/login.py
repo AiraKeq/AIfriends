@@ -6,6 +6,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from django.conf import settings
 
 from web.models.user import UserProfile
+from web.views.user.profile.backgrounds import serialize_user_backgrounds
 from web.views.utils.cookie import clear_legacy_refresh_cookie
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,9 @@ class LoginViews(APIView):
                     'username': user.username,
                     'photo': request.build_absolute_uri(user_profile.photo.url),
                     'profile': user_profile.profile,
+                    'backgrounds': serialize_user_backgrounds(user_profile, request),
+                    'show_following': user_profile.show_following,
+                    'show_followers': user_profile.show_followers,
                 })
                 response.set_cookie(
                     key='refresh_token',

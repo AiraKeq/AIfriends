@@ -2,9 +2,11 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user.js'
+import { useSpaceBgStore } from '@/stores/spaceBg.js'
 import api from "@/js/http/api.js";
 
 const user = useUserStore()
+const spaceBgStore = useSpaceBgStore()
 
 
 const router = useRouter()
@@ -29,6 +31,9 @@ async function handleLogin(){
       if(data.result === 'success'){
         user.setAccessToken(data.access)
         user.setUserInfo(data)
+        if (!data.backgrounds || typeof data.backgrounds !== 'object') {
+          await spaceBgStore.fetchUserBackgrounds()
+        }
         // 登录前是「点角色卡片被拦下来的」，就跳回那一页；
         // 直接从导航栏点进来的（没有 redirect）才回首页。
         const redirect = route.query.redirect
@@ -52,7 +57,7 @@ async function handleLogin(){
     <!-- 把 mt-[100px] 换成 pt-[100px] -->
     <div class="flex justify-center pt-[100px]">
         <form @submit.prevent="handleLogin">
-          <fieldset class="fieldset bg-base-200 border-base-300 rounded-box w-xs border p-4 ">
+          <fieldset class="fieldset bg-base-100/95 backdrop-blur-xs border-base-content/25 rounded-box w-xs border p-5 shadow-md">
             <legend class="fieldset-legend text-xl font-semibold">登录</legend>
 
             <label class="label">用户名</label>

@@ -107,8 +107,8 @@ async function handleUpdate() {
 </script>
 
 <template>
-  <div v-if="character" class="flex justify-center">
-    <div class="card w-120 bg-base-200 shadow-sm mt-16">
+  <div v-if="character" class="flex justify-center px-4 pb-12">
+    <div class="card w-full max-w-120 bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md mt-8 sm:mt-14">
       <div class="card-body">
         <h3 class="text-lg font-bold my-4">更新角色</h3>
         <Photo ref="photo-ref" :photo="character.photo" />

@@ -43,7 +43,7 @@ async function handleLogout(){
         <img :src="user.photo" alt="">
       </div>
     </div>
-    <ul tabindex="-1" class="dropdown-content menu bg-base-100 rounded-box z-1 w-48 p-2 shadow-lg">
+    <ul tabindex="-1" class="dropdown-content menu bg-base-100 border border-base-content/25 rounded-box z-1 w-48 p-2 shadow-lg">
       <li class="min-w-0 w-full">
         <RouterLink @click="closeMenu" :to="{name: 'user-space-index',params:{user_id:user.id}}" class="flex min-w-0 w-full">
           <div class="avatar shrink-0">

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.utils.timezone import now
 from web.models.user import UserBackground, UserProfile
 from web.models.character import Character
-from web.models.direct_message import DirectMessage
+from web.models.direct_message import DirectMessage, DirectMessageConversationSetting, DirectMessageReport
 from web.models.follow import UserFollow
 from web.models.friend import Friend, FriendMessage
 from web.models.notification import Notification, SystemAnnouncement, notify_qq_binding_review
@@ -35,6 +35,21 @@ class DirectMessageAdmin(admin.ModelAdmin):
     list_filter = ('is_read',)
     search_fields = ('content', 'sender__user__username', 'receiver__user__username')
     raw_id_fields = ('sender', 'receiver')
+
+
+@admin.register(DirectMessageConversationSetting)
+class DirectMessageConversationSettingAdmin(admin.ModelAdmin):
+    list_display = ('owner', 'peer', 'is_muted', 'is_pinned', 'cleared_at', 'update_time')
+    list_filter = ('is_muted', 'is_pinned')
+    raw_id_fields = ('owner', 'peer')
+
+
+@admin.register(DirectMessageReport)
+class DirectMessageReportAdmin(admin.ModelAdmin):
+    list_display = ('reporter', 'reported_user', 'reason', 'status', 'create_time')
+    list_filter = ('status', 'reason')
+    search_fields = ('reason', 'detail', 'reporter__user__username', 'reported_user__user__username')
+    raw_id_fields = ('reporter', 'reported_user')
 
 
 @admin.register(Character)

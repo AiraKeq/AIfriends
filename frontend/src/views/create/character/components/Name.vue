@@ -16,8 +16,8 @@ defineExpose({
 
 <template>
   <fieldset class="fieldset">
-    <label class="'label text-base"></label>
-    <input v-model="myName" type="text" class="input w-100">
+    <label class="label text-base">角色名字</label>
+    <input v-model="myName" type="text" placeholder="请输入角色名字" class="input w-100">
   </fieldset>
 </template>
 

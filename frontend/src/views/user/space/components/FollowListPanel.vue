@@ -115,7 +115,7 @@ defineExpose({
 
 <template>
   <div class="w-full max-w-2xl mx-auto px-4 mt-6">
-    <div class="card bg-base-200 shadow-sm">
+    <div class="card bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md">
       <div class="card-body gap-3">
         <div class="flex items-center justify-between gap-2">
           <h4 class="font-bold text-base">
@@ -133,7 +133,7 @@ defineExpose({
         <!-- 隐私限制提示 -->
         <div
           v-if="!canView"
-          class="rounded-box bg-base-100 py-12 px-4 text-center text-sm opacity-75"
+          class="rounded-box bg-base-200/75 border border-base-content/20 py-12 px-4 text-center text-sm opacity-75"
         >
           {{ deniedMessage }}
         </div>
@@ -143,7 +143,7 @@ defineExpose({
           <div
             v-for="item in users"
             :key="item.user_id"
-            class="flex items-center justify-between gap-3 rounded-box bg-base-100 p-3 shadow-xs"
+            class="flex items-center justify-between gap-3 rounded-box bg-base-200/75 border border-base-content/20 p-3 shadow-xs"
           >
             <RouterLink
               :to="{ name: 'user-space-index', params: { user_id: item.user_id } }"
@@ -184,7 +184,7 @@ defineExpose({
         <!-- 空状态 -->
         <div
           v-else-if="!isLoading"
-          class="rounded-box bg-base-100 py-12 text-center text-sm opacity-65"
+          class="rounded-box bg-base-200/75 border border-base-content/20 py-12 text-center text-sm opacity-65"
         >
           {{ listType === 'following' ? '还没有关注任何人' : '还没有粉丝' }}
         </div>

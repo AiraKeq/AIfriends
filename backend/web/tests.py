@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from web.models.character import Character
-from web.models.direct_message import DirectMessage
+from web.models.direct_message import DirectMessage, DirectMessageReport
 from web.models.follow import UserFollow
 from web.models.friend import Friend
 from web.models.notification import Notification, SystemAnnouncement
@@ -469,6 +469,26 @@ class FollowAndPrivacyAPITests(TestCase):
             self.assertNotIn('homepage-index', bgs)
             self.assertIn('global', bgs)
 
+            # 登录时有背景返回背景，无背景返回空字典（回退默认背景）
+            self.client.force_authenticate(user=None)
+            alice_login = self.client.post(
+                '/api/user/account/login/',
+                {'username': 'alice', 'password': 'StrongPassword123'},
+                format='json',
+            )
+            self.assertEqual(alice_login.status_code, 200)
+            self.assertEqual(alice_login.json()['result'], 'success')
+            self.assertIn('global', alice_login.json()['backgrounds'])
+
+            bob_login = self.client.post(
+                '/api/user/account/login/',
+                {'username': 'bob', 'password': 'StrongPassword123'},
+                format='json',
+            )
+            self.assertEqual(bob_login.status_code, 200)
+            self.assertEqual(bob_login.json()['result'], 'success')
+            self.assertEqual(bob_login.json()['backgrounds'], {})
+
 
 class DirectMessageAPITests(TestCase):
     def setUp(self):
@@ -538,6 +558,89 @@ class DirectMessageAPITests(TestCase):
         self.assertEqual(conv_resp.status_code, 200)
         self.assertEqual(len(conv_resp.json()['conversations']), 1)
         self.assertTrue(conv_resp.json()['conversations'][0]['is_mutual'])
+
+    def test_mute_pin_clear_and_report_conversation(self):
+        from datetime import timedelta
+        from django.utils.timezone import now
+
+        charlie = User.objects.create_user(username='charlie', password='StrongPassword123')
+        charlie_profile = UserProfile.objects.create(user=charlie)
+        t0 = now()
+
+        # bob 先后收到 alice（较旧）和 charlie（较新）的未读私信
+        DirectMessage.objects.create(
+            sender=self.alice_profile,
+            receiver=self.bob_profile,
+            content='来自 alice 的消息',
+            create_time=t0 - timedelta(minutes=10),
+        )
+        DirectMessage.objects.create(
+            sender=charlie_profile,
+            receiver=self.bob_profile,
+            content='来自 charlie 的消息',
+            create_time=t0 - timedelta(minutes=1),
+        )
+
+        self.client.force_authenticate(user=self.bob)
+        self.assertEqual(self.client.get('/api/message/unread_count/').json()['unread_count'], 2)
+
+        # 默认 charlie（更新）排在 alice 前面
+        convs_before = self.client.get('/api/message/conversations/').json()['conversations']
+        self.assertEqual([c['peer']['username'] for c in convs_before], ['charlie', 'alice'])
+
+        # 置顶 + 免打扰 alice：全局未读数扣除 alice 变成 1，且 alice 排到第一位
+        setting_resp = self.client.post(
+            '/api/message/setting/',
+            {'peer_user_id': self.alice.id, 'is_muted': True, 'is_pinned': True},
+            format='json',
+        )
+        self.assertEqual(setting_resp.status_code, 200)
+        self.assertTrue(setting_resp.json()['is_muted'])
+        self.assertTrue(setting_resp.json()['is_pinned'])
+        self.assertEqual(setting_resp.json()['unread_count'], 1)
+
+        convs_after = self.client.get('/api/message/conversations/').json()
+        self.assertEqual(convs_after['unread_count'], 1)
+        self.assertEqual([c['peer']['username'] for c in convs_after['conversations']], ['alice', 'charlie'])
+        self.assertTrue(convs_after['conversations'][0]['is_muted'])
+        self.assertTrue(convs_after['conversations'][0]['is_pinned'])
+
+        # bob 清空与 charlie 的聊天记录：bob 侧历史与列表里不再显示旧消息，charlie 侧仍可见，且不重置非互关单条限制
+        clear_resp = self.client.post(
+            '/api/message/clear/',
+            {'peer_user_id': charlie.id},
+            format='json',
+        )
+        self.assertEqual(clear_resp.status_code, 200)
+        self.assertEqual(clear_resp.json()['unread_count'], 0)
+
+        bob_charlie_hist = self.client.get('/api/message/history/', {'peer_user_id': charlie.id}).json()
+        self.assertEqual(bob_charlie_hist['messages'], [])
+
+        self.client.force_authenticate(user=charlie)
+        charlie_bob_hist = self.client.get('/api/message/history/', {'peer_user_id': self.bob.id}).json()
+        self.assertEqual(len(charlie_bob_hist['messages']), 1)
+
+        # charlie 再发第 2 条给 bob 仍受非互关单条限制拦截
+        blocked = self.client.post(
+            '/api/message/send/',
+            {'peer_user_id': self.bob.id, 'content': '第2条'},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, 403)
+
+        # 举报功能落库
+        self.client.force_authenticate(user=self.bob)
+        report_resp = self.client.post(
+            '/api/message/report/',
+            {'peer_user_id': charlie.id, 'reason': '垃圾广告', 'detail': '发送推广链接'},
+            format='json',
+        )
+        self.assertEqual(report_resp.status_code, 200)
+        report = DirectMessageReport.objects.get(pk=report_resp.json()['report_id'])
+        self.assertEqual(report.reporter, self.bob_profile)
+        self.assertEqual(report.reported_user, charlie_profile)
+        self.assertEqual(report.reason, '垃圾广告')
 
 
 class ChatGraphRAGTests(TestCase):

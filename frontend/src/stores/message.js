@@ -11,6 +11,8 @@ export const useMessageStore = defineStore('message', () => {
         is_mutual: false,
         i_follow_peer: false,
         peer_follows_me: false,
+        is_muted: false,
+        is_pinned: false,
         sent_by_me_count: 0,
         can_send: true,
     })
@@ -60,6 +62,8 @@ export const useMessageStore = defineStore('message', () => {
                     is_mutual: Boolean(res.data.is_mutual),
                     i_follow_peer: Boolean(res.data.i_follow_peer),
                     peer_follows_me: Boolean(res.data.peer_follows_me),
+                    is_muted: Boolean(res.data.is_muted),
+                    is_pinned: Boolean(res.data.is_pinned),
                     sent_by_me_count: res.data.sent_by_me_count ?? 0,
                     can_send: Boolean(res.data.can_send),
                 }
@@ -69,6 +73,8 @@ export const useMessageStore = defineStore('message', () => {
                 if (conv) {
                     conv.unread_count = 0
                     conv.is_mutual = chatMeta.value.is_mutual
+                    conv.is_muted = chatMeta.value.is_muted
+                    conv.is_pinned = chatMeta.value.is_pinned
                     conv.can_send = chatMeta.value.can_send
                     conv.sent_by_me_count = chatMeta.value.sent_by_me_count
                 }
@@ -135,6 +141,61 @@ export const useMessageStore = defineStore('message', () => {
         return false
     }
 
+    async function updateActiveConversationSetting(patch) {
+        if (!activePeer.value) return false
+        try {
+            const res = await api.post('/api/message/setting/', {
+                peer_user_id: activePeer.value.user_id,
+                ...patch,
+            })
+            if (res.data?.result === 'success') {
+                chatMeta.value.is_muted = Boolean(res.data.is_muted)
+                chatMeta.value.is_pinned = Boolean(res.data.is_pinned)
+                unreadCount.value = res.data.unread_count ?? unreadCount.value
+                await fetchConversations()
+                return true
+            }
+        } catch (err) {
+            console.log(err)
+        }
+        return false
+    }
+
+    async function clearActiveConversation() {
+        if (!activePeer.value) return false
+        try {
+            const res = await api.post('/api/message/clear/', {
+                peer_user_id: activePeer.value.user_id,
+            })
+            if (res.data?.result === 'success') {
+                messages.value = []
+                unreadCount.value = res.data.unread_count ?? unreadCount.value
+                await fetchConversations()
+                return true
+            }
+        } catch (err) {
+            console.log(err)
+        }
+        return false
+    }
+
+    async function reportActivePeer(reason, detail = '') {
+        if (!activePeer.value) return { ok: false, error: '未选择对话用户' }
+        try {
+            const res = await api.post('/api/message/report/', {
+                peer_user_id: activePeer.value.user_id,
+                reason,
+                detail,
+            })
+            if (res.data?.result === 'success') {
+                return { ok: true }
+            }
+            return { ok: false, error: res.data?.result || '举报失败' }
+        } catch (err) {
+            return { ok: false, error: err?.response?.data?.result || '举报提交失败，请稍后重试' }
+        }
+    }
+
     function reset() {
         unreadCount.value = 0
         conversations.value = []
@@ -144,6 +205,8 @@ export const useMessageStore = defineStore('message', () => {
             is_mutual: false,
             i_follow_peer: false,
             peer_follows_me: false,
+            is_muted: false,
+            is_pinned: false,
             sent_by_me_count: 0,
             can_send: true,
         }
@@ -166,6 +229,9 @@ export const useMessageStore = defineStore('message', () => {
         openConversation,
         sendMessage,
         toggleFollowActivePeer,
+        updateActiveConversationSetting,
+        clearActiveConversation,
+        reportActivePeer,
         reset,
     }
 })

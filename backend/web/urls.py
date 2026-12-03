@@ -8,9 +8,12 @@ from web.views.friend.message.asr.asr import ASRView
 from web.views.friend.message.get_history import GetHistoryView
 from web.views.homepage.index import HomepageIndexView
 from web.views.message.views import (
+    DirectMessageClearView,
     DirectMessageConversationsView,
     DirectMessageHistoryView,
+    DirectMessageReportView,
     DirectMessageSendView,
+    DirectMessageSettingView,
     DirectMessageUnreadCountView,
 )
 from web.views.notification.views import (
@@ -114,6 +117,9 @@ urlpatterns = [
     path('api/message/conversations/', DirectMessageConversationsView.as_view()),
     path('api/message/history/', DirectMessageHistoryView.as_view()),
     path('api/message/send/', DirectMessageSendView.as_view()),
+    path('api/message/setting/', DirectMessageSettingView.as_view()),
+    path('api/message/clear/', DirectMessageClearView.as_view()),
+    path('api/message/report/', DirectMessageReportView.as_view()),
     path('', index),
 
     # 管理后台交给 Django，前端兜底不要接住 /admin。

@@ -76,7 +76,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col items-center px-4 pb-12">
-    <div class="card w-full max-w-2xl bg-base-200 shadow-sm mt-10">
+    <div class="card w-full max-w-2xl bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md mt-8 sm:mt-10">
       <div class="card-body gap-4">
         <!-- 头部：标题 + 未读数 + 全部标为已读 -->
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -120,8 +120,8 @@ onBeforeUnmount(() => {
           <div
             v-for="item in notificationStore.notifications"
             :key="item.id"
-            class="rounded-box bg-base-100 p-4 shadow-xs transition-colors"
-            :class="item.is_read ? 'opacity-75' : 'ring-1 ring-base-300'"
+            class="rounded-box p-4 border transition-colors"
+            :class="item.is_read ? 'bg-base-200/75 border-base-content/20 opacity-75' : 'bg-base-200 border-primary/55 shadow-xs'"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0 flex-1 space-y-1.5">
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
         <!-- 空状态 -->
         <div
           v-else-if="!notificationStore.isLoading"
-          class="flex flex-col items-center justify-center rounded-box bg-base-100 py-14 text-center opacity-70"
+          class="flex flex-col items-center justify-center rounded-box bg-base-200/75 border border-base-content/20 py-14 text-center opacity-70"
         >
           <NotificationIcon class="size-8 mb-2 opacity-60" />
           <p class="text-sm">

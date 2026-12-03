@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {useUserStore} from "@/stores/user.js";
+import { useSpaceBgStore } from '@/stores/spaceBg.js'
 import api from "@/js/http/api.js";
 
 const isSubmitting = ref(false)
@@ -12,6 +13,7 @@ const passwordConfirm = ref('')
 const errorMessage = ref('')
 
 const user = useUserStore()
+const spaceBgStore = useSpaceBgStore()
 
 async function handleRegister() {
   if (isSubmitting.value) return
@@ -33,6 +35,9 @@ async function handleRegister() {
       if(data.result==='success'){
         user.setAccessToken(data.access)
         user.setUserInfo(data)
+        if (!data.backgrounds || typeof data.backgrounds !== 'object') {
+          await spaceBgStore.fetchUserBackgrounds()
+        }
         await router.push({
           name: 'homepage-index'
         })
@@ -53,7 +58,7 @@ async function handleRegister() {
     <!-- 把 mt-[100px] 换成 pt-[100px] -->
     <div class="flex justify-center pt-[100px]">
       <form @submit.prevent="handleRegister" novalidate>
-        <fieldset class="fieldset bg-base-200 border-base-300 rounded-box w-xs border p-4">
+        <fieldset class="fieldset bg-base-100/95 backdrop-blur-xs border-base-content/25 rounded-box w-xs border p-5 shadow-md">
           <legend class="fieldset-legend text-xl font-semibold">注册</legend>
 
           <label class="label">用户名</label>

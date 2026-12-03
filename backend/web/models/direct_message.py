@@ -38,3 +38,63 @@ class DirectMessage(models.Model):
 
     def __str__(self):
         return f'{self.sender.user.username} -> {self.receiver.user.username}: {self.content[:24]}'
+
+
+class DirectMessageConversationSetting(models.Model):
+    """单个私信会话的个人设置：免打扰、置顶、仅对自己生效的清空时间。"""
+
+    owner = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name='dm_conversation_settings',
+    )
+    peer = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name='dm_peer_conversation_settings',
+    )
+    is_muted = models.BooleanField(default=False)
+    is_pinned = models.BooleanField(default=False)
+    pinned_time = models.DateTimeField(null=True, blank=True)
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    update_time = models.DateTimeField(default=now)
+
+    class Meta:
+        unique_together = ('owner', 'peer')
+
+    def __str__(self):
+        return f'{self.owner.user.username} <-> {self.peer.user.username} (muted={self.is_muted}, pinned={self.is_pinned})'
+
+
+class DirectMessageReport(models.Model):
+    """私信会话举报记录。"""
+
+    STATUS_PENDING = 'pending'
+    STATUS_REVIEWED = 'reviewed'
+    STATUS_DISMISSED = 'dismissed'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, '待处理'),
+        (STATUS_REVIEWED, '已处理'),
+        (STATUS_DISMISSED, '已忽略'),
+    ]
+
+    reporter = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name='dm_reports_filed',
+    )
+    reported_user = models.ForeignKey(
+        UserProfile,
+        on_delete=models.CASCADE,
+        related_name='dm_reports_received',
+    )
+    reason = models.CharField(max_length=100)
+    detail = models.TextField(max_length=500, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    create_time = models.DateTimeField(default=now)
+
+    class Meta:
+        ordering = ['-create_time', '-id']
+
+    def __str__(self):
+        return f'{self.reporter.user.username} 举报 {self.reported_user.user.username}: {self.reason}'

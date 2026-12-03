@@ -151,9 +151,9 @@ async function handleUpdate(){
 </script>
 
 <template>
-  <div class="flex flex-col items-center gap-6 pb-12">
-    <div class="card w-120 bg-base-200 shadow-sm mt-16">
-      <div class="card-body w-120">
+  <div class="flex flex-col items-center gap-6 px-4 pb-12">
+    <div class="card w-full max-w-120 bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md mt-8 sm:mt-14">
+      <div class="card-body">
         <h3 class="text-lg font-bold my-4">编辑资料</h3>
         <Photo ref="photo-ref" :photo="user.photo"/>
         <Username ref="username-ref" :username="user.username"/>
@@ -167,21 +167,21 @@ async function handleUpdate(){
       </div>
     </div>
 
-    <div class="card w-120 bg-base-200 shadow-sm">
-      <div class="card-body w-120 gap-3">
+    <div class="card w-full max-w-120 bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md">
+      <div class="card-body gap-3">
         <h3 class="text-lg font-bold">QQ 机器人绑定</h3>
         <p class="text-xs opacity-70">
           生成一次性绑定码后，私聊 QQ 机器人发送 <code class="px-1 py-0.5 rounded bg-base-300">/绑定 绑定码</code>，经管理员审核通过即可在 QQ 私聊使用。
         </p>
 
-        <div v-if="qqBinding" class="text-sm space-y-1 bg-base-100 p-3 rounded-lg">
+        <div v-if="qqBinding" class="text-sm space-y-1 bg-base-200/80 border border-base-content/20 p-3 rounded-lg">
           <div>绑定 QQ：<strong>{{ qqBinding.qq_id }}</strong></div>
           <div>当前状态：<strong>{{ qqBinding.status_display }}</strong></div>
           <div v-if="qqBinding.active_character">当前角色：{{ qqBinding.active_character }}</div>
         </div>
         <div v-else class="text-sm opacity-75">当前尚未绑定 QQ 号。</div>
 
-        <div v-if="bindCode" class="bg-base-100 p-3 rounded-lg text-sm space-y-1">
+        <div v-if="bindCode" class="bg-base-200/80 border border-base-content/20 p-3 rounded-lg text-sm space-y-1">
           <div>一次性绑定码：<code class="font-bold text-base">{{ bindCode.code }}</code></div>
           <div class="text-xs opacity-70">私聊发送：<code>/绑定 {{ bindCode.code }}</code>（有效期至 {{ bindCode.expires_at }}）</div>
         </div>
@@ -209,14 +209,14 @@ async function handleUpdate(){
       </div>
     </div>
 
-    <div id="privacy" class="card w-120 bg-base-200 shadow-sm">
-      <div class="card-body w-120 gap-3">
+    <div id="privacy" class="card w-full max-w-120 bg-base-100/95 backdrop-blur-xs border border-base-content/25 shadow-md">
+      <div class="card-body gap-3">
         <h3 class="text-lg font-bold">隐私设置</h3>
         <p class="text-xs opacity-70">
           控制其他用户查看你的个人主页时，是否允许查看具体关注了谁或有哪些粉丝（关注与粉丝数量始终展示）。
         </p>
 
-        <label class="label cursor-pointer justify-between bg-base-100 px-3 py-2.5 rounded-lg">
+        <label class="label cursor-pointer justify-between bg-base-200/80 border border-base-content/20 px-3 py-2.5 rounded-lg">
           <span class="text-sm font-medium">允许他人查看我的关注列表</span>
           <input
             v-model="showFollowing"
@@ -227,7 +227,7 @@ async function handleUpdate(){
           />
         </label>
 
-        <label class="label cursor-pointer justify-between bg-base-100 px-3 py-2.5 rounded-lg">
+        <label class="label cursor-pointer justify-between bg-base-200/80 border border-base-content/20 px-3 py-2.5 rounded-lg">
           <span class="text-sm font-medium">允许他人查看我的粉丝列表</span>
           <input
             v-model="showFollowers"
