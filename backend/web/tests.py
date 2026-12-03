@@ -538,3 +538,203 @@ class DirectMessageAPITests(TestCase):
         self.assertEqual(conv_resp.status_code, 200)
         self.assertEqual(len(conv_resp.json()['conversations']), 1)
         self.assertTrue(conv_resp.json()['conversations'][0]['is_mutual'])
+
+
+class ChatGraphRAGTests(TestCase):
+    def _create_mock_app(self, stack, search_results_or_exc, llm_side_effect, query_log=None):
+        from types import SimpleNamespace
+        from langgraph.checkpoint.memory import MemorySaver
+        from web.views.friend.message.chat import graph as chat_graph_mod
+
+        fake_llm = SimpleNamespace(invoke=llm_side_effect)
+        fake_llm.bind_tools = lambda tools: fake_llm
+
+        if isinstance(search_results_or_exc, Exception):
+            def failing_search(*args, **kwargs):
+                raise search_results_or_exc
+            fake_vdb = SimpleNamespace(similarity_search_with_score=failing_search)
+        else:
+            side_effects = list(search_results_or_exc)
+            def fake_search(query, k=3):
+                if query_log is not None:
+                    query_log.append(query)
+                return side_effects.pop(0)
+            fake_vdb = SimpleNamespace(similarity_search_with_score=fake_search)
+
+        memory_saver = MemorySaver()
+        stack.enter_context(patch.object(chat_graph_mod, 'ChatOpenAI', return_value=fake_llm))
+        stack.enter_context(patch.object(chat_graph_mod, 'get_checkpointer', return_value=memory_saver))
+        stack.enter_context(patch.object(chat_graph_mod, 'CustomEmbeddings', return_value=object()))
+        stack.enter_context(patch.object(chat_graph_mod.lancedb, 'connect', return_value=object(), create=True))
+        stack.enter_context(patch.object(chat_graph_mod, 'LanceDB', return_value=fake_vdb))
+        return chat_graph_mod.ChatGraph.create_app()
+
+    def test_rag_hit_returns_passages_and_resets_retry(self):
+        import json as py_json
+        from contextlib import ExitStack
+        from langchain_core.documents import Document
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+        tool_outputs = []
+        calls = {'n': 0}
+
+        def llm_invoke(messages):
+            calls['n'] += 1
+            for m in messages:
+                if isinstance(m, ToolMessage):
+                    tool_outputs.append(m.content)
+            if calls['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '百炼'}}],
+                )
+            return AIMessage(content='根据知识库片段，百炼支持通义千问和声音复刻。')
+
+        docs = [(Document(page_content='百炼支持通义千问和声音复刻。', metadata={'source': 'data.txt'}), 0.68)]
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, [docs], llm_invoke)
+            cfg = {'configurable': {'thread_id': 'test-rag-hit'}}
+            res = app.invoke(
+                {'messages': [SystemMessage('sys'), HumanMessage('百炼有什么能力')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+        self.assertFalse(res.get('kb_retried'))
+        payload = py_json.loads(tool_outputs[-1])
+        self.assertEqual(payload['status'], 'hit')
+        self.assertEqual(payload['passages'][0]['source'], 'data.txt')
+
+    def test_rag_no_match_follows_ask_then_boundary_without_repeat(self):
+        import json as py_json
+        from contextlib import ExitStack
+        from langchain_core.documents import Document
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+
+        tool_outputs = []
+        query_log = []
+        turn_step = {'n': 0}
+        seen = set()
+
+        def llm_invoke(messages):
+            turn_step['n'] += 1
+            for m in messages:
+                if isinstance(m, ToolMessage) and m.tool_call_id not in seen:
+                    seen.add(m.tool_call_id)
+                    tool_outputs.append(m.content)
+            # 第1轮：调工具 -> 未命中 -> 输出①追问
+            if turn_step['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '私有部署费用'}}],
+                )
+            if turn_step['n'] == 2:
+                return AIMessage(content='资料里没找到直接相关的。你能给我文档名或关键词吗？')
+            # 第2轮：模型仅传新线索 -> run_tools 应自动拼上 kb_pending_query 再查 -> 仍未命中 -> 输出③边界兜底
+            if turn_step['n'] == 3:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c2', 'name': 'search_knowledge_base', 'args': {'query': '报价单'}}],
+                )
+            return AIMessage(content='按你给的关键词又翻了一遍，还是没找到能直接回答的。')
+
+        # 距离 1.42 > 阈值 1.0，判定为 no_match
+        irrelevant = [(Document(page_content='声音复刻步骤', metadata={}), 1.42)]
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, [irrelevant, irrelevant], llm_invoke, query_log=query_log)
+            cfg = {'configurable': {'thread_id': 'test-rag-nomatch'}}
+
+            res1 = app.invoke(
+                {'messages': [SystemMessage('sys'), HumanMessage('私有部署多少钱')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            self.assertTrue(res1.get('kb_retried'))
+            self.assertEqual(res1.get('kb_pending_query'), '私有部署费用')
+            first_payload = py_json.loads(tool_outputs[0])
+            self.assertEqual(first_payload['status'], 'no_match')
+            self.assertIn('你能给我文档名或关键词吗', first_payload['instruction'])
+
+            res2 = app.invoke(
+                {'messages': [HumanMessage('关键词是 报价单')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            # 二次未命中走边界兜底并重置 kb_retried 和 kb_pending_query，防止下一轮死循环
+            self.assertFalse(res2.get('kb_retried'))
+            self.assertIsNone(res2.get('kb_pending_query'))
+            self.assertEqual(query_log, ['私有部署费用', '私有部署费用 报价单'])
+            second_payload = py_json.loads(tool_outputs[1])
+            self.assertEqual(second_payload['status'], 'no_match')
+            self.assertIn('禁止再问', second_payload['instruction'])
+            self.assertIn('按你给的关键词又翻了一遍', second_payload['instruction'])
+
+    def test_rag_topic_switch_resets_kb_retried(self):
+        from contextlib import ExitStack
+        from langchain_core.documents import Document
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+        turn_step = {'n': 0}
+
+        def llm_invoke(messages):
+            turn_step['n'] += 1
+            if turn_step['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '不存在的词'}}],
+                )
+            if turn_step['n'] == 2:
+                return AIMessage(content='资料里没找到直接相关的。你能给我文档名或关键词吗？')
+            # 第2轮用户不给线索直接转移话题，模型不调工具直接回答
+            return AIMessage(content='资料里没有这部分。我按通用理解说，你核对一下：……（以上不是来自你的资料）')
+
+        irrelevant = [(Document(page_content='无关文本', metadata={}), 1.5)]
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, [irrelevant], llm_invoke)
+            cfg = {'configurable': {'thread_id': 'test-rag-switch'}}
+
+            res1 = app.invoke(
+                {'messages': [SystemMessage('sys'), HumanMessage('查个不存在的')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            self.assertTrue(res1.get('kb_retried'))
+            self.assertEqual(res1.get('kb_pending_query'), '不存在的词')
+
+            res2 = app.invoke(
+                {'messages': [HumanMessage('算了不查了，按你理解说说')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            self.assertFalse(res2.get('kb_retried'))
+            self.assertIsNone(res2.get('kb_pending_query'))
+
+    def test_rag_error_status_distinct_from_no_match(self):
+        from contextlib import ExitStack
+        from langchain_core.messages import AIMessage, BaseMessageChunk, HumanMessage, SystemMessage
+
+        calls = {'n': 0}
+
+        def llm_invoke(messages):
+            calls['n'] += 1
+            if calls['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '百炼'}}],
+                )
+            raise AssertionError('检索故障应走确定性 kb_error 节点，不应再次调用 LLM')
+
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, RuntimeError('lancedb offline'), llm_invoke)
+            cfg = {'configurable': {'thread_id': 'test-rag-error'}}
+            streamed_texts = [
+                msg.content
+                for msg, _meta in app.stream(
+                    {'messages': [SystemMessage('sys'), HumanMessage('查百炼')], 'steps': 0, 'friend_id': 1},
+                    config=cfg,
+                    stream_mode='messages',
+                )
+                if isinstance(msg, BaseMessageChunk) and msg.content
+            ]
+            state = app.get_state(cfg).values
+
+        self.assertEqual(calls['n'], 1)
+        self.assertEqual(streamed_texts, ['系统暂时查不了资料，请稍后再试。'])
+        self.assertFalse(state.get('kb_retried'))
+        self.assertIsNone(state.get('kb_pending_query'))
+        self.assertIsNone(state.get('kb_status'))
+        self.assertEqual(state['messages'][-1].content, '系统暂时查不了资料，请稍后再试。')
