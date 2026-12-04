@@ -46,11 +46,17 @@ def model_for_voice(voice_id: str) -> str:
 
 
 def build_system_prompt(friend: Friend) -> str:
-    """拼系统提示词：数据库里的『回复』提示词 + 角色性格 + 长期记忆 + 记忆规则。"""
+    """拼系统提示词：数据库里的『回复』提示词 + 角色性格 + 长期记忆 + 工具/记忆规则。"""
     system_prompts = SystemPrompt.objects.filter(title='回复').order_by('order_number')
     prompt = ''.join(sp.prompt for sp in system_prompts)
     prompt += f'\n【角色性格】\n{friend.character.profile}\n'
     prompt += f'\n【长期记忆】\n{friend.memory or "暂无"}\n'
+    prompt += (
+        '\n【工具使用】\n'
+        '你有三个工具：get_time（查时间）、search_knowledge_base（查知识库）、'
+        'save_memory（登记用户信息）。\n'
+        '★ 用户问资料性、事实性问题时，必须先调用 search_knowledge_base，不要凭印象回答。★\n'
+    )
     prompt += (
         '\n【记忆规则】\n'
         '当工具返回里出现「待确认」时，说明这条信息还没有保存。'

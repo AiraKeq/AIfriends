@@ -232,18 +232,37 @@ class ChatGraph:
         tools = [get_time, search_knowledge_base, save_memory]
         tool_map = {t.name: t for t in tools}
 
-        llm = ChatOpenAI(
-            model=_env('CHAT_MODEL', 'DEEPSEEK_MODEL', default='deepseek-chat'),
-            openai_api_key=_env('API_KEY', 'DEEPSEEK_API_KEY'),
-            openai_api_base=_env('API_BASE', 'DEEPSEEK_BASE_URL',
-                                 default='https://api.deepseek.com/v1'),
-            streaming=True,
-            model_kwargs={
-                'stream_options': {
-                    'include_usage': True,   # 输出 token 消耗数量
+        def _build_llm():
+            """按 base_url 选模型客户端。
+
+            ★ 本地 Ollama 必须走原生接口 ★
+              Ollama 的 OpenAI 兼容层（/v1/chat/completions）实测不返回 tool_calls，
+              模型明明想调工具，LangChain 收到的是空。改用 langchain-ollama 的
+              ChatOllama（原生 /api/chat）就正常了。
+            """
+            model = _env('CHAT_MODEL', 'DEEPSEEK_MODEL', default='deepseek-chat')
+            base = _env('API_BASE', 'DEEPSEEK_BASE_URL',
+                        default='https://api.deepseek.com/v1')
+            if '11434' in base:
+                from langchain_ollama import ChatOllama
+                return ChatOllama(
+                    model=model,
+                    base_url=base.rstrip('/').removesuffix('/v1'),
+                    streaming=True,
+                )
+            return ChatOpenAI(
+                model=model,
+                openai_api_key=_env('API_KEY', 'DEEPSEEK_API_KEY'),
+                openai_api_base=base,
+                streaming=True,
+                model_kwargs={
+                    'stream_options': {
+                        'include_usage': True,   # 输出 token 消耗数量
+                    },
                 },
-            },
-        )
+            )
+
+        llm = _build_llm()
         llm_with_tools = llm.bind_tools(tools)
 
         class AgentState(TypedDict):
@@ -262,6 +281,15 @@ class ChatGraph:
 
         def model_call(state: AgentState) -> dict:
             invoke_messages = list(state['messages'])
+            # ★ 每轮注入工具使用提示，只用于本次调用、不写回 state ★
+            #   原因：build_system_prompt 只在「新会话」时写入历史，老会话的
+            #   system prompt 是旧版（没有工具说明）。小模型（如本地 Qwen 7B）
+            #   没有这句提示就完全不调工具。动态注入对所有历史会话都生效。
+            invoke_messages.append(SystemMessage(content=(
+                '【工具使用】你有 get_time、search_knowledge_base、save_memory 三个工具。'
+                '用户问资料性、事实性问题时，必须先调用 search_knowledge_base，'
+                '不要凭印象回答。'
+            )))
             if state.get('kb_retried') and not state.get('kb_searched_this_turn'):
                 pending_query = (state.get('kb_pending_query') or '').strip()
                 pending_hint = f'（原问题：「{pending_query}」）' if pending_query else ''
