@@ -31,6 +31,7 @@ from langgraph.graph import add_messages, StateGraph
 from langgraph.types import interrupt
 
 from web.documents.utils.custom_embeddings import CustomEmbeddings
+from web.documents.utils.retriever import TABLE_NAME, get_cached_knowledge_stores, hybrid_retrieve
 from web.models.friend import Friend
 
 # 知识库落在 backend/web/documents/ 下，用绝对路径免得 cwd 一变就找不到
@@ -45,9 +46,9 @@ MAX_TOOL_ROUNDS = int(os.getenv('MAX_TOOL_ROUNDS', '6'))
 # 撞上 recursion_limit 是抛异常，撞上 fallback 是正常收尾。
 RECURSION_LIMIT = MAX_TOOL_ROUNDS * 2 + 4
 
-# 知识库向量检索距离阈值（L2：相关 0.65–0.78，无关 1.27–1.56，取 1.0 分界）。
+# 知识库向量检索距离阈值（L2：多文档混合检索评测后校准为 0.85，配合 BM25 补强精确词召回）。
 # 换 embedding 模型或换知识库要重新校准，所以做成环境变量。
-KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '1.0'))
+KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '0.85'))
 
 
 def _env(*names, default=''):
@@ -149,20 +150,27 @@ class ChatGraph:
 
         @tool
         def search_knowledge_base(query: str) -> str:
-            """当用户问到角色设定之外的资料性问题时调用，比如这个项目的技术细节、
-            某个文档里写过的东西。输入是检索问题，输出是检索状态与相关片段 JSON。
+            """当用户问到角色设定之外的资料性、事实性问题时调用，比如项目技术细节、
+            产品介绍、收费方式、日程安排、文档内容或不确定的客观信息。
+            输入是检索问题，输出是检索状态与相关片段 JSON。
 
             闲聊、寒暄、角色扮演对话不要调用。
             """
             try:
-                db = lancedb.connect(str(DOCS_DIR / 'lancedb_storage'))
-                embeddings = CustomEmbeddings()
-                vector_db = LanceDB(
-                    connection=db,
-                    embedding=embeddings,
-                    table_name='my_knowledge_base',
+                db, vector_db = get_cached_knowledge_stores(
+                    DOCS_DIR / 'lancedb_storage',
+                    TABLE_NAME,
+                    lancedb.connect,
+                    CustomEmbeddings,
+                    LanceDB,
                 )
-                results = vector_db.similarity_search_with_score(query, k=3)
+                passages = hybrid_retrieve(
+                    query,
+                    vector_db=vector_db,
+                    db=db,
+                    k=3,
+                    distance_threshold=KB_DISTANCE_THRESHOLD,
+                )
             except Exception as exc:
                 return json.dumps({
                     'status': 'error',
@@ -174,30 +182,17 @@ class ChatGraph:
                     'error': str(exc),
                 }, ensure_ascii=False)
 
-            matched = [
-                (doc, float(score))
-                for doc, score in results
-                if score is not None and float(score) <= KB_DISTANCE_THRESHOLD
-            ]
-            if not matched:
+            if not passages:
                 return json.dumps({
                     'status': 'no_match',
+                    'retrieval_mode': 'hybrid_bm25_vector_rrf',
                     'passages': [],
                     'instruction': '',
                 }, ensure_ascii=False)
 
-            passages = [
-                {
-                    'index': i + 1,
-                    'source': (doc.metadata or {}).get('source') or '（条目未标注来源）',
-                    'section': (doc.metadata or {}).get('section') or '',
-                    'distance': round(score, 4),
-                    'content': doc.page_content,
-                }
-                for i, (doc, score) in enumerate(matched)
-            ]
             return json.dumps({
                 'status': 'hit',
+                'retrieval_mode': 'hybrid_bm25_vector_rrf',
                 'passages': passages,
                 'instruction': (
                     '知识库已命中相关片段。请严格依据 passages 中的内容作答，'
@@ -248,6 +243,7 @@ class ChatGraph:
                 return ChatOllama(
                     model=model,
                     base_url=base.rstrip('/').removesuffix('/v1'),
+                    temperature=0.2,  # 本地 7B 在高温度下容易被强人设带偏而口头假装搜索
                     streaming=True,
                 )
             return ChatOpenAI(
@@ -279,17 +275,38 @@ class ChatGraph:
             kb_pending_query: str | None  # 待补充线索的原问题，用于与下一轮线索合并检索
             kb_status: str | None      # 本轮最近一次知识库检索状态（hit / no_match / error）
 
+        _TOOL_PRIORITY_TOP = (
+            '【最高优先级规则：工具调用优先于角色扮演】\n'
+            '你有 get_time（查时间）、search_knowledge_base（查知识库）、'
+            'save_memory（登记用户信息）三个工具。\n'
+            '1. 只要用户询问任何事实、产品、文档、收费、日期、日程等客观问题，'
+            '必须先触发 search_knowledge_base 工具调用，不要凭印象回答。\n'
+            '2. 角色人设里“禁止使用括号、符号或像客服”的要求仅针对最终给用户的口语回复；'
+            '触发工具调用时必须正常输出结构化工具请求，严禁只用文字说“搜索中”“我查一下”假装检索。\n'
+            '3. 日常寒暄、纯闲聊、心情问候不要调用知识库工具。'
+        )
+        _TOOL_PRIORITY_TAIL = (
+            '【再次强调：工具调用格式】用户问资料性、事实性问题'
+            '（包括产品介绍、收费方式、日程日期）时，必须直接输出工具调用请求调用 '
+            'search_knowledge_base，调用前不要输出“搜索中”“我查一下”等过渡文字。'
+        )
+
         def model_call(state: AgentState) -> dict:
             invoke_messages = list(state['messages'])
-            # ★ 每轮注入工具使用提示，只用于本次调用、不写回 state ★
-            #   原因：build_system_prompt 只在「新会话」时写入历史，老会话的
-            #   system prompt 是旧版（没有工具说明）。小模型（如本地 Qwen 7B）
-            #   没有这句提示就完全不调工具。动态注入对所有历史会话都生效。
-            invoke_messages.append(SystemMessage(content=(
-                '【工具使用】你有 get_time、search_knowledge_base、save_memory 三个工具。'
-                '用户问资料性、事实性问题时，必须先调用 search_knowledge_base，'
-                '不要凭印象回答。'
-            )))
+            # ★ 把工具规则包在首条 SystemMessage 的头尾（只用于本次调用、不写回 state）★
+            #   原因：Qwen2.5 的 Go 模板紧接着 system 末尾拼接 # Tools；把规则同时放在
+            #   开头（压住强人设）与末尾（紧邻 # Tools），能避免 7B 嘴上说“搜索中”而不发 tool_calls。
+            if invoke_messages and isinstance(invoke_messages[0], SystemMessage):
+                first_content = invoke_messages[0].content or ''
+                if '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
+                    invoke_messages[0] = SystemMessage(
+                        content=f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
+                    )
+            else:
+                invoke_messages.insert(
+                    0,
+                    SystemMessage(content=f'{_TOOL_PRIORITY_TOP}\n\n{_TOOL_PRIORITY_TAIL}'),
+                )
             if state.get('kb_retried') and not state.get('kb_searched_this_turn'):
                 pending_query = (state.get('kb_pending_query') or '').strip()
                 pending_hint = f'（原问题：「{pending_query}」）' if pending_query else ''

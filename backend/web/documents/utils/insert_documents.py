@@ -20,6 +20,7 @@ from langchain_text_splitters import (
 )
 
 from web.documents.utils.custom_embeddings import CustomEmbeddings
+from web.documents.utils.retriever import clear_retrieval_caches
 
 DOCS_SUBDIR = Path('web') / 'documents'
 TABLE_NAME = 'my_knowledge_base'
@@ -134,6 +135,7 @@ def insert_documents():
         table_name=TABLE_NAME,
         mode='create',
     )
+    clear_retrieval_caches()
     print(f'已写入 {vector_db._table.count_rows()} 行')
     for chunk in chunks[:3]:
         print('  样例:', chunk.metadata, '|', chunk.page_content[:40].replace('\n', ' '))

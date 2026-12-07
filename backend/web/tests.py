@@ -1084,3 +1084,148 @@ class ChatGraphRAGTests(TestCase):
         self.assertIsNone(state.get('kb_pending_query'))
         self.assertIsNone(state.get('kb_status'))
         self.assertEqual(state['messages'][-1].content, '系统暂时查不了资料，请稍后再试。')
+
+    def test_rag_true_topic_switch_clears_state_without_degraded_prompt(self):
+        from contextlib import ExitStack
+        from langchain_core.documents import Document
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+        turn_step = {'n': 0}
+        seen_second_turn_sys = []
+
+        def llm_invoke(messages):
+            turn_step['n'] += 1
+            if turn_step['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '不存在的词'}}],
+                )
+            if turn_step['n'] == 2:
+                return AIMessage(content='资料里没找到直接相关的。你能给我文档名或关键词吗？')
+            seen_second_turn_sys.extend(
+                m.content for m in messages if isinstance(m, SystemMessage)
+            )
+            return AIMessage(content='好呀，我们聊聊天气吧，今天挺晴朗的。')
+
+        irrelevant = [(Document(page_content='无关文本', metadata={}), 1.5)]
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, [irrelevant], llm_invoke)
+            cfg = {'configurable': {'thread_id': 'test-rag-true-switch'}}
+
+            app.invoke(
+                {'messages': [SystemMessage('sys'), HumanMessage('查个不存在的')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            res2 = app.invoke(
+                {'messages': [HumanMessage('换个话题，聊聊天气吧')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+        self.assertFalse(res2.get('kb_retried'))
+        self.assertIsNone(res2.get('kb_pending_query'))
+        self.assertTrue(any('直接像平常一样回应新话题' in s for s in seen_second_turn_sys))
+
+    def test_rag_error_with_pending_fact_prioritizes_confirm(self):
+        from contextlib import ExitStack
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+        from langgraph.types import Command
+
+        calls = {'n': 0}
+
+        def llm_invoke(messages):
+            calls['n'] += 1
+            if calls['n'] == 1:
+                return AIMessage(
+                    content='',
+                    tool_calls=[
+                        {'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '百炼'}},
+                        {'id': 'c2', 'name': 'save_memory', 'args': {'fact': '用户喜欢声音复刻'}},
+                    ],
+                )
+            return AIMessage(content='我先记下你的喜好了，不过资料库暂时查不了。')
+
+        with ExitStack() as stack:
+            app = self._create_mock_app(stack, RuntimeError('lancedb offline'), llm_invoke)
+            cfg = {'configurable': {'thread_id': 'test-rag-err-confirm'}}
+            res1 = app.invoke(
+                {'messages': [SystemMessage('sys'), HumanMessage('帮我查百炼，顺便记住我喜欢声音复刻')], 'steps': 0, 'friend_id': 1},
+                config=cfg,
+            )
+            self.assertIn('__interrupt__', res1)
+            res2 = app.invoke(Command(resume=False), config=cfg)
+        self.assertFalse(res2.get('kb_retried'))
+        self.assertIsNone(res2.get('kb_status'))
+        self.assertGreaterEqual(calls['n'], 2)
+
+
+class HybridRetrieverTests(TestCase):
+    def test_bm25_rescues_exact_identifier_and_rrf_reranks(self):
+        from types import SimpleNamespace
+        from langchain_core.documents import Document
+        from web.documents.utils.retriever import BM25Index, ChunkRecord, hybrid_retrieve
+
+        records = [
+            ChunkRecord(
+                source='bailian_guide.md',
+                section='声音复刻与语音合成',
+                content='使用 cosyvoice-v3-flash 模型以 24000Hz PCM 合成专属音色语音。',
+            ),
+            ChunkRecord(
+                source='bailian_guide.md',
+                section='计费方式',
+                content='百炼按 token 计费，语音合成按字符数计费。',
+            ),
+            ChunkRecord(
+                source='aifriends_guide.md',
+                section='站内私信',
+                content='未互相关注时单向最多发送 1 条消息。',
+            ),
+            ChunkRecord(
+                source='aifriends_guide.md',
+                section='账号与安全',
+                content='修改密码支持绑定 QQ 邮箱并通过验证码验证身份。',
+            ),
+            ChunkRecord(
+                source='aifriends_guide.md',
+                section='隐私设置',
+                content='用户可在隐私设置中控制是否允许他人查看关注与粉丝列表。',
+            ),
+            ChunkRecord(
+                source='aifriends_guide.md',
+                section='长期记忆',
+                content='对话每 10 轮会触发一次长期记忆整理并在写入前征求确认。',
+            ),
+        ]
+        bm25 = BM25Index(records)
+
+        # 模拟向量分支排偏了：精确标识符查询在向量里距离略超 1.0（1.12），靠 BM25 精确命中拉回并 RRF 置顶
+        fake_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=12: [
+                (Document(page_content=records[1].content, metadata={'source': records[1].source, 'section': records[1].section}), 0.92),
+                (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section}), 1.12),
+            ]
+        )
+
+        # 精确关键词查询：hybrid 应把 cosyvoice-v3-flash 排第一
+        hits = hybrid_retrieve('cosyvoice-v3-flash', vector_db=fake_vdb, k=3, mode='hybrid', bm25_index=bm25)
+        self.assertGreaterEqual(len(hits), 1)
+        self.assertIn('cosyvoice-v3-flash', hits[0]['content'])
+        self.assertEqual(hits[0]['match_type'], 'bm25')
+
+        # 完全无关查询：向量距离 > 1.0 且 BM25 无命中 -> 返回空列表（no_match）
+        unrelated_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=12: [
+                (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section}), 1.48),
+            ]
+        )
+        empty = hybrid_retrieve('今天上海天气预报', vector_db=unrelated_vdb, k=3, mode='hybrid', bm25_index=bm25)
+        self.assertEqual(empty, [])
+
+        # 多词纯技术参数（如 24000Hz PCM）：中文向量距离 1.51 略高于普通上限 1.45，仍由双英文词精确命中拉回
+        ascii_param_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=12: [
+                (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section}), 1.51),
+            ]
+        )
+        ascii_hits = hybrid_retrieve('24000Hz PCM', vector_db=ascii_param_vdb, k=3, mode='hybrid', bm25_index=bm25)
+        self.assertGreaterEqual(len(ascii_hits), 1)
+        self.assertIn('24000Hz PCM', ascii_hits[0]['content'])

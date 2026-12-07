@@ -1,0 +1,29 @@
+[
+  {"id": "sem_01", "category": "semantic", "query": "我想用自己的声音说话，录音需要录多长时间", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "10 到 30 秒"},
+  {"id": "sem_02", "category": "semantic", "query": "阿里云百炼平台是怎么收费的", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "按 token 计费"},
+  {"id": "sem_03", "category": "semantic", "query": "私信给还没互关的人最多能发几条消息", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "1 条"},
+  {"id": "sem_04", "category": "semantic", "query": "保存好友长期记忆之前怎么让用户确认", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "interrupt"},
+  {"id": "sem_05", "category": "semantic", "query": "知识库没查到资料时系统怎么避免瞎编", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "no_match"},
+  {"id": "sem_06", "category": "semantic", "query": "怎样在手机 QQ 上绑定自己的 AI 角色聊天", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "管理员审核"},
+
+  {"id": "ext_01", "category": "exact", "query": "cosyvoice-v3-flash", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "cosyvoice-v3-flash"},
+  {"id": "ext_02", "category": "exact", "query": "text-embedding-v4", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "text-embedding-v4"},
+  {"id": "ext_03", "category": "exact", "query": "MAX_TOOL_ROUNDS", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "MAX_TOOL_ROUNDS"},
+  {"id": "ext_04", "category": "exact", "query": "KB_DISTANCE_THRESHOLD", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "KB_DISTANCE_THRESHOLD"},
+  {"id": "ext_05", "category": "exact", "query": "/绑定 绑定码", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "/绑定 绑定码"},
+  {"id": "ext_06", "category": "exact", "query": "24000Hz PCM", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "24000Hz PCM"},
+  {"id": "ext_07", "category": "exact", "query": "Qwen-Audio-ASR", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "Qwen-Audio-ASR"},
+  {"id": "ext_08", "category": "exact", "query": "DASHSCOPE_API_KEY", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "DASHSCOPE_API_KEY"},
+
+  {"id": "doc_01", "category": "cross_doc", "query": "百炼兼容 OpenAI 接口的调用地址是什么", "should_hit": true, "expected_source": "阿里云百炼.md", "expected_keyword": "dashscope.aliyuncs.com/compatible-mode/v1"},
+  {"id": "doc_02", "category": "cross_doc", "query": "修改密码时 QQ 邮箱验证码有效期和最多错误次数是多少", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "10 分钟"},
+  {"id": "doc_03", "category": "cross_doc", "query": "AIFriends 每隔几轮对话会自动整理一次长期记忆", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "10 轮"},
+  {"id": "doc_04", "category": "cross_doc", "query": "开启隐私设置后别人还能看到我的关注数和粉丝数吗", "should_hit": true, "expected_source": "aifriends_guide.md", "expected_keyword": "始终展示"},
+
+  {"id": "neg_01", "category": "negative", "query": "AIFriends 私有化部署一年报价多少钱", "should_hit": false, "expected_source": "", "expected_keyword": ""},
+  {"id": "neg_02", "category": "negative", "query": "今天上海的天气预报怎么样", "should_hit": false, "expected_source": "", "expected_keyword": ""},
+  {"id": "neg_03", "category": "negative", "query": "你们支持微信小程序扫码登录吗", "should_hit": false, "expected_source": "", "expected_keyword": ""},
+  {"id": "neg_04", "category": "negative", "query": "阿里云百炼企业版年度优惠折扣是多少", "should_hit": false, "expected_source": "", "expected_keyword": ""},
+  {"id": "neg_05", "category": "negative", "query": "怎么给笔记本电脑重装 Windows 11 系统", "should_hit": false, "expected_source": "", "expected_keyword": ""},
+  {"id": "neg_06", "category": "negative", "query": "周杰伦最近那首新歌叫什么名字", "should_hit": false, "expected_source": "", "expected_keyword": ""}
+]

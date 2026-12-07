@@ -4,7 +4,9 @@
 .env
 !.env.example
 *.env
-backend/web/documents
+# 知识库代码、评测集与原始文档纳入 Git，仅忽略本地生成的向量索引存储与临时评测输出
+backend/web/documents/lancedb_storage/
+backend/web/documents/eval_report.json
 
 # ── Python ────────────────────────────────────────────────────
 .venv/

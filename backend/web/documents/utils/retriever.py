@@ -1,0 +1,393 @@
+"""知识库混合检索模块：BM25 关键词检索 + BGE 向量检索 + RRF 倒数排名融合。"""
+import math
+import os
+import re
+import threading
+from dataclasses import dataclass
+
+TABLE_NAME = 'my_knowledge_base'
+
+# L2 向量距离阈值（越小越相关；多文档扩展后经评测集校准：0.85 兼顾语义召回与无关拒答）
+KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '0.85'))
+# 仅靠 BM25 召回时的语义距离安全上限，防止完全无关话题因偶然重叠词误命中
+KB_HYBRID_MAX_DISTANCE = float(os.getenv('KB_HYBRID_MAX_DISTANCE', '1.45'))
+# 多词英文/数字技术标识（如 24000Hz PCM）精确命中时，适当放宽中文向量距离上限
+KB_HYBRID_EXACT_ASCII_MAX_DISTANCE = float(os.getenv('KB_HYBRID_EXACT_ASCII_MAX_DISTANCE', '1.65'))
+# BM25 最低置信分数与强命中分数
+KB_BM25_MIN_SCORE = float(os.getenv('KB_BM25_MIN_SCORE', '2.8'))
+KB_BM25_STRONG_SCORE = float(os.getenv('KB_BM25_STRONG_SCORE', '4.5'))
+# RRF（Reciprocal Rank Fusion）平滑常数与权重
+KB_RRF_K = int(os.getenv('KB_RRF_K', '60'))
+KB_VEC_WEIGHT = float(os.getenv('KB_VEC_WEIGHT', '1.0'))
+KB_BM25_WEIGHT = float(os.getenv('KB_BM25_WEIGHT', '1.0'))
+
+_ASCII_TOKEN_RE = re.compile(r'[a-z0-9][a-z0-9._:/-]*[a-z0-9]|[a-z0-9]+')
+_CJK_RUN_RE = re.compile(r'[\u4e00-\u9fff]+')
+_CJK_STOP_RE = re.compile(
+    r'(?:请问|什么|怎么|怎样|如何|哪些|多少|为什么|是否|能否|可以|一下|帮我|告诉|'
+    r'的|了|吗|呢|吧|啊|呀|哦|嘛|是|在|有|和|与|或|及|这|那|个|些)'
+)
+_ASCII_STOPWORDS = frozenset({'a', 'an', 'the', 'is', 'are', 'to', 'of', 'in', 'on', 'for', 'and', 'or'})
+
+_INDEX_CACHE_LOCK = threading.Lock()
+_INDEX_CACHE: dict[tuple, 'BM25Index'] = {}
+_STORE_CACHE_LOCK = threading.Lock()
+_STORE_CACHE: dict[tuple, tuple] = {}
+
+
+def tokenize_mixed(text: str) -> list[str]:
+    """中英混合分词：保留英文/代码标识符及其子词，中文过滤虚词后切二元词（bigram）。"""
+    if not text:
+        return []
+    lowered = text.lower()
+    tokens: list[str] = []
+
+    for match in _ASCII_TOKEN_RE.finditer(lowered):
+        tok = match.group(0).strip('._:/-')
+        if not tok or tok in _ASCII_STOPWORDS:
+            continue
+        tokens.append(tok)
+        parts = [p for p in re.split(r'[._:/-]+', tok) if len(p) >= 2 and p not in _ASCII_STOPWORDS]
+        if len(parts) > 1:
+            tokens.extend(parts)
+
+    cleaned_cjk = _CJK_STOP_RE.sub(' ', lowered)
+    for run_match in _CJK_RUN_RE.finditer(cleaned_cjk):
+        run = run_match.group(0)
+        if len(run) == 1:
+            tokens.append(run)
+        else:
+            for i in range(len(run) - 1):
+                tokens.append(run[i:i + 2])
+
+    return tokens
+
+
+@dataclass(frozen=True)
+class ChunkRecord:
+    content: str
+    source: str
+    section: str
+
+
+class BM25Index:
+    """轻量 Okapi BM25 索引（k1=1.5, b=0.75）。"""
+
+    def __init__(self, records: list[ChunkRecord], k1: float = 1.5, b: float = 0.75):
+        self.records = records
+        self.k1 = k1
+        self.b = b
+        self.n_docs = len(records)
+        self.doc_lens: list[int] = []
+        self.doc_tfs: list[dict[str, int]] = []
+        self.df: dict[str, int] = {}
+
+        for rec in records:
+            toks = tokenize_mixed(f'{rec.section}\n{rec.content}')
+            self.doc_lens.append(len(toks))
+            tf: dict[str, int] = {}
+            for tok in toks:
+                tf[tok] = tf.get(tok, 0) + 1
+            self.doc_tfs.append(tf)
+            for tok in tf:
+                self.df[tok] = self.df.get(tok, 0) + 1
+
+        self.avgdl = (sum(self.doc_lens) / self.n_docs) if self.n_docs > 0 else 1.0
+        self.idf: dict[str, float] = {
+            tok: math.log((self.n_docs - freq + 0.5) / (freq + 0.5) + 1.0)
+            for tok, freq in self.df.items()
+        }
+
+    def search(self, query: str, k: int = 10) -> list[tuple[ChunkRecord, float, list[str]]]:
+        if self.n_docs == 0:
+            return []
+        q_tokens = list(dict.fromkeys(tokenize_mixed(query)))
+        if not q_tokens:
+            return []
+
+        scored: list[tuple[ChunkRecord, float, list[str]]] = []
+        for idx, tf in enumerate(self.doc_tfs):
+            dl = self.doc_lens[idx] or 1
+            norm = 1.0 - self.b + self.b * (dl / self.avgdl)
+            score = 0.0
+            matched: list[str] = []
+            for tok in q_tokens:
+                freq = tf.get(tok, 0)
+                if freq <= 0:
+                    continue
+                idf = self.idf.get(tok, 0.0)
+                score += idf * (freq * (self.k1 + 1.0)) / (freq + self.k1 * norm)
+                matched.append(tok)
+            if score > 0.0:
+                scored.append((self.records[idx], score, matched))
+
+        scored.sort(key=lambda item: (-item[1], -len(item[2])))
+        return scored[:k]
+
+
+def _extract_records_from_table(table) -> list[ChunkRecord]:
+    rows = []
+    if hasattr(table, 'to_arrow'):
+        try:
+            arrow_tbl = table.to_arrow()
+            cols = set(arrow_tbl.column_names)
+            select_cols = [c for c in ('text', 'metadata') if c in cols]
+            if select_cols:
+                arrow_tbl = arrow_tbl.select(select_cols)
+            rows = arrow_tbl.to_pylist()
+        except Exception:
+            rows = []
+    if not rows and hasattr(table, 'search'):
+        rows = table.search().limit(10000).to_list()
+
+    records: list[ChunkRecord] = []
+    for row in rows:
+        content = (row.get('text') or '').strip()
+        if not content:
+            continue
+        meta = row.get('metadata') or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        records.append(ChunkRecord(
+            content=content,
+            source=meta.get('source') or '（条目未标注来源）',
+            section=meta.get('section') or '',
+        ))
+    return records
+
+
+def get_bm25_index(db, table_name: str = TABLE_NAME) -> BM25Index | None:
+    """从 LanceDB 表构建并缓存 BM25 索引；测试 mock 环境无 open_table 时返回 None。"""
+    if db is None or not hasattr(db, 'open_table'):
+        return None
+    try:
+        table = db.open_table(table_name)
+        row_count = table.count_rows()
+        version = getattr(table, 'version', None)
+        if callable(version):
+            version = version()
+        cache_key = (str(getattr(db, 'uri', id(db))), table_name, row_count, version)
+        with _INDEX_CACHE_LOCK:
+            cached = _INDEX_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+        records = _extract_records_from_table(table)
+        index = BM25Index(records)
+        with _INDEX_CACHE_LOCK:
+            # 表更新后只保留最新索引
+            stale_keys = [key for key in _INDEX_CACHE if key[:2] == cache_key[:2]]
+            for stale in stale_keys:
+                _INDEX_CACHE.pop(stale, None)
+            _INDEX_CACHE[cache_key] = index
+        return index
+    except Exception:
+        return None
+
+
+def clear_bm25_cache():
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE.clear()
+
+
+def get_cached_knowledge_stores(
+    storage_dir,
+    table_name: str,
+    connect_fn,
+    embeddings_cls,
+    vector_store_cls,
+):
+    """线程安全地缓存 LanceDB 连接与向量库包装对象，并在测试 mock 替换依赖时自动区分缓存键。"""
+    cache_key = (
+        str(storage_dir),
+        table_name,
+        id(connect_fn),
+        id(embeddings_cls),
+        id(vector_store_cls),
+    )
+    with _STORE_CACHE_LOCK:
+        cached = _STORE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+    db = connect_fn(str(storage_dir))
+    embeddings = embeddings_cls()
+    vector_db = vector_store_cls(
+        connection=db,
+        embedding=embeddings,
+        table_name=table_name,
+    )
+    with _STORE_CACHE_LOCK:
+        _STORE_CACHE[cache_key] = (db, vector_db)
+    return db, vector_db
+
+
+def clear_retrieval_caches():
+    clear_bm25_cache()
+    with _STORE_CACHE_LOCK:
+        _STORE_CACHE.clear()
+
+
+def _count_ascii_identifier_matches(matched_tokens: list[str]) -> int:
+    return sum(1 for tok in matched_tokens if any(ch.isascii() and ch.isalnum() for ch in tok) and len(tok) >= 2)
+
+
+def _passes_relevance_gate(
+    mode: str,
+    distance: float | None,
+    bm25_score: float,
+    matched_tokens: list[str],
+    distance_threshold: float,
+    bm25_min_score: float,
+    bm25_strong_score: float,
+    hybrid_max_distance: float,
+    hybrid_exact_ascii_max_distance: float,
+) -> bool:
+    if mode == 'vector':
+        return distance is not None and distance <= distance_threshold
+    if mode == 'bm25':
+        return bm25_score >= bm25_min_score and len(matched_tokens) >= 1
+
+    # hybrid: 满足强语义阈值，或满足关键词阈值且未被语义距离否决
+    if distance is not None and distance <= distance_threshold:
+        return True
+    if bm25_score >= bm25_min_score:
+        ascii_hits = _count_ascii_identifier_matches(matched_tokens)
+        has_enough_signal = (
+            ascii_hits >= 1
+            or len(matched_tokens) >= 2
+            or bm25_score >= bm25_strong_score
+        )
+        max_dist = hybrid_exact_ascii_max_distance if ascii_hits >= 2 else hybrid_max_distance
+        if has_enough_signal and (distance is None or distance <= max_dist):
+            return True
+    return False
+
+
+def hybrid_retrieve(
+    query: str,
+    vector_db,
+    db=None,
+    k: int = 3,
+    mode: str = 'hybrid',
+    bm25_index: BM25Index | None = None,
+    distance_threshold: float | None = None,
+    bm25_min_score: float | None = None,
+    bm25_strong_score: float | None = None,
+    hybrid_max_distance: float | None = None,
+    hybrid_exact_ascii_max_distance: float | None = None,
+) -> list[dict]:
+    """执行向量检索、BM25 关键词检索并做 RRF 融合，返回过滤后的命中片段列表。"""
+    dist_th = KB_DISTANCE_THRESHOLD if distance_threshold is None else distance_threshold
+    bm25_min = KB_BM25_MIN_SCORE if bm25_min_score is None else bm25_min_score
+    bm25_strong = KB_BM25_STRONG_SCORE if bm25_strong_score is None else bm25_strong_score
+    hyb_max_dist = KB_HYBRID_MAX_DISTANCE if hybrid_max_distance is None else hybrid_max_distance
+    hyb_exact_ascii_max_dist = (
+        KB_HYBRID_EXACT_ASCII_MAX_DISTANCE
+        if hybrid_exact_ascii_max_distance is None
+        else hybrid_exact_ascii_max_distance
+    )
+
+    fetch_k = max(k * 4, 12)
+    candidates: dict[tuple[str, str, str], dict] = {}
+
+    if mode in ('hybrid', 'vector') and vector_db is not None:
+        vec_results = vector_db.similarity_search_with_score(query, k=fetch_k)
+        for rank, (doc, score) in enumerate(vec_results, start=1):
+            if score is None:
+                continue
+            meta = getattr(doc, 'metadata', None) or {}
+            source = meta.get('source') or '（条目未标注来源）'
+            section = meta.get('section') or ''
+            content = doc.page_content
+            key = (source, section, content)
+            entry = candidates.setdefault(key, {
+                'source': source,
+                'section': section,
+                'content': content,
+                'distance': None,
+                'bm25_score': 0.0,
+                'matched_tokens': [],
+                'vec_rank': None,
+                'bm25_rank': None,
+            })
+            dist_val = float(score)
+            if entry['distance'] is None or dist_val < entry['distance']:
+                entry['distance'] = dist_val
+                entry['vec_rank'] = rank
+
+    if mode in ('hybrid', 'bm25'):
+        idx = bm25_index if bm25_index is not None else get_bm25_index(db)
+        if idx is not None:
+            bm25_results = idx.search(query, k=fetch_k)
+            for rank, (rec, bm25_val, matched) in enumerate(bm25_results, start=1):
+                key = (rec.source, rec.section, rec.content)
+                entry = candidates.setdefault(key, {
+                    'source': rec.source,
+                    'section': rec.section,
+                    'content': rec.content,
+                    'distance': None,
+                    'bm25_score': 0.0,
+                    'matched_tokens': [],
+                    'vec_rank': None,
+                    'bm25_rank': None,
+                })
+                entry['bm25_score'] = bm25_val
+                entry['matched_tokens'] = matched
+                entry['bm25_rank'] = rank
+
+    passed: list[dict] = []
+    for entry in candidates.values():
+        if not _passes_relevance_gate(
+            mode=mode,
+            distance=entry['distance'],
+            bm25_score=entry['bm25_score'],
+            matched_tokens=entry['matched_tokens'],
+            distance_threshold=dist_th,
+            bm25_min_score=bm25_min,
+            bm25_strong_score=bm25_strong,
+            hybrid_max_distance=hyb_max_dist,
+            hybrid_exact_ascii_max_distance=hyb_exact_ascii_max_dist,
+        ):
+            continue
+
+        rrf_score = 0.0
+        if entry['vec_rank'] is not None:
+            rrf_score += KB_VEC_WEIGHT / (KB_RRF_K + entry['vec_rank'])
+        if entry['bm25_rank'] is not None:
+            rrf_score += KB_BM25_WEIGHT / (KB_RRF_K + entry['bm25_rank'])
+
+        has_vec = entry['vec_rank'] is not None and (entry['distance'] or 99.0) <= dist_th
+        has_bm25 = entry['bm25_rank'] is not None and entry['bm25_score'] >= bm25_min
+        if has_vec and has_bm25:
+            match_type = 'both'
+        elif has_bm25:
+            match_type = 'bm25'
+        else:
+            match_type = 'vector'
+
+        passed.append({
+            'source': entry['source'],
+            'section': entry['section'],
+            'distance': round(entry['distance'], 4) if entry['distance'] is not None else None,
+            'bm25_score': round(entry['bm25_score'], 4),
+            'rrf_score': round(rrf_score, 6),
+            'match_type': match_type,
+            'content': entry['content'],
+        })
+
+    if mode == 'vector':
+        passed.sort(key=lambda item: (item['distance'] if item['distance'] is not None else 999.0))
+    elif mode == 'bm25':
+        passed.sort(key=lambda item: -item['bm25_score'])
+    else:
+        passed.sort(
+            key=lambda item: (
+                -item['rrf_score'],
+                item['distance'] if item['distance'] is not None else 999.0,
+            )
+        )
+
+    results = passed[:k]
+    for i, item in enumerate(results, start=1):
+        item['index'] = i
+    return results
