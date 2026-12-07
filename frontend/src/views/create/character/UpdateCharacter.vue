@@ -4,6 +4,7 @@ import Name from "@/views/create/character/components/Name.vue";
 import Profile from "@/views/create/character/components/Profile.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
 import Voice from "@/views/create/character/components/Voice.vue";
+import KnowledgeBinding from "@/views/create/character/components/KnowledgeBinding.vue";
 import {onMounted, ref, useTemplateRef} from "vue";
 import {base64ToFile} from "@/js/utils/base64_to_file.js";
 import api from "@/js/http/api.js";
@@ -50,6 +51,7 @@ const nameRef = useTemplateRef('name-ref')
 const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
+const knowledgeRef = useTemplateRef('knowledge-ref')
 const errorMessage = ref('')
 
 async function handleUpdate() {
@@ -76,6 +78,7 @@ async function handleUpdate() {
     formData.append('name', name)
     formData.append('voice_id', voice)
     formData.append('profile', profile)
+    formData.append('knowledge_scope', knowledgeRef.value?.myScope || character.value.knowledge_scope || 'hybrid_global')
 
     if (photo !== character.value.photo) {
       formData.append('photo', base64ToFile(photo, 'photo.png'))
@@ -116,6 +119,11 @@ async function handleUpdate() {
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" :profile="character.profile" />
         <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />
+        <KnowledgeBinding
+          ref="knowledge-ref"
+          :characterId="character.id"
+          :curScope="character.knowledge_scope"
+        />
 
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 

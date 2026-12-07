@@ -14,6 +14,7 @@ import PasswordChangeIndex from "@/views/user/security/PasswordChangeIndex.vue"
 import PrivacyIndex from "@/views/user/privacy/PrivacyIndex.vue"
 import NotificationIndex from "@/views/notification/NotificationIndex.vue"
 import MessageIndex from "@/views/message/MessageIndex.vue"
+import KnowledgeIndex from "@/views/knowledge/KnowledgeIndex.vue"
 import NotFoundIndex from "@/views/error/NotFoundIndex.vue"
 import {useUserStore} from "@/stores/user.js"
 
@@ -62,6 +63,14 @@ const router = createRouter({
       path: '/messages/',
       component: MessageIndex,
       name: 'message-index',
+      meta:{
+        needLogin : true
+      }
+    },
+    {
+      path: '/knowledge/',
+      component: KnowledgeIndex,
+      name: 'knowledge-index',
       meta:{
         needLogin : true
       }

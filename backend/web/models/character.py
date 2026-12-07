@@ -61,6 +61,16 @@ class Character(models.Model):
         on_delete=models.SET_NULL,
         related_name='characters',
     )
+    KNOWLEDGE_SCOPE_CHOICES = (
+        ('exclusive', '仅角色专属知识库'),
+        ('hybrid_global', '角色专属 + 全局知识库'),
+        ('global_only', '仅全局知识库'),
+    )
+    knowledge_scope = models.CharField(
+        max_length=24,
+        choices=KNOWLEDGE_SCOPE_CHOICES,
+        default='hybrid_global',
+    )
     create_time = models.DateTimeField(default=now)
 
     def __str__(self):

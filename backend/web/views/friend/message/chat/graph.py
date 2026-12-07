@@ -13,6 +13,7 @@
     清零的责任在调用方（chat.py 构造 inputs 时写 steps: 0）；
     Command(resume=...) 恢复时不要重置，否则确认门之后步数被清掉。
 """
+import contextvars
 import json
 import os
 import threading
@@ -64,27 +65,44 @@ def _env(*names, default=''):
     return default
 
 
+_KB_ALLOWED_SCOPES: contextvars.ContextVar[tuple[str, ...] | None] = contextvars.ContextVar(
+    'kb_allowed_scopes',
+    default=None,
+)
+_LANGFUSE_INIT_LOCK = threading.Lock()
+_LANGFUSE_READY = False
+
+
 def build_langfuse_callbacks():
-    """有 key 就挂 Langfuse，没 key 或装不上就返回空列表。
+    """有 key 就挂 Langfuse（兼容 langfuse v3/v5 与 v2），没 key 或装不上就返回空列表。
 
     ★ 绝不能因为观测把对话搞挂 ★
       没装包、key 失效、网络抖动，都只该让「看不到 trace」，
       而不是让用户发不出消息。
-
-    ★ 注意措辞 ★
-      没配 key 时这里什么都不发，所以简历上只能写「没 key 不发送」，
-      不能写「轨迹已接入」——还没有一条真实 trace。
     """
-    if not (_env('LANGFUSE_SECRET_KEY') and _env('LANGFUSE_PUBLIC_KEY')):
+    global _LANGFUSE_READY
+    public_key = _env('LANGFUSE_PUBLIC_KEY')
+    secret_key = _env('LANGFUSE_SECRET_KEY')
+    if not (public_key and secret_key):
         return []
+    host = _env('LANGFUSE_HOST', 'LANGFUSE_BASE_URL', default='https://cloud.langfuse.com')
     try:
-        from langfuse.callback import CallbackHandler
-
-        return [CallbackHandler(
-            public_key=_env('LANGFUSE_PUBLIC_KEY'),
-            secret_key=_env('LANGFUSE_SECRET_KEY'),
-            host=_env('LANGFUSE_HOST', default='https://cloud.langfuse.com'),
-        )]
+        if not _LANGFUSE_READY:
+            with _LANGFUSE_INIT_LOCK:
+                if not _LANGFUSE_READY:
+                    from langfuse import Langfuse
+                    Langfuse(public_key=public_key, secret_key=secret_key, host=host)
+                    _LANGFUSE_READY = True
+        try:
+            from langfuse.langchain import CallbackHandler
+            return [CallbackHandler(public_key=public_key)]
+        except ImportError:
+            from langfuse.callback import CallbackHandler
+            return [CallbackHandler(
+                public_key=public_key,
+                secret_key=secret_key,
+                host=host,
+            )]
     except Exception:
         return []
 
@@ -164,11 +182,13 @@ class ChatGraph:
                     CustomEmbeddings,
                     LanceDB,
                 )
+                allowed_scopes = _KB_ALLOWED_SCOPES.get()
                 passages = hybrid_retrieve(
                     query,
                     vector_db=vector_db,
                     db=db,
                     k=3,
+                    allowed_scopes=allowed_scopes,
                     distance_threshold=KB_DISTANCE_THRESHOLD,
                 )
             except Exception as exc:
@@ -274,6 +294,11 @@ class ChatGraph:
             kb_searched_this_turn: bool | None  # 本轮是否触发过知识库检索
             kb_pending_query: str | None  # 待补充线索的原问题，用于与下一轮线索合并检索
             kb_status: str | None      # 本轮最近一次知识库检索状态（hit / no_match / error）
+            character_id: int | None   # 当前角色 ID，用于按角色隔离知识库检索
+            kb_scope: str | None       # exclusive / hybrid_global / global_only
+            kb_sources: list[str] | None  # 本轮命中来源清单，供可观测记录使用
+            tool_history: list[str] | None  # 本轮已调工具名称列表，供可观测记录使用
+            last_turn_trace: dict | None  # 本轮结束时的只读观测快照
 
         _TOOL_PRIORITY_TOP = (
             '【最高优先级规则：工具调用优先于角色扮演】\n'
@@ -322,6 +347,30 @@ class ChatGraph:
             res = llm_with_tools.invoke(invoke_messages)
             return {'messages': [res]}
 
+        def _resolve_kb_scopes(state: AgentState) -> tuple[tuple[str, ...] | None, str | None]:
+            character_id = state.get('character_id')
+            kb_scope = state.get('kb_scope')
+            if (character_id is None or not kb_scope) and state.get('friend_id'):
+                try:
+                    friend_obj = (
+                        Friend.objects.select_related('character')
+                        .filter(pk=state.get('friend_id'))
+                        .first()
+                    )
+                    if friend_obj and friend_obj.character_id:
+                        character_id = friend_obj.character_id
+                        kb_scope = friend_obj.character.knowledge_scope
+                except Exception:
+                    pass
+            if character_id is None:
+                return None, kb_scope
+            scope_val = kb_scope or 'hybrid_global'
+            if scope_val == 'exclusive':
+                return (str(character_id),), scope_val
+            if scope_val == 'global_only':
+                return ('global',), scope_val
+            return (str(character_id), 'global'), scope_val
+
         def run_tools(state: AgentState) -> dict:
             """自己跑工具，不用 ToolNode。
 
@@ -336,11 +385,16 @@ class ChatGraph:
             kb_searched = bool(state.get('kb_searched_this_turn', False))
             kb_pending_query = state.get('kb_pending_query')
             kb_status = state.get('kb_status')
+            kb_sources = list(state.get('kb_sources') or [])
+            tool_history = list(state.get('tool_history') or [])
+            allowed_scopes, resolved_scope = _resolve_kb_scopes(state)
 
             for call in getattr(last_message, 'tool_calls', None) or []:
                 name = call.get('name')
                 args = call.get('args') or {}
                 tool = tool_map.get(name)
+                if name:
+                    tool_history.append(name)
 
                 if tool is None:
                     content = f'未知工具：{name}'
@@ -350,7 +404,11 @@ class ChatGraph:
                     if kb_retried and kb_pending_query and kb_pending_query not in raw_query:
                         merged_query = f'{kb_pending_query} {raw_query}'.strip()
                         invoke_args = {**args, 'query': merged_query}
-                    content = tool.invoke(invoke_args)
+                    scope_token = _KB_ALLOWED_SCOPES.set(allowed_scopes)
+                    try:
+                        content = tool.invoke(invoke_args)
+                    finally:
+                        _KB_ALLOWED_SCOPES.reset(scope_token)
                 else:
                     content = tool.invoke(args)
 
@@ -370,7 +428,16 @@ class ChatGraph:
 
                     status = payload.get('status')
                     kb_status = status if status in ('hit', 'no_match', 'error') else 'error'
-                    if status == 'no_match':
+                    if status == 'hit':
+                        for p in payload.get('passages') or []:
+                            src = p.get('source') or ''
+                            sec = p.get('section') or ''
+                            label = f'{src}·{sec}' if sec else src
+                            if label and label not in kb_sources:
+                                kb_sources.append(label)
+                        kb_retried = False
+                        kb_pending_query = None
+                    elif status == 'no_match':
                         if not kb_retried:
                             payload['instruction'] = (
                                 '知识库未命中（首次）。请严格用以下口吻自然追问用户：'
@@ -386,7 +453,7 @@ class ChatGraph:
                             )
                             kb_retried = False
                             kb_pending_query = None
-                    elif status in ('hit', 'error'):
+                    elif status == 'error':
                         kb_retried = False
                         kb_pending_query = None
 
@@ -406,6 +473,9 @@ class ChatGraph:
                 'kb_searched_this_turn': kb_searched,
                 'kb_pending_query': kb_pending_query,
                 'kb_status': kb_status,
+                'kb_scope': resolved_scope or state.get('kb_scope'),
+                'kb_sources': kb_sources,
+                'tool_history': tool_history,
             }
             if pending_fact:
                 update['pending_fact'] = pending_fact
@@ -500,6 +570,14 @@ class ChatGraph:
             print(f'[agent] 路由 -> tools（steps={steps} < 上限 {MAX_TOOL_ROUNDS}）')
             return 'tools'
 
+        def _turn_trace_snapshot(state: AgentState, override_status: str | None = None) -> dict:
+            return {
+                'tool_calls': list(state.get('tool_history') or []),
+                'kb_status': override_status if override_status is not None else (state.get('kb_status') or ''),
+                'kb_scope': state.get('kb_scope') or '',
+                'kb_sources': list(state.get('kb_sources') or []),
+            }
+
         def fallback(state: AgentState) -> dict:
             """步数用尽时的收尾。
 
@@ -540,6 +618,9 @@ class ChatGraph:
                 'kb_pending_query': None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_sources': [],
+                'tool_history': [],
+                'last_turn_trace': _turn_trace_snapshot(state),
             }
 
         def kb_error(state: AgentState) -> dict:
@@ -550,6 +631,9 @@ class ChatGraph:
                 'kb_pending_query': None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_sources': [],
+                'tool_history': [],
+                'last_turn_trace': _turn_trace_snapshot(state, override_status='error'),
             }
 
         def finish_turn(state: AgentState) -> dict:
@@ -560,6 +644,9 @@ class ChatGraph:
                 'kb_pending_query': state.get('kb_pending_query') if keep_pending else None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_sources': [],
+                'tool_history': [],
+                'last_turn_trace': _turn_trace_snapshot(state),
             }
 
         graph = StateGraph(AgentState)

@@ -27,6 +27,9 @@ class CreateCharacterView(APIView):
         photo = request.FILES.get('photo')
         background_image = request.FILES.get('background_image')
         voice_id = request.data.get('voice_id')
+        knowledge_scope = (request.data.get('knowledge_scope') or 'hybrid_global').strip()
+        if knowledge_scope not in ('exclusive', 'hybrid_global', 'global_only'):
+            knowledge_scope = 'hybrid_global'
 
         if not name:
             return Response({'result': '名字不能为空'}, status=status.HTTP_400_BAD_REQUEST)
@@ -50,6 +53,7 @@ class CreateCharacterView(APIView):
             photo=photo,
             background_image=background_image,
             voice=voice,
+            knowledge_scope=knowledge_scope,
         )
         return Response({
             'result': 'success',

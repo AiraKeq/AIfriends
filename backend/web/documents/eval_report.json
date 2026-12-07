@@ -1,0 +1,696 @@
+{
+  "modes": {
+    "vector": {
+      "total_queries": 24,
+      "hit_at_3": 0.5,
+      "pos_hits": "9/18",
+      "mrr_at_3": 0.5,
+      "rejection_acc": 0.8333,
+      "neg_rejected": "5/6",
+      "overall_acc": 0.5833,
+      "avg_latency_ms": 28.77,
+      "pos_distance_range": [
+        0.3624,
+        1.3815
+      ],
+      "neg_distance_range": [
+        0.8228,
+        1.5136
+      ],
+      "details": [
+        {
+          "id": "sem_01",
+          "category": "semantic",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "sem_02",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "sem_03",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_04",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_05",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_06",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_01",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_02",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_03",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_04",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_05",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_06",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_07",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": []
+        },
+        {
+          "id": "ext_08",
+          "category": "exact",
+          "hit": false,
+          "rank": null,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "doc_01",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "doc_02",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_03",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_04",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "neg_01",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_02",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_03",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_04",
+          "category": "negative",
+          "rejected": false,
+          "false_passages": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "neg_05",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_06",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        }
+      ]
+    },
+    "bm25": {
+      "total_queries": 24,
+      "hit_at_3": 0.9444,
+      "pos_hits": "17/18",
+      "mrr_at_3": 0.9074,
+      "rejection_acc": 0.8333,
+      "neg_rejected": "5/6",
+      "overall_acc": 0.9167,
+      "avg_latency_ms": 1.95,
+      "pos_distance_range": null,
+      "neg_distance_range": null,
+      "details": [
+        {
+          "id": "sem_01",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "sem_02",
+          "category": "semantic",
+          "hit": false,
+          "rank": null,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "sem_03",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_04",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_05",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_06",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_01",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_02",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_03",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_04",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_05",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_06",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_07",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_08",
+          "category": "exact",
+          "hit": true,
+          "rank": 3,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_01",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "doc_02",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_03",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_04",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "neg_01",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_02",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_03",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_04",
+          "category": "negative",
+          "rejected": false,
+          "false_passages": [
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "neg_05",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_06",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        }
+      ]
+    },
+    "hybrid": {
+      "total_queries": 24,
+      "hit_at_3": 1.0,
+      "pos_hits": "18/18",
+      "mrr_at_3": 0.9352,
+      "rejection_acc": 0.8333,
+      "neg_rejected": "5/6",
+      "overall_acc": 0.9583,
+      "avg_latency_ms": 21.96,
+      "pos_distance_range": [
+        0.3624,
+        1.3815
+      ],
+      "neg_distance_range": [
+        0.8228,
+        1.5136
+      ],
+      "details": [
+        {
+          "id": "sem_01",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "sem_02",
+          "category": "semantic",
+          "hit": true,
+          "rank": 2,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "sem_03",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_04",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_05",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "sem_06",
+          "category": "semantic",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_01",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_02",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_03",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_04",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_05",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_06",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "ext_07",
+          "category": "exact",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "ext_08",
+          "category": "exact",
+          "hit": true,
+          "rank": 3,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_01",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "doc_02",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_03",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "doc_04",
+          "category": "cross_doc",
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
+        },
+        {
+          "id": "neg_01",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_02",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_03",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_04",
+          "category": "negative",
+          "rejected": false,
+          "false_passages": [
+            "阿里云百炼.md",
+            "阿里云百炼.md",
+            "阿里云百炼.md"
+          ]
+        },
+        {
+          "id": "neg_05",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        },
+        {
+          "id": "neg_06",
+          "category": "negative",
+          "rejected": true,
+          "false_passages": []
+        }
+      ]
+    }
+  },
+  "closed_loop": {
+    "exact_hybrid_hit": {
+      "status": "hit",
+      "source": "阿里云百炼.md",
+      "section": "声音复刻",
+      "match_type": "bm25",
+      "reply": "支持 阿里云百炼.md 提到的 声音复刻。\n（来源：《阿里云百炼.md》·声音复刻）"
+    },
+    "nomatch_closed_loop": {
+      "turn1_status": "no_match",
+      "turn1_kb_retried": true,
+      "turn1_pending_query": "私有部署多少钱",
+      "turn2_status": "no_match",
+      "turn2_kb_retried": false,
+      "turn2_pending_query": null,
+      "turn2_no_repeat_prompt": true
+    },
+    "topic_switch_closed_loop": {
+      "turn1_kb_retried": true,
+      "turn2_kb_retried": false,
+      "turn2_pending_query": null,
+      "turn2_clean_reply": true
+    }
+  }
+}

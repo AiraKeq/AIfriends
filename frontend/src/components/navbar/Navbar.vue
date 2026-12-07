@@ -26,6 +26,7 @@ import FriendIcon from "@/components/navbar/icons/FriendIcon.vue";
 import CreateIcon from "@/components/navbar/icons/CreateIcon.vue";
 import NotificationIcon from "@/components/navbar/icons/NotificationIcon.vue";
 import MessageIcon from "@/components/navbar/icons/MessageIcon.vue";
+import KnowledgeIcon from "@/components/navbar/icons/KnowledgeIcon.vue";
 import SearchIcon from "@/components/navbar/icons/SearchIcon.vue";
 import BackgroundIcon from "@/components/navbar/icons/BackgroundIcon.vue";
 import {useRouter,useRoute} from "vue-router";
@@ -58,6 +59,7 @@ const DRAWER_ITEMS = [
   { name: "homepage-index", label: "首页", icon: HomepageIcon },
   { name: "friend-index", label: "好友", icon: FriendIcon },
   { name: "create-index", label: "创作", icon: CreateIcon },
+  { name: "knowledge-index", label: "知识", icon: KnowledgeIcon },
   { name: "notification-index", label: "通知", icon: NotificationIcon, badgeType: 'notification' },
   { name: "message-index", label: "消息", icon: MessageIcon, badgeType: 'message' },
 ];

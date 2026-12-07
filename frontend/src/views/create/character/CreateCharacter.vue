@@ -4,6 +4,7 @@ import Name from "@/views/create/character/components/Name.vue";
 import Profile from "@/views/create/character/components/Profile.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
 import Voice from "@/views/create/character/components/Voice.vue";
+import KnowledgeBinding from "@/views/create/character/components/KnowledgeBinding.vue";
 import {onMounted, ref, useTemplateRef} from "vue";
 import {base64ToFile} from "@/js/utils/base64_to_file.js";
 import api from "@/js/http/api.js";
@@ -18,6 +19,7 @@ const nameRef = useTemplateRef('name-ref')
 const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
+const knowledgeRef = useTemplateRef('knowledge-ref')
 const errorMessage = ref('')
 
 const voices = ref([])
@@ -59,6 +61,7 @@ async function handleCreate() {
     formData.append('name', name)
     formData.append('voice_id', voice)
     formData.append('profile', profile)
+    formData.append('knowledge_scope', knowledgeRef.value?.myScope || 'hybrid_global')
     formData.append('photo', base64ToFile(photo, 'photo.png'))
     formData.append('background_image', base64ToFile(backgroundImage, 'background_image.png'))
 
@@ -66,6 +69,18 @@ async function handleCreate() {
       const res = await api.post('/api/create/character/create/', formData)
       const data = res.data
       if (data.result === 'success') {
+        const pendingFiles = knowledgeRef.value?.pendingFiles || []
+        for (const file of pendingFiles) {
+          const docForm = new FormData()
+          docForm.append('file', file)
+          docForm.append('character_id', String(data.character_id))
+          try {
+            await api.post('/api/knowledge/documents/upload/', docForm)
+          } catch (uploadErr) {
+            console.error('角色创建后上传专属文档失败:', uploadErr)
+          }
+        }
+        knowledgeRef.value?.resetPending()
         await router.push({
           name: 'user-space-index',
           params: {
@@ -93,6 +108,7 @@ async function handleCreate() {
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" />
         <BackgroundImage ref="background-image-ref" />
+        <KnowledgeBinding ref="knowledge-ref" />
 
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 

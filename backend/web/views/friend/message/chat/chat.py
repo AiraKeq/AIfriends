@@ -31,6 +31,7 @@ from web.views.friend.message.chat.service import (
     build_system_prompt,
     get_pending_interrupt,
     prepare_chat_run,
+    record_chat_trace,
     record_friend_message,
 )
 
@@ -314,6 +315,7 @@ class MessageChatView(APIView):
     # ─────────────────────────────────────────────────────────────────
 
     def event_stream(self, app, inputs, config, friend, message):
+        t0 = time.perf_counter()
         text_q = Queue()
         out_q = Queue()
 
@@ -351,10 +353,13 @@ class MessageChatView(APIView):
         gen_thread.join(timeout=5)
         tts_thread.join(timeout=5)
 
+        pending = None
+        trace_snapshot = None
         # ★ 检查确认门（必须在 [DONE] 之前）★
         try:
             with get_thread_lock(config['configurable']['thread_id']):
                 pending = get_pending_interrupt(app, config)
+                trace_snapshot = app.get_state(config).values.get('last_turn_trace')
             if pending:
                 yield f'data: {json.dumps({"event": "interrupt", "payload": pending}, ensure_ascii=False)}\n\n'
         except Exception as exc:
@@ -362,7 +367,18 @@ class MessageChatView(APIView):
 
         yield 'data: [DONE]\n\n'
 
+        latency_ms = int((time.perf_counter() - t0) * 1000)
         record_friend_message(friend, message, inputs, full_output, full_usage)
+        record_chat_trace(
+            friend=friend,
+            message=message,
+            channel='web',
+            latency_ms=latency_ms,
+            usage=full_usage,
+            trace_snapshot=trace_snapshot,
+            interrupted=bool(pending),
+            callbacks=config.get('callbacks'),
+        )
 
 
 class MessageResumeView(APIView):

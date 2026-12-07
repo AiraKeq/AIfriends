@@ -19,9 +19,9 @@ class Friend(models.Model):
 
 class FriendMessage(models.Model):
     friend = models.ForeignKey(Friend,on_delete=models.CASCADE)
-    user_message = models.TextField(max_length=500)
-    input = models.TextField(max_length=500)
-    output = models.TextField(max_length=500)
+    user_message = models.TextField(max_length=2000)
+    input = models.TextField(max_length=20000)
+    output = models.TextField(max_length=10000)
     input_token = models.IntegerField(default=0)
     output_token = models.IntegerField(default=0)
     total_tokens = models.IntegerField(default=0)

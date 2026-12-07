@@ -24,6 +24,7 @@ class UpdateCharacterView(APIView):
         photo = request.FILES.get('photo')
         background_image = request.FILES.get('background_image')
         voice_id = request.data.get('voice_id')
+        knowledge_scope = (request.data.get('knowledge_scope') or '').strip()
 
         if not character_id:
             return Response({'result': '缺少角色 ID'}, status=status.HTTP_400_BAD_REQUEST)
@@ -52,6 +53,8 @@ class UpdateCharacterView(APIView):
             if voice is None:
                 return Response({'result': '音色不存在'}, status=status.HTTP_400_BAD_REQUEST)
             character.voice = voice
+        if knowledge_scope in ('exclusive', 'hybrid_global', 'global_only'):
+            character.knowledge_scope = knowledge_scope
 
         with transaction.atomic():
             character.save()
@@ -69,5 +72,6 @@ class UpdateCharacterView(APIView):
                 'profile': character.profile,
                 'photo': request.build_absolute_uri(character.photo.url),
                 'background_image': request.build_absolute_uri(character.background_image.url),
+                'knowledge_scope': character.knowledge_scope,
             },
         })

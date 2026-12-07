@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import os
+import time
 import urllib.parse
 import urllib.request
 import uuid
@@ -16,6 +17,7 @@ from langgraph.types import Command
 
 from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
+from web.models.knowledge import ChatTraceLog
 from web.models.prompt import SystemPrompt
 from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
@@ -60,29 +62,43 @@ def build_system_prompt(friend: Friend) -> str:
 
 
 def prepare_chat_run(friend: Friend, message: str):
-    """构建 ChatGraph 实例、输入消息与 thread 配置。"""
+    """构建 ChatGraph 实例、输入消息与 thread 配置（含角色隔离作用域与 Langfuse 元数据）。"""
     app = ChatGraph.create_app()
     thread_id = f'friend-{friend.id}'
+    char_scope = getattr(friend.character, 'knowledge_scope', 'hybrid_global') or 'hybrid_global'
     config = {
         'configurable': {'thread_id': thread_id},
         'recursion_limit': RECURSION_LIMIT,
         'callbacks': build_langfuse_callbacks(),
+        'metadata': {
+            'langfuse_user_id': str(friend.me.user_id),
+            'langfuse_session_id': thread_id,
+            'langfuse_tags': ['aifriends', f'char:{friend.character_id}', f'scope:{char_scope}'],
+        },
     }
 
     with get_thread_lock(thread_id):
         graph_state = app.get_state(config)
         has_history = bool(graph_state.values.get('messages'))
 
+    base_inputs = {
+        'steps': 0,
+        'friend_id': friend.id,
+        'character_id': friend.character_id,
+        'kb_scope': char_scope,
+        'kb_sources': [],
+        'tool_history': [],
+        'last_turn_trace': None,
+    }
     if has_history:
-        inputs = {'messages': [HumanMessage(message)], 'steps': 0, 'friend_id': friend.id}
+        inputs = {'messages': [HumanMessage(message)], **base_inputs}
     else:
         inputs = {
             'messages': [
                 SystemMessage(build_system_prompt(friend)),
                 HumanMessage(message),
             ],
-            'steps': 0,
-            'friend_id': friend.id,
+            **base_inputs,
         }
     return app, inputs, config, thread_id
 
@@ -96,18 +112,58 @@ def get_pending_interrupt(app, config):
     return None
 
 
+def record_chat_trace(
+    friend: Friend,
+    message: str,
+    channel: str,
+    latency_ms: int,
+    usage: dict,
+    trace_snapshot: dict | None = None,
+    interrupted: bool = False,
+    callbacks: list | None = None,
+):
+    """持久化单轮对话可观测数据，便于站内看板与 Langfuse Trace 联动。"""
+    try:
+        snap = trace_snapshot or {}
+        trace_id = ''
+        for cb in callbacks or []:
+            tid = getattr(cb, 'last_trace_id', None)
+            if tid:
+                trace_id = str(tid)
+                break
+        ChatTraceLog.objects.create(
+            user=friend.me,
+            friend=friend,
+            character=friend.character,
+            channel=channel,
+            user_query=(message or '')[:500],
+            tool_calls=list(snap.get('tool_calls') or []),
+            kb_status=str(snap.get('kb_status') or '')[:20],
+            kb_scope=str(snap.get('kb_scope') or getattr(friend.character, 'knowledge_scope', '') or '')[:32],
+            kb_sources=list(snap.get('kb_sources') or [])[:10],
+            latency_ms=max(0, int(latency_ms)),
+            input_tokens=int((usage or {}).get('input_tokens', 0) or 0),
+            output_tokens=int((usage or {}).get('output_tokens', 0) or 0),
+            total_tokens=int((usage or {}).get('total_tokens', 0) or 0),
+            interrupted=bool(interrupted),
+            langfuse_trace_id=trace_id[:128],
+        )
+    except Exception as exc:
+        print(f'[trace] 记录失败：{exc}')
+
+
 def record_friend_message(friend: Friend, message: str, inputs: dict, full_output: str, usage: dict):
     """落库单轮消息并在每 10 轮触发一次长期记忆整理。"""
     if not full_output:
         return
     FriendMessage.objects.create(
         friend=friend,
-        user_message=message[:500],
+        user_message=message[:2000],
         input=json.dumps(
             [m.model_dump() for m in inputs['messages']],
             ensure_ascii=False,
-        )[:10000],
-        output=full_output[:500],
+        )[:20000],
+        output=full_output[:10000],
         input_token=usage.get('input_tokens', 0),
         output_token=usage.get('output_tokens', 0),
         total_tokens=usage.get('total_tokens', 0),
@@ -124,9 +180,11 @@ def record_friend_message(friend: Friend, message: str, inputs: dict, full_outpu
 
 def run_bot_chat(friend: Friend, message: str) -> dict:
     """为 QQ Bot 执行一轮同步对话，返回文本、用量和中断载荷。"""
+    t0 = time.perf_counter()
     app, inputs, config, thread_id = prepare_chat_run(friend, message)
     chunks = []
     full_usage = {}
+    trace_snapshot = None
 
     with get_thread_lock(thread_id):
         for msg, _metadata in app.stream(inputs, stream_mode='messages', config=config):
@@ -136,9 +194,24 @@ def run_bot_chat(friend: Friend, message: str) -> dict:
                 if getattr(msg, 'usage_metadata', None):
                     full_usage = msg.usage_metadata
         pending = get_pending_interrupt(app, config)
+        try:
+            trace_snapshot = app.get_state(config).values.get('last_turn_trace')
+        except Exception:
+            trace_snapshot = None
 
+    latency_ms = int((time.perf_counter() - t0) * 1000)
     full_output = ''.join(chunks).strip()
     record_friend_message(friend, message, inputs, full_output, full_usage)
+    record_chat_trace(
+        friend=friend,
+        message=message,
+        channel='qqbot',
+        latency_ms=latency_ms,
+        usage=full_usage,
+        trace_snapshot=trace_snapshot,
+        interrupted=bool(pending),
+        callbacks=config.get('callbacks'),
+    )
     return {
         'content': full_output,
         'usage': full_usage,

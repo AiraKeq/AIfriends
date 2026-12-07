@@ -67,6 +67,13 @@ from web.views.bot.views import (
     BotSwitchCharacterView,
     BotTTSToggleView,
 )
+from web.views.knowledge.views import (
+    CharacterKnowledgeScopeView,
+    KnowledgeDocumentDeleteView,
+    KnowledgeDocumentListView,
+    KnowledgeDocumentUploadView,
+    ObservabilityOverviewView,
+)
 
 urlpatterns = [
     path('api/user/account/login/', LoginViews.as_view()),
@@ -134,6 +141,13 @@ urlpatterns = [
     path('api/message/setting/', DirectMessageSettingView.as_view()),
     path('api/message/clear/', DirectMessageClearView.as_view()),
     path('api/message/report/', DirectMessageReportView.as_view()),
+
+    path('api/knowledge/documents/', KnowledgeDocumentListView.as_view()),
+    path('api/knowledge/documents/upload/', KnowledgeDocumentUploadView.as_view()),
+    path('api/knowledge/documents/delete/', KnowledgeDocumentDeleteView.as_view()),
+    path('api/knowledge/characters/scope/', CharacterKnowledgeScopeView.as_view()),
+    path('api/observability/overview/', ObservabilityOverviewView.as_view()),
+
     path('', index),
 
     # 管理后台交给 Django，前端兜底不要接住 /admin。

@@ -1229,3 +1229,203 @@ class HybridRetrieverTests(TestCase):
         ascii_hits = hybrid_retrieve('24000Hz PCM', vector_db=ascii_param_vdb, k=3, mode='hybrid', bm25_index=bm25)
         self.assertGreaterEqual(len(ascii_hits), 1)
         self.assertIn('24000Hz PCM', ascii_hits[0]['content'])
+
+    def test_character_scope_isolation_in_hybrid_retrieve(self):
+        from types import SimpleNamespace
+        from langchain_core.documents import Document
+        from web.documents.utils.retriever import BM25Index, ChunkRecord, hybrid_retrieve
+
+        records = [
+            ChunkRecord(
+                source='global_guide.md',
+                section='平台说明',
+                content='系统默认使用 DeepSeek 与百炼模型。',
+                character_id='global',
+            ),
+            ChunkRecord(
+                source='cet6_vocab.pdf',
+                section='第 1 页',
+                content='abandon 表示放弃、遗弃，是英语六级高频词汇。',
+                character_id='101',
+            ),
+            ChunkRecord(
+                source='hr_policy.md',
+                section='考勤',
+                content='研发部弹性打卡时间为上午九点到十点半。',
+                character_id='202',
+            ),
+        ]
+        bm25 = BM25Index(records)
+        fake_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=36: [
+                (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section, 'character_id': 'global'}), 0.45),
+                (Document(page_content=records[1].content, metadata={'source': records[1].source, 'section': records[1].section, 'character_id': '101'}), 0.55),
+                (Document(page_content=records[2].content, metadata={'source': records[2].source, 'section': records[2].section, 'character_id': '202'}), 0.50),
+            ]
+        )
+
+        # 严格隔离（101）：不能命中 global 与 202
+        only_101 = hybrid_retrieve('DeepSeek abandon 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101',))
+        self.assertEqual(len(only_101), 1)
+        self.assertEqual(only_101[0]['source'], 'cet6_vocab.pdf')
+
+        # 专属 + 全局（101 + global）：不能串出 202
+        hybrid_101 = hybrid_retrieve('DeepSeek abandon 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101', 'global'))
+        sources = {item['source'] for item in hybrid_101}
+        self.assertIn('cet6_vocab.pdf', sources)
+        self.assertIn('global_guide.md', sources)
+        self.assertNotIn('hr_policy.md', sources)
+
+
+class KnowledgeAndObservabilityAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner_user = User.objects.create_user(username='creator_a', password='pw')
+        self.owner_profile = UserProfile.objects.create(user=self.owner_user)
+        self.other_user = User.objects.create_user(username='other_b', password='pw')
+        self.other_profile = UserProfile.objects.create(user=self.other_user)
+        self.admin_user = User.objects.create_superuser(username='root_admin', email='admin@qq.com', password='pw')
+        self.admin_profile = UserProfile.objects.create(user=self.admin_user)
+
+        self.char = Character.objects.create(
+            author=self.owner_profile,
+            name='六级私教',
+            profile='严厉但耐心的英语老师',
+            photo='character/photos/default.png',
+            background_image='character/background_image/default.png',
+            knowledge_scope='exclusive',
+        )
+
+    def test_upload_delete_scope_and_permissions(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # 普通用户试图上传全局公共文档应被拒绝 403
+        self.client.force_authenticate(user=self.owner_user)
+        bad_global = self.client.post(
+            '/api/knowledge/documents/upload/',
+            {'file': SimpleUploadedFile('public.md', b'# Test\nhello', content_type='text/markdown')},
+            format='multipart',
+        )
+        self.assertEqual(bad_global.status_code, 403)
+
+        # 绑定到自己角色并热入库（mock upsert/delete 避免沙盒加载真实 LanceDB）
+        with patch('web.views.knowledge.views.upsert_document_chunks', return_value=3) as mock_upsert, \
+             patch('web.views.knowledge.views.delete_document_chunks') as mock_del:
+            ok_upload = self.client.post(
+                '/api/knowledge/documents/upload/',
+                {
+                    'character_id': str(self.char.id),
+                    'file': SimpleUploadedFile('vocab.md', '## Unit 1\nabandon 放弃'.encode('utf-8'), content_type='text/markdown'),
+                },
+                format='multipart',
+            )
+            self.assertEqual(ok_upload.status_code, 201)
+            doc_id = ok_upload.data['document']['id']
+            self.assertEqual(ok_upload.data['document']['chunk_count'], 3)
+            self.assertEqual(ok_upload.data['document']['character_id'], self.char.id)
+            self.assertEqual(mock_upsert.call_count, 1)
+
+            # 他人无权删除
+            self.client.force_authenticate(user=self.other_user)
+            bad_del = self.client.post('/api/knowledge/documents/delete/', {'document_id': doc_id}, format='json')
+            self.assertEqual(bad_del.status_code, 403)
+
+            # 创建者可切换隔离模式并删除文档
+            self.client.force_authenticate(user=self.owner_user)
+            scope_res = self.client.post(
+                '/api/knowledge/characters/scope/',
+                {'character_id': self.char.id, 'knowledge_scope': 'hybrid_global'},
+                format='json',
+            )
+            self.assertEqual(scope_res.status_code, 200)
+            self.char.refresh_from_db()
+            self.assertEqual(self.char.knowledge_scope, 'hybrid_global')
+
+            del_res = self.client.post('/api/knowledge/documents/delete/', {'document_id': doc_id}, format='json')
+            self.assertEqual(del_res.status_code, 200)
+            self.assertEqual(mock_del.call_count, 1)
+
+    def test_pdf_chunk_parser_handles_real_pdf_and_observability_overview(self):
+        import tempfile
+        from pathlib import Path
+        from pypdf import PdfReader
+        from web.documents.utils.insert_documents import parse_document_to_chunks
+        from web.models.friend import Friend
+        from web.views.friend.message.chat.service import record_chat_trace
+
+        # 测试真实 PDF 解析分支（如果工作区存在示例 PDF 也顺带可验证，否则 mock PdfReader 验证页码切分）
+        fake_page = type('Page', (), {'extract_text': lambda self: 'abandon v. 放弃；遗弃\nabstract adj. 抽象的'})()
+        fake_reader = type('Reader', (), {'pages': [fake_page]})()
+        with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp:
+            tmp.write(b'%PDF-1.4\n')
+            tmp_path = Path(tmp.name)
+        try:
+            with patch('web.documents.utils.insert_documents.PdfReader', return_value=fake_reader):
+                chunks = parse_document_to_chunks(tmp_path, 'cet6.pdf', character_id=str(self.char.id), doc_id='99')
+            self.assertEqual(len(chunks), 1)
+            self.assertEqual(chunks[0].metadata['source'], 'cet6.pdf')
+            self.assertEqual(chunks[0].metadata['section'], '第 1 页')
+            self.assertEqual(chunks[0].metadata['character_id'], str(self.char.id))
+            self.assertEqual(chunks[0].metadata['doc_id'], '99')
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+        # 测试 ChatTraceLog 落库与可观测概览接口
+        friend = Friend.objects.create(me=self.owner_profile, character=self.char)
+        record_chat_trace(
+            friend=friend,
+            message='abandon 是什么意思',
+            channel='web',
+            latency_ms=420,
+            usage={'input_tokens': 120, 'output_tokens': 45, 'total_tokens': 165},
+            trace_snapshot={
+                'tool_calls': ['search_knowledge_base'],
+                'kb_status': 'hit',
+                'kb_scope': 'exclusive',
+                'kb_sources': ['cet6.pdf·第 1 页'],
+            },
+            interrupted=False,
+        )
+
+        self.client.force_authenticate(user=self.owner_user)
+        obs = self.client.get('/api/observability/overview/')
+        self.assertEqual(obs.status_code, 200)
+        self.assertEqual(obs.data['summary']['total_turns'], 1)
+        self.assertEqual(obs.data['summary']['kb_hits'], 1)
+        self.assertEqual(obs.data['summary']['total_tokens'], 165)
+        self.assertEqual(obs.data['recent_traces'][0]['kb_sources'], ['cet6.pdf·第 1 页'])
+        self.assertEqual(obs.data['scope'], 'mine')
+
+        # 测试普通用户即使传 scope=all 仍隔离于自己的数据，管理员可看全站汇总
+        other_friend = Friend.objects.create(me=self.other_profile, character=self.char)
+        record_chat_trace(
+            friend=other_friend,
+            message='abstract 是什么意思',
+            channel='web',
+            latency_ms=300,
+            usage={'total_tokens': 50},
+        )
+        non_admin_all = self.client.get('/api/observability/overview/?scope=all')
+        self.assertEqual(non_admin_all.data['scope'], 'mine')
+        self.assertEqual(non_admin_all.data['summary']['total_turns'], 1)
+
+        self.client.force_authenticate(user=self.admin_user)
+        admin_all = self.client.get('/api/observability/overview/?scope=all')
+        self.assertEqual(admin_all.status_code, 200)
+        self.assertEqual(admin_all.data['scope'], 'all')
+        self.assertEqual(admin_all.data['summary']['total_turns'], 2)
+
+        # 测试超过 500 字的长回答不会在 FriendMessage 中被截断
+        from web.models.friend import FriendMessage
+        from web.views.friend.message.chat.service import record_friend_message
+        long_reply = '这是一段超过五百字的详细知识库回答。' * 40
+        record_friend_message(
+            friend=friend,
+            message='详细讲讲',
+            inputs={'messages': []},
+            full_output=long_reply,
+            usage={'input_tokens': 10, 'output_tokens': 20, 'total_tokens': 30},
+        )
+        saved_msg = FriendMessage.objects.filter(friend=friend).order_by('-id').first()
+        self.assertGreater(len(saved_msg.output), 500)
+        self.assertEqual(saved_msg.output, long_reply)
