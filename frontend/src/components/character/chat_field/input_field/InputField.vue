@@ -15,6 +15,18 @@ const pendingFact = ref('')
 const deciding = ref(false)
 const showMic = ref(false)
 let processId = 0
+let activeRequest = null
+
+function cancelActiveRequest() {
+  const request = activeRequest
+  activeRequest = null
+  if (!request) return
+  request.controller.abort()
+  // 请求ID限定本次生成，迟到的取消不会误停新回复。
+  api.post('/api/friend/message/chat/cancel/', {
+    friend_id: request.friendId, request_id: request.id,
+  }).catch(error => console.warn('取消请求未送达:', error.message))
+}
 
 // ───────────────────────────────────────────────────────────────────
 // TTS 音频播放：后端流回来的是 base64 的 PCM 片段，要排队播放，
@@ -102,6 +114,8 @@ const handleAudioChunk = (base64Data) => {  // base64 的 PCM 片段 → 排队�
 }
 
 onUnmounted(() => {
+  ++processId
+  cancelActiveRequest()
   stopAudio()
 })
 
@@ -153,6 +167,9 @@ async function handleSend(event, audio_msg) {
   }
   if (!content) return
 
+  cancelActiveRequest()
+  const request = {id: crypto.randomUUID(), controller: new AbortController(), friendId: props.friendId}
+  activeRequest = request
   initAudioStream()
 
   // ★ 打断旧回复 ★
@@ -166,9 +183,11 @@ async function handleSend(event, audio_msg) {
 
   try {
     await streamApi('/api/friend/message/chat/', {
+      signal: request.controller.signal,
       body: {
         friend_id: props.friendId,
         message: content,
+        request_id: request.id,
       },
       onmessage(data, isDone) {
         if (curId !== processId) return
@@ -195,16 +214,20 @@ async function handleSend(event, audio_msg) {
         }
       },
       onerror(err) {
+        if (request.controller.signal.aborted) return
         console.error(err)
       },
     })
   } catch (err) {
-    console.error(err)
+    if (!request.controller.signal.aborted) console.error(err)
+  } finally {
+    if (activeRequest === request) activeRequest = null
   }
 }
 
 function close() {
   ++processId
+  cancelActiveRequest()
   showMic.value = false
   stopAudio()
 }
@@ -212,6 +235,7 @@ function close() {
 // 用户开口说话时打断播放；也是「停止接收/播放」的统一入口
 function handleStop() {
   ++processId
+  cancelActiveRequest()
   stopAudio()
 }
 

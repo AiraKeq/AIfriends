@@ -2,8 +2,9 @@ from django.urls import path, re_path
 
 from web.views.friend.get_list import GetlistFriendView
 from web.views.friend.get_or_create import GetOrCreateFriendView
+from web.views.friend.memory_manage import FriendMemoryView
 from web.views.friend.remove import RemoveFriendView
-from web.views.friend.message.chat.chat import MessageChatView, MessageResumeView
+from web.views.friend.message.chat.chat import MessageCancelView, MessageChatView, MessageResumeView
 from web.views.friend.message.asr.asr import ASRView
 from web.views.friend.message.get_history import GetHistoryView
 from web.views.homepage.index import HomepageIndexView
@@ -39,6 +40,7 @@ from web.views.user.account.login import LoginViews
 from web.views.user.account.logout import LogoutView
 from web.views.user.account.refresh_token import RefreshTokenViews
 from web.views.user.account.register import RegisterView
+from web.views.user.account.captcha import RegistrationCaptchaView
 from web.views.user.follow import FollowListView, FollowToggleView, UserPrivacyView
 from web.views.user.profile.backgrounds import UserBackgroundsView
 from web.views.user.profile.space_background import UpdateSpaceBackgroundView
@@ -70,7 +72,9 @@ from web.views.bot.views import (
 from web.views.knowledge.views import (
     CharacterKnowledgeScopeView,
     KnowledgeDocumentDeleteView,
+    KnowledgeDocumentDownloadView,
     KnowledgeDocumentListView,
+    KnowledgeDocumentRollbackView,
     KnowledgeDocumentUploadView,
     ObservabilityOverviewView,
 )
@@ -79,6 +83,7 @@ urlpatterns = [
     path('api/user/account/login/', LoginViews.as_view()),
     path('api/user/account/logout/', LogoutView.as_view()),
     path('api/user/account/register/', RegisterView.as_view()),
+    path('api/user/account/captcha/', RegistrationCaptchaView.as_view()),
     path('api/user/account/refresh_token/', RefreshTokenViews.as_view()),
     path('api/user/account/get_user_info/', GetUserInfoView.as_view()),
     path('api/user/profile/update/', UpdateProfileView.as_view()),
@@ -123,8 +128,10 @@ urlpatterns = [
     path('api/friend/get_or_create/',GetOrCreateFriendView.as_view()),
     path('api/friend/remove/',RemoveFriendView.as_view()),
     path('api/friend/get_list/',GetlistFriendView.as_view()),
+    path('api/friend/memory/', FriendMemoryView.as_view()),
     path('api/friend/message/chat/',MessageChatView.as_view()),
     path('api/friend/message/chat/resume/',MessageResumeView.as_view()),
+    path('api/friend/message/chat/cancel/',MessageCancelView.as_view()),
     path('api/friend/message/asr/asr/',ASRView.as_view()),
     path('api/friend/message/get_history/',GetHistoryView.as_view()),
 
@@ -143,7 +150,9 @@ urlpatterns = [
     path('api/message/report/', DirectMessageReportView.as_view()),
 
     path('api/knowledge/documents/', KnowledgeDocumentListView.as_view()),
+    path('api/knowledge/documents/<int:document_id>/download/', KnowledgeDocumentDownloadView.as_view()),
     path('api/knowledge/documents/upload/', KnowledgeDocumentUploadView.as_view()),
+    path('api/knowledge/documents/rollback/', KnowledgeDocumentRollbackView.as_view()),
     path('api/knowledge/documents/delete/', KnowledgeDocumentDeleteView.as_view()),
     path('api/knowledge/characters/scope/', CharacterKnowledgeScopeView.as_view()),
     path('api/observability/overview/', ObservabilityOverviewView.as_view()),

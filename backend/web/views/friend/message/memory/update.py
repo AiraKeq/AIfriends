@@ -1,7 +1,10 @@
+from django.db.models import Max
 from django.utils.timezone import now
 from langchain_core.messages import HumanMessage, SystemMessage
+import time
+from web.chat_runtime import collect_usage
 
-from web.models.friend import FriendMessage
+from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
 from web.views.friend.message.memory.graph import MemoryGraph
 
@@ -12,31 +15,63 @@ def create_system_message():
     return SystemMessage(prompt)
 
 
-def create_human_message(friend):
-    prompt = f'【原始记忆】\n{friend.memory or "暂无"}\n'
+def create_human_message(friend, *, messages=None):
+    prompt = f'【已有对话摘要】\n{friend.session_summary or "暂无"}\n'
     prompt += '【最近对话】\n'
-    messages = list(
-        FriendMessage.objects.filter(friend=friend).order_by('-id')[:10]
-    )
-    messages.reverse()
+    if messages is None:
+        messages = list(FriendMessage.objects.filter(friend=friend).order_by('-id')[:10])
+        messages.reverse()
     for m in messages:
         prompt += f'user: {m.user_message}\n'
         prompt += f'ai: {m.output}\n'
     return HumanMessage(prompt)
 
 
-def update_memory(friend):
-    """调用记忆图，把「旧记忆 + 最近对话」压成一段新记忆写回 Friend.memory。"""
+def update_memory(friend, *, expected_revision=None, through_id=None, turn_id=None, channel='web'):
+    """调用记忆图，把「已有摘要 + 最近对话」压成稳定对话摘要写入 Friend.session_summary。
+
+    注意：绝不修改或覆盖 Friend.memory（后者严格仅存用户确认门授权的个人事实）。
+    """
+    friend = Friend.objects.get(pk=friend.pk)
+    if expected_revision is not None and friend.summary_revision != expected_revision:
+        return False
+    revision = friend.summary_revision
+    if through_id is None:
+        through_id = FriendMessage.objects.filter(friend=friend).aggregate(value=Max('id'))['value'] or 0
+    if through_id <= friend.summary_message_id:
+        return False
+    messages = list(FriendMessage.objects.filter(
+        friend=friend, id__gt=friend.summary_message_id, id__lte=through_id,
+    ).order_by('-id')[:10])
+    messages.reverse()
+    if not messages:
+        return False
     app = MemoryGraph.create_app()
 
     inputs = {
         'messages': [
             create_system_message(),
-            create_human_message(friend),
+            create_human_message(friend, messages=messages),
         ]
     }
 
-    res = app.invoke(inputs)
-    friend.memory = res['messages'][-1].content
-    friend.update_time = now()
-    friend.save()
+    from web.views.friend.message.chat.service import record_chat_trace
+    t0 = time.perf_counter()
+    try:
+        res = app.invoke(inputs, config={'metadata': {'turn_id': str(turn_id or ''), 'stage': 'summary'}}) if turn_id else app.invoke(inputs)
+    except Exception:
+        record_chat_trace(friend, '后台摘要', channel, int((time.perf_counter()-t0)*1000), {},
+                          turn_id=turn_id, stage='summary', status='error')
+        raise
+    usage = collect_usage([res['messages'][-1]])
+    record_chat_trace(friend, '后台摘要', channel, int((time.perf_counter()-t0)*1000), usage,
+                      turn_id=turn_id, stage='summary')
+    summary = (res['messages'][-1].content or '').strip()[:5000]
+    if not summary:
+        return False
+    # 原子比较修订号：用户清空或其他任务先写入后，旧结果不能覆盖新状态。
+    return bool(Friend.objects.filter(
+        pk=friend.pk, summary_revision=revision, summary_message_id=friend.summary_message_id,
+    ).update(
+        session_summary=summary, summary_message_id=messages[-1].id, update_time=now(),
+    ))

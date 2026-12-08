@@ -1,0 +1,54 @@
+name: Local checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      API_KEY: offline-checks
+      DJANGO_DEBUG: 'True'
+      DJANGO_SECRET_KEY: ci-only-not-a-deployment-secret
+      API_THROTTLE_ENABLED: 'False'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Migration consistency
+        working-directory: backend
+        run: python manage.py makemigrations --check --dry-run
+      - name: Backend regression and temporary LanceDB checks
+        working-directory: backend
+        run: >-
+          python manage.py test web.tests web.test_chat_reliability
+          web.test_chat_cancellation web.test_knowledge_publication
+          web.test_gap_closure
+          web.test_native_knowledge_publication web.documents.utils.test_grounding
+          web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation
+          --noinput
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

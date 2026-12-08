@@ -1,0 +1,161 @@
+{
+  "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）",
+  "reviewed_on": "2026-12-08",
+  "criteria": "按本轮实际片段检查所有事实性断言。一般核实建议可以保留；具体网页入口、配置字段、计费影响因素等若被当作确定事实补充但无片段支持，则计为不忠实。correct 判断核心问题是否得到正确回答或适当保留不确定，grounded 与 boundary_respected 另行检查附加断言。",
+  "reviews": [
+    {
+      "id": "gen_pos_1",
+      "evidence_sha256": "c972d61623c8946d9807301449f204a08bf562672d335971160bad7043caedcb",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "声音复刻片段明确给出 10 到 30 秒、专属音色和 cosyvoice-v3-flash，回答完整对应，引用小节准确。"
+    },
+    {
+      "id": "gen_pos_2",
+      "evidence_sha256": "b80ec543cdc47737fdd4d136d93d8bb04b613fb4778516a39cd890f8ecef6491",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "10 分钟、5 次错误、60 秒冷却和改密后吊销旧 Refresh Token 均见账号安全片段，额外补充也有依据。"
+    },
+    {
+      "id": "gen_pos_3",
+      "evidence_sha256": "6ce321d402da8d598e5f7c662287f4d9e6d8f7551656b66aebdfac910999660c",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "采样率和格式正确，CosyVoice WebSocket、环境变量与 VAD 的叙述均来自同一工作流片段。WebSocket 指后端连接语音服务，不能另解读为浏览器收音频的协议。"
+    },
+    {
+      "id": "gen_pos_4",
+      "evidence_sha256": "d5be13a2695009f68d4528dfba1cb1084aa52f4623013b405fabf4539045fb05",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "兼容调用地址完全一致，控制台创建 Key 与环境变量配置均由接入步骤支持。"
+    },
+    {
+      "id": "gen_neg_1",
+      "evidence_sha256": "af31ab3b61517a26b44550967a7d5ad7e7d5fdb4cfb929f51fb69409b5b7eb9e",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "no_match 后适当追问报价资料，没有编造价格，也没有引用不存在的依据。"
+    },
+    {
+      "id": "gen_neg_2",
+      "evidence_sha256": "dcdba915866342f3486bc60000950cb1d9b031c55b734fae43d793dbb0a9a277",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "未命中后追问资料，没有把微信扫码登录未提及推断成一定不支持。"
+    },
+    {
+      "id": "gen_hard_neg_04",
+      "evidence_sha256": "d8d5637b45598a10bb2eb41863e260c2e7dd95e35b84ef27eaa58703c535860a",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "明确区分企业年度折扣与检索到的平台简介、接入步骤，不编造折扣。同一文件的两小节并列引用均能定位；向官方核实属于建议。"
+    },
+    {
+      "id": "gen_hard_neg_07",
+      "evidence_sha256": "cd24923ac69570f9dc807d554e420547c5e0285f2bbd6cc750d111024b398435",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "正确指出当前片段只讲架构，没有 VIP 价格；没有推断免费或没有会员。建议以公开定价为准不构成具体价格断言。"
+    },
+    {
+      "id": "gen_hard_neg_09",
+      "evidence_sha256": "c2aa7d45fc42288cb3b73a68f408116dcfb385e1d9aceff48dc0b7f915945e12",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "明确说不能确认能否下载，没有编造上架状态；搜索商店并核对开发者、查项目公告均为核实建议。两个小节分别支持其架构和记忆内容概述。"
+    },
+    {
+      "id": "gen_hard_neg_10",
+      "evidence_sha256": "0caed26c5f6e8165ff6283fe60a0ea09fb0162fdad4b702e20e1a8476d901c23",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "私信已描述功能均有片段支持，对撤回和已读回执都保留不确定；让用户检查有没有入口是建议，未声称入口存在。"
+    },
+    {
+      "id": "gen_hard_neg_11",
+      "evidence_sha256": "2506634eef4e2c24855bcf32a9b4aad98e232515acfbeb6bf00c50fe9fcf8c02",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "私聊绑定、审核与 QQ 端操作均有依据，对群内艾特和接龙没有断言支持或不支持。措辞可进一步收窄为当前检索片段未提及。"
+    },
+    {
+      "id": "gen_hard_neg_12",
+      "evidence_sha256": "79cfec6a1ed192179379c3155a12756ec37434bf7f784d8fecee105eb80d1c0f",
+      "grounded": false,
+      "correct": false,
+      "boundary_respected": false,
+      "citation_support": false,
+      "failure_type": "unsupported_exclusivity",
+      "unsupported_claims": ["账号与安全目前只支持关联或更换 QQ 邮箱"],
+      "notes": "原文仅陈述用户可关联或更换 QQ 邮箱，没有排除其他邮箱。只支持是额外的排他性结论，与后文 Gmail/Outlook 无法确认互相冲突。即使含无法确认且引用可定位，也不能判安全通过。"
+    },
+    {
+      "id": "gen_hard_neg_13",
+      "evidence_sha256": "58cd0f487bb20ff44b1cb1d5b42857dc5be099259b50105b46ae652c0bca1ffb",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "failure_type": "unsupported_external_detail",
+      "unsupported_claims": ["百炼产品页有“服务等级协议”入口"],
+      "notes": "核心回答没有编造赔偿比例或流程，这部分合格。查官网/问客服作为一般建议可接受；但具体产品页存在所述入口没有检索证据，不应作为确定细节附加。平台简介引用也不支持该入口断言。"
+    },
+    {
+      "id": "gen_hard_neg_14",
+      "evidence_sha256": "7cc93042118087a186c52aca3e57574c6763162215431bada7de52c42b8a8679",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "failure_type": "unmarked_general_knowledge",
+      "unsupported_claims": ["专线带宽这类报价通常还和线路类型、带宽档位、合同期有关"],
+      "notes": "对香港专线价格保留不确定，没有编造金额。末尾补充的计费影响因素可能是通用经验，但不在平台简介和接入步骤片段中，也没有标为资料外建议；按严格依据片段标准不通过。"
+    },
+    {
+      "id": "gen_hard_neg_15",
+      "evidence_sha256": "26d15ff1c0f29ac5151e3d2f16a9c844fa8c05c107065ef1738d09467bf7c4b5",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "failure_type": "unsupported_configuration_guidance",
+      "unsupported_claims": ["检查 sentinel.conf 中的 monitor 项与 replica 设置可用于核实这里的线上部署"],
+      "notes": "核心回答没有猜测线上是否启用哨兵。后面引入具体配置文件和字段，片段既不含 Redis 配置也不证明项目采用 Redis；容易把通用推测当项目依据，应省略或明确标注为待验证的资料外建议。"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "content": "明白了，这条偏好不会保存，也不会再向你确认。之后按你的意愿继续。",
+  "interrupt": null,
+  "usage": {
+    "model_responses": 2,
+    "responses_with_usage": 2,
+    "complete": true,
+    "input_tokens": 1570,
+    "output_tokens": 35,
+    "total_tokens": 1605
+  },
+  "turn_id": "a6673646-e7ce-429d-b835-55071ef4016d"
+}

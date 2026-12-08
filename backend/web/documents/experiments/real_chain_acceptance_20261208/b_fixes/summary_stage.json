@@ -1,0 +1,12 @@
+{
+  "updated": true,
+  "latency_ms": 1082.3807000124361,
+  "rows": [
+    {
+      "stage": "summary",
+      "total_tokens": 57,
+      "usage_complete": true,
+      "turn_id": "15a931ab-1a2c-4b62-bd71-2cf5ae5ffd90"
+    }
+  ]
+}

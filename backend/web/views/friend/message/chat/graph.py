@@ -16,6 +16,7 @@
 import contextvars
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Annotated, Sequence, TypedDict
@@ -24,16 +25,23 @@ import lancedb
 from django.conf import settings
 from django.utils.timezone import localtime, now
 from langchain_community.vectorstores import LanceDB
-from langchain_core.messages import AIMessageChunk, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
+from pydantic import ValidationError
 from langchain_openai import ChatOpenAI
 from langgraph.constants import START, END
 from langgraph.graph import add_messages, StateGraph
 from langgraph.types import interrupt
+from langgraph.config import get_stream_writer
 
 from web.documents.utils.custom_embeddings import CustomEmbeddings
 from web.documents.utils.retriever import TABLE_NAME, get_cached_knowledge_stores, hybrid_retrieve
+from web.documents.utils.publication import published_document_versions, serialize_knowledge_write
 from web.models.friend import Friend
+from web.views.friend.message.chat.grounding import KB_HIT_INSTRUCTION, with_grounding_rules
+from web.chat_runtime import provider_request_options
+from web.chat_context import ContextBudgetExceeded, trim_messages_for_inference
+from web.chat_cancellation import check_chat_run, invoke_chat_model
 
 # 知识库落在 backend/web/documents/ 下，用绝对路径免得 cwd 一变就找不到
 DOCS_DIR = Path(settings.BASE_DIR) / 'web' / 'documents'
@@ -45,11 +53,56 @@ MAX_TOOL_ROUNDS = int(os.getenv('MAX_TOOL_ROUNDS', '6'))
 # 兜底用的 recursion_limit：比 MAX_TOOL_ROUNDS 大一些就够。
 # 它是「图自身别跑飞」的保险丝，不能拿来代替 fallback ——
 # 撞上 recursion_limit 是抛异常，撞上 fallback 是正常收尾。
-RECURSION_LIMIT = MAX_TOOL_ROUNDS * 2 + 4
+RECURSION_LIMIT = MAX_TOOL_ROUNDS * 2 + 8
 
 # 知识库向量检索距离阈值（L2：多文档混合检索评测后校准为 0.85，配合 BM25 补强精确词召回）。
 # 换 embedding 模型或换知识库要重新校准，所以做成环境变量。
 KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '0.85'))
+
+# 推理视图保留的最近完整对话轮次（按 HumanMessage 划分轮次，绝不拆散 tool_calls 与 ToolMessage）
+CHAT_HISTORY_WINDOW_TURNS = int(os.getenv('CHAT_HISTORY_WINDOW_TURNS', '12'))
+CHAT_INPUT_TOKEN_BUDGET = max(1024, int(os.getenv('CHAT_INPUT_TOKEN_BUDGET', '24000')))
+CHAT_OUTPUT_TOKEN_LIMIT = max(1, int(os.getenv('CHAT_OUTPUT_TOKEN_LIMIT', '2048')))
+CHAT_TOOL_SCHEMA_RESERVE = max(0, int(os.getenv('CHAT_TOOL_SCHEMA_RESERVE', '2048')))
+
+
+class InvalidToolArguments(ValueError):
+    pass
+
+
+_MEMORY_SECTION_RE = re.compile(
+    r'\n【(?:长期记忆|用户授权记忆（已确认事实）)】\n.*?(?=\n【|\Z)',
+    re.DOTALL,
+)
+_SUMMARY_SECTION_RE = re.compile(
+    r'\n【近期对话摘要】\n.*?(?=\n【|\Z)',
+    re.DOTALL,
+)
+
+
+def refresh_system_memory_sections(
+    system_content: str,
+    memory_text: str | None,
+    summary_text: str | None,
+) -> str:
+    """在推理视图中动态注入最新『用户授权事实』与『近期对话摘要』，不修改存档首条 SystemMessage。"""
+    mem_val = (memory_text or '').strip() or '暂无'
+    sum_val = (summary_text or '').strip() or '暂无'
+    mem_block = f'\n【用户授权记忆（已确认事实）】\n{mem_val}'
+    sum_block = f'\n【近期对话摘要】\n{sum_val}'
+
+    updated = system_content or ''
+    if _MEMORY_SECTION_RE.search(updated):
+        updated = _MEMORY_SECTION_RE.sub(mem_block, updated, count=1)
+    else:
+        updated = f'{updated.rstrip()}{mem_block}'
+
+    if _SUMMARY_SECTION_RE.search(updated):
+        updated = _SUMMARY_SECTION_RE.sub(sum_block, updated, count=1)
+    else:
+        updated = f'{updated.rstrip()}{sum_block}'
+
+    return updated
 
 
 def _env(*names, default=''):
@@ -167,6 +220,7 @@ class ChatGraph:
             return localtime(now()).strftime('%Y-%m-%d %H:%M:%S')
 
         @tool
+        @serialize_knowledge_write
         def search_knowledge_base(query: str) -> str:
             """当用户问到角色设定之外的资料性、事实性问题时调用，比如项目技术细节、
             产品介绍、收费方式、日程安排、文档内容或不确定的客观信息。
@@ -183,12 +237,15 @@ class ChatGraph:
                     LanceDB,
                 )
                 allowed_scopes = _KB_ALLOWED_SCOPES.get()
+                published_versions = published_document_versions()
                 passages = hybrid_retrieve(
                     query,
                     vector_db=vector_db,
                     db=db,
+                    published_versions=published_versions,
                     k=3,
                     allowed_scopes=allowed_scopes,
+                    preferred_scope=(allowed_scopes[0] if allowed_scopes and len(allowed_scopes) > 1 else None),
                     distance_threshold=KB_DISTANCE_THRESHOLD,
                 )
             except Exception as exc:
@@ -199,7 +256,7 @@ class ChatGraph:
                         '知识库检索系统当前发生故障（不是「资料里没有」）。'
                         '请明确告诉用户「系统暂时查不了资料，请稍后再试」，绝不能说成「资料里没有」。'
                     ),
-                    'error': str(exc),
+                    'error': type(exc).__name__,
                 }, ensure_ascii=False)
 
             if not passages:
@@ -214,12 +271,10 @@ class ChatGraph:
                 'status': 'hit',
                 'retrieval_mode': 'hybrid_bm25_vector_rrf',
                 'passages': passages,
-                'instruction': (
-                    '知识库已命中相关片段。请严格依据 passages 中的内容作答，'
-                    '片段中未提及的细节不要自行脑补。'
-                    '回答末尾另起一行标注来源，格式：'
-                    '（来源：《文件名》·小节名）——只标注你真正引用到的片段，'
-                    '多个用顿号分隔。'
+                'instruction': KB_HIT_INSTRUCTION + (
+                    '\n角色专属资料优先于全局资料。对同一事实出现冲突时采用当前角色的资料，'
+                    '说明存在差异并引用角色资料；全局资料可补充角色资料没有覆盖的事实。'
+                    '引用注明来源文件、小节和已提供的版本号，未提供的版本不可猜测。'
                 ),
             }, ensure_ascii=False)
 
@@ -244,8 +299,19 @@ class ChatGraph:
                 '用户同意之后才算记住，现在不要说“已经记住了”。）'
             )
 
-        tools = [get_time, search_knowledge_base, save_memory]
+        @tool
+        def compose_answer() -> str:
+            """已有足够信息可以回答、或无需其他工具时调用。只表示结束规划，不填写回答正文。
+            必须查询的事实先查资料，值得记住的信息先提议save_memory，不能用此工具跳过。
+            """
+            return '规划结束。现在根据已有工具结果直接回答用户，不再调用工具。'
+
+        tools = [get_time, search_knowledge_base, save_memory, compose_answer]
         tool_map = {t.name: t for t in tools}
+        schema_reserve = max(CHAT_TOOL_SCHEMA_RESERVE, sum(
+            len(json.dumps(t.args_schema.model_json_schema(), ensure_ascii=False).encode('utf-8'))
+            + len(t.description.encode('utf-8')) + 128 for t in tools
+        ))
 
         def _build_llm():
             """按 base_url 选模型客户端。
@@ -265,12 +331,17 @@ class ChatGraph:
                     base_url=base.rstrip('/').removesuffix('/v1'),
                     temperature=0.2,  # 本地 7B 在高温度下容易被强人设带偏而口头假装搜索
                     streaming=True,
+                    num_predict=CHAT_OUTPUT_TOKEN_LIMIT,
                 )
             return ChatOpenAI(
                 model=model,
                 openai_api_key=_env('API_KEY', 'DEEPSEEK_API_KEY'),
                 openai_api_base=base,
                 streaming=True,
+                max_tokens=CHAT_OUTPUT_TOKEN_LIMIT,
+                timeout=30,
+                max_retries=1,
+                **provider_request_options(base, model),
                 model_kwargs={
                     'stream_options': {
                         'include_usage': True,   # 输出 token 消耗数量
@@ -279,7 +350,7 @@ class ChatGraph:
             )
 
         llm = _build_llm()
-        llm_with_tools = llm.bind_tools(tools)
+        llm_with_tools = llm.bind_tools(tools, tool_choice='required')
 
         class AgentState(TypedDict):
             messages: Annotated[Sequence[BaseMessage], add_messages]
@@ -293,12 +364,17 @@ class ChatGraph:
             kb_retried: bool | None    # 是否已经自然追问过一次（跨轮保留，直到命中/兜底/换话题）
             kb_searched_this_turn: bool | None  # 本轮是否触发过知识库检索
             kb_pending_query: str | None  # 待补充线索的原问题，用于与下一轮线索合并检索
-            kb_status: str | None      # 本轮最近一次知识库检索状态（hit / no_match / error）
+            kb_status: str | None      # 整轮聚合状态：hit / no_match / error / partial / partial_error
+            kb_results: list[dict] | None  # 按检索问题保留最新结果，不由最后一个工具覆盖整轮
+            kb_retry_turn: bool | None  # 固定本轮是否在响应上轮追问，不被中途工具结果重置
             character_id: int | None   # 当前角色 ID，用于按角色隔离知识库检索
             kb_scope: str | None       # exclusive / hybrid_global / global_only
             kb_sources: list[str] | None  # 本轮命中来源清单，供可观测记录使用
             tool_history: list[str] | None  # 本轮已调工具名称列表，供可观测记录使用
             last_turn_trace: dict | None  # 本轮结束时的只读观测快照
+            answer_ready: bool
+            turn_id: str
+            kb_references: list[dict]
 
         _TOOL_PRIORITY_TOP = (
             '【最高优先级规则：工具调用优先于角色扮演】\n'
@@ -316,23 +392,43 @@ class ChatGraph:
             'search_knowledge_base，调用前不要输出“搜索中”“我查一下”等过渡文字。'
         )
 
-        def model_call(state: AgentState) -> dict:
-            invoke_messages = list(state['messages'])
-            # ★ 把工具规则包在首条 SystemMessage 的头尾（只用于本次调用、不写回 state）★
-            #   原因：Qwen2.5 的 Go 模板紧接着 system 末尾拼接 # Tools；把规则同时放在
-            #   开头（压住强人设）与末尾（紧邻 # Tools），能避免 7B 嘴上说“搜索中”而不发 tool_calls。
+        def inference_view(state: AgentState, messages=None, *, allow_retry_hint=True, instruction=None):
+            invoke_messages = list(state['messages'] if messages is None else messages)
+            latest_memory = None
+            latest_summary = None
+            has_friend_record = False
+            if state.get('friend_id'):
+                try:
+                    row = (
+                        Friend.objects.filter(pk=state.get('friend_id'))
+                        .values('memory', 'session_summary')
+                        .first()
+                    )
+                    if row is not None:
+                        has_friend_record = True
+                        latest_memory = row.get('memory')
+                        latest_summary = row.get('session_summary')
+                except Exception:
+                    pass
+
+            # ★ 把最新记忆快照与工具规则包在首条 SystemMessage 的头尾（只用于本次调用、不写回 state）★
             if invoke_messages and isinstance(invoke_messages[0], SystemMessage):
                 first_content = invoke_messages[0].content or ''
-                if '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
-                    invoke_messages[0] = SystemMessage(
-                        content=f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
+                if has_friend_record:
+                    first_content = refresh_system_memory_sections(
+                        first_content,
+                        latest_memory,
+                        latest_summary,
                     )
+                if '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
+                    first_content = f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
+                invoke_messages[0] = SystemMessage(content=first_content)
             else:
-                invoke_messages.insert(
-                    0,
-                    SystemMessage(content=f'{_TOOL_PRIORITY_TOP}\n\n{_TOOL_PRIORITY_TAIL}'),
-                )
-            if state.get('kb_retried') and not state.get('kb_searched_this_turn'):
+                base_sys = f'{_TOOL_PRIORITY_TOP}\n\n{_TOOL_PRIORITY_TAIL}'
+                if has_friend_record:
+                    base_sys = refresh_system_memory_sections(base_sys, latest_memory, latest_summary)
+                invoke_messages.insert(0, SystemMessage(content=base_sys))
+            if allow_retry_hint and state.get('kb_retried') and not state.get('kb_searched_this_turn'):
                 pending_query = (state.get('kb_pending_query') or '').strip()
                 pending_hint = f'（原问题：「{pending_query}」）' if pending_query else ''
                 invoke_messages.append(SystemMessage(content=(
@@ -344,8 +440,48 @@ class ChatGraph:
                     '③ 用户转移了话题（问的是别的事）→ 不要再提原问题，'
                     '直接像平常一样回应新话题，不要套用降级话术。'
                 )))
-            res = llm_with_tools.invoke(invoke_messages)
+            if instruction:
+                invoke_messages.append(SystemMessage(content=instruction))
+            return trim_messages_for_inference(
+                with_grounding_rules(invoke_messages),
+                max_turns=CHAT_HISTORY_WINDOW_TURNS,
+                token_budget=max(1, CHAT_INPUT_TOKEN_BUDGET - schema_reserve),
+            )
+
+        def context_limit_answer():
+            return AIMessage(
+                content='这轮内容或检索资料过长，暂时无法在上下文预算内处理。请缩短问题或将资料分成几部分再试。',
+                additional_kwargs={'deterministic': True, 'reason': 'context_budget'},
+            )
+
+        def model_call(state: AgentState) -> dict:
+            check_chat_run()
+            try:
+                invoke_messages = inference_view(state, instruction=(
+                    '当前是工具规划阶段，只调用工具，不写给用户的回答或过渡文字。'
+                    '无需继续查资料/操作时调用compose_answer，最终回答将在独立阶段生成。'
+                ))
+            except ContextBudgetExceeded:
+                return {'messages': [context_limit_answer()]}
+            res = invoke_chat_model(llm_with_tools, invoke_messages)
+            if state.get('kb_status') == 'partial_error' and not res.tool_calls:
+                note = '部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
+                if isinstance(res.content, str) and note not in res.content:
+                    res = res.model_copy(update={'content': f'{res.content.rstrip()}\n\n{note}'})
             return {'messages': [res]}
+
+        def answer(state: AgentState) -> dict:
+            try:
+                messages = inference_view(state, instruction='工具规划已经结束。请直接回答用户，遵守已有资料与记忆确认结果。')
+            except ContextBudgetExceeded:
+                return {'messages': [context_limit_answer()], 'answer_ready': False}
+            writer = get_stream_writer()
+            res = invoke_chat_model(llm, messages, writer=writer)
+            if state.get('kb_status') == 'partial_error':
+                note = '\n\n部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
+                writer({'content': note})
+                res = res.model_copy(update={'content': str(res.content) + note})
+            return {'messages': [res], 'answer_ready': False}
 
         def _resolve_kb_scopes(state: AgentState) -> tuple[tuple[str, ...] | None, str | None]:
             character_id = state.get('character_id')
@@ -385,37 +521,64 @@ class ChatGraph:
             kb_searched = bool(state.get('kb_searched_this_turn', False))
             kb_pending_query = state.get('kb_pending_query')
             kb_status = state.get('kb_status')
+            retry_from_previous_turn = bool(state.get('kb_retry_turn')) if kb_searched else kb_retried
+            kb_results = {item['query']: dict(item) for item in state.get('kb_results') or []}
             kb_sources = list(state.get('kb_sources') or [])
             tool_history = list(state.get('tool_history') or [])
+            kb_references = list(state.get('kb_references') or [])
+            answer_ready = False
             allowed_scopes, resolved_scope = _resolve_kb_scopes(state)
 
             for call in getattr(last_message, 'tool_calls', None) or []:
+                check_chat_run()
                 name = call.get('name')
                 args = call.get('args') or {}
                 tool = tool_map.get(name)
-                if name:
+                succeeded = False
+                raw_query = ''
+                invoke_args = args
+                if name and name != 'compose_answer':
                     tool_history.append(name)
 
-                if tool is None:
-                    content = f'未知工具：{name}'
-                elif name == 'search_knowledge_base':
-                    raw_query = (args.get('query') or '').strip()
-                    invoke_args = args
-                    if kb_retried and kb_pending_query and kb_pending_query not in raw_query:
-                        merged_query = f'{kb_pending_query} {raw_query}'.strip()
-                        invoke_args = {**args, 'query': merged_query}
-                    scope_token = _KB_ALLOWED_SCOPES.set(allowed_scopes)
-                    try:
-                        content = tool.invoke(invoke_args)
-                    finally:
-                        _KB_ALLOWED_SCOPES.reset(scope_token)
-                else:
-                    content = tool.invoke(args)
+                try:
+                    if tool is None:
+                        raise ValueError('unknown_tool')
+                    if not isinstance(args, dict):
+                        raise InvalidToolArguments('invalid_arguments')
+                    if name == 'search_knowledge_base':
+                        query = args.get('query')
+                        if not isinstance(query, str) or not query.strip():
+                            raise InvalidToolArguments('invalid_arguments')
+                        raw_query = query.strip()
+                        if retry_from_previous_turn and kb_pending_query and kb_pending_query not in raw_query:
+                            invoke_args = {**args, 'query': f'{kb_pending_query} {raw_query}'.strip()}
+                        scope_token = _KB_ALLOWED_SCOPES.set(allowed_scopes)
+                        try:
+                            content = tool.invoke(invoke_args)
+                        finally:
+                            _KB_ALLOWED_SCOPES.reset(scope_token)
+                    else:
+                        content = tool.invoke(args)
+                    succeeded = True
+                    if name == 'compose_answer':
+                        answer_ready = True
+                except Exception as exc:
+                    error_kind = ('unknown_tool' if tool is None else 'invalid_arguments'
+                                  if isinstance(exc, (ValidationError, InvalidToolArguments)) else 'execution_error')
+                    # 不将异常正文、凭据或本地路径回传给模型/用户；不能把失败当作无资料。
+                    print(f'[agent] 工具失败：{name} ({type(exc).__name__})')
+                    content = json.dumps({
+                        'status': 'error', 'error': error_kind, 'passages': [],
+                        'instruction': ('工具调用未成功。参数有误时请修正参数；执行故障时说明暂时不可用。'
+                                        '不要声称已查询或保存成功，不要原样重复失败调用。'),
+                    }, ensure_ascii=False)
 
                 if name == 'search_knowledge_base':
                     kb_searched = True
                     try:
                         payload = json.loads(content) if isinstance(content, str) else dict(content)
+                        if not isinstance(payload, dict):
+                            raise ValueError('检索响应必须是对象')
                     except Exception:
                         payload = {
                             'status': 'error',
@@ -427,7 +590,14 @@ class ChatGraph:
                         }
 
                     status = payload.get('status')
-                    kb_status = status if status in ('hit', 'no_match', 'error') else 'error'
+                    status = status if status in ('hit', 'no_match', 'error') else 'error'
+                    passages = payload.get('passages')
+                    if status == 'hit' and (not isinstance(passages, list) or not passages
+                                            or any(not isinstance(p, dict) or not p.get('content') for p in passages)):
+                        status = 'error'
+                    payload['status'] = status
+                    payload['query'] = invoke_args.get('query', raw_query) if isinstance(invoke_args, dict) else raw_query
+                    kb_results[raw_query] = {'query': raw_query, 'status': status}
                     if status == 'hit':
                         for p in payload.get('passages') or []:
                             src = p.get('source') or ''
@@ -435,37 +605,40 @@ class ChatGraph:
                             label = f'{src}·{sec}' if sec else src
                             if label and label not in kb_sources:
                                 kb_sources.append(label)
-                        kb_retried = False
-                        kb_pending_query = None
+                            reference = {key: p.get(key) for key in ('source', 'section', 'doc_id', 'version', 'chunk_id', 'character_id')}
+                            if reference not in kb_references:
+                                kb_references.append(reference)
                     elif status == 'no_match':
-                        if not kb_retried:
+                        if not retry_from_previous_turn:
                             payload['instruction'] = (
-                                '知识库未命中（首次）。请严格用以下口吻自然追问用户：'
+                                '本次查询未命中（首次），仅对这个问项追问；其他已命中问项照常回答。请用以下口吻：'
                                 '「资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。」'
                             )
-                            kb_retried = True
-                            kb_pending_query = raw_query or kb_pending_query
                         else:
                             payload['instruction'] = (
-                                '按用户给的线索再次检索后依然未命中。禁止再问「有线索吗」，'
+                                '此问项按用户线索再次检索仍未命中；其他已命中问项照常回答。禁止再问「有线索吗」，'
                                 '请严格走边界兜底口吻回复：'
                                 '「按你给的关键词又翻了一遍，还是没找到能直接回答的。要不你把手头的资料直接贴给我？或者我们换个话题。」'
                             )
-                            kb_retried = False
-                            kb_pending_query = None
                     elif status == 'error':
-                        kb_retried = False
-                        kb_pending_query = None
+                        payload['instruction'] = '此问项检索故障，不能说成资料没有。其他命中问项可回答；明确说明故障部分无法确认。'
 
                     content = json.dumps(payload, ensure_ascii=False)
 
-                if name == 'save_memory':
+                if name == 'save_memory' and succeeded:
                     pending_fact = (args.get('fact') or '').strip() or None
 
                 tool_messages.append(
                     ToolMessage(content=str(content), tool_call_id=call['id'])
                 )
 
+            if kb_results:
+                statuses = {item['status'] for item in kb_results.values()}
+                kb_status = ('partial_error' if 'hit' in statuses else 'error') if 'error' in statuses else (
+                    'partial' if len(statuses) > 1 else next(iter(statuses)))
+                missing_queries = sorted(query for query, item in kb_results.items() if item['status'] == 'no_match')
+                kb_retried = bool(missing_queries) and not retry_from_previous_turn
+                kb_pending_query = '；'.join(missing_queries) if kb_retried else None
             update = {
                 'messages': tool_messages,
                 'steps': state.get('steps', 0) + 1,
@@ -473,9 +646,13 @@ class ChatGraph:
                 'kb_searched_this_turn': kb_searched,
                 'kb_pending_query': kb_pending_query,
                 'kb_status': kb_status,
+                'kb_results': list(kb_results.values()),
+                'kb_retry_turn': retry_from_previous_turn,
                 'kb_scope': resolved_scope or state.get('kb_scope'),
                 'kb_sources': kb_sources,
+                'kb_references': kb_references,
                 'tool_history': tool_history,
+                'answer_ready': answer_ready,
             }
             if pending_fact:
                 update['pending_fact'] = pending_fact
@@ -496,6 +673,8 @@ class ChatGraph:
                 return 'confirm'
             if state.get('kb_status') == 'error':
                 return 'kb_error'
+            if state.get('answer_ready'):
+                return 'answer'
             return 'agent'
 
         def confirm(state: AgentState) -> dict:
@@ -515,17 +694,20 @@ class ChatGraph:
             return 'write_memory' if state.get('memory_decision') else 'reject'
 
         def write_memory(state: AgentState) -> dict:
-            """用户同意后才落库 —— 全项目唯一一处真正写 Friend.memory 的地方。"""
-            fact = state.get('pending_fact') or ''
+            """用户同意后才落库 —— 全项目唯一一处自动化写入 Friend.memory 的地方（10 轮摘要写 session_summary）。"""
+            check_chat_run()
+            fact = (state.get('pending_fact') or '').strip()
             friend_id = state.get('friend_id')
             written = False
 
             if fact and friend_id:
                 try:
                     friend = Friend.objects.get(pk=friend_id)
-                    old = (friend.memory or '').strip()
-                    friend.memory = f'{old}\n{fact}'.strip() if old else fact
-                    friend.save(update_fields=['memory'])
+                    existing = [ln.strip() for ln in (friend.memory or '').splitlines() if ln.strip()]
+                    if fact not in existing:
+                        existing.append(fact)
+                        friend.memory = '\n'.join(existing)
+                        friend.save(update_fields=['memory'])
                     written = True
                 except Friend.DoesNotExist:
                     pass
@@ -576,6 +758,8 @@ class ChatGraph:
                 'kb_status': override_status if override_status is not None else (state.get('kb_status') or ''),
                 'kb_scope': state.get('kb_scope') or '',
                 'kb_sources': list(state.get('kb_sources') or []),
+                'kb_results': list(state.get('kb_results') or []),
+                'kb_references': list(state.get('kb_references') or []),
             }
 
         def fallback(state: AgentState) -> dict:
@@ -610,7 +794,17 @@ class ChatGraph:
                 '如果信息不足，就直说你知道什么、还缺什么。'
             ))
             print(f'[agent] 步数超限，进入 fallback（steps={state.get("steps")}，补 {len(patch_messages)} 条工具响应）')
-            res = llm.invoke([*messages, *patch_messages, note])
+            try:
+                invoke_messages = inference_view(state, [*messages, *patch_messages, note], allow_retry_hint=False)
+            except ContextBudgetExceeded:
+                res = context_limit_answer()
+            else:
+                res = invoke_chat_model(llm, invoke_messages, writer=get_stream_writer())
+            if state.get('kb_status') == 'partial_error' and isinstance(res.content, str):
+                note = '\n\n部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
+                if not (res.additional_kwargs or {}).get('deterministic'):
+                    get_stream_writer()({'content': note})
+                res = res.model_copy(update={'content': res.content.rstrip() + note})
             # 补的 ToolMessage 要写回 state，否则这段历史下一轮还会 400
             return {
                 'messages': [*patch_messages, res],
@@ -618,6 +812,8 @@ class ChatGraph:
                 'kb_pending_query': None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_results': [],
+                'kb_retry_turn': False,
                 'kb_sources': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state),
@@ -626,11 +822,13 @@ class ChatGraph:
         def kb_error(state: AgentState) -> dict:
             """知识库检索异常的确定性出口：绕过 LLM 转述，保证故障文案不被说成「资料里没有」。"""
             return {
-                'messages': [AIMessageChunk(content='系统暂时查不了资料，请稍后再试。')],
+                'messages': [AIMessageChunk(content='系统暂时查不了资料，请稍后再试。', additional_kwargs={'deterministic': True})],
                 'kb_retried': False,
                 'kb_pending_query': None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_results': [],
+                'kb_retry_turn': False,
                 'kb_sources': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state, override_status='error'),
@@ -644,6 +842,8 @@ class ChatGraph:
                 'kb_pending_query': state.get('kb_pending_query') if keep_pending else None,
                 'kb_searched_this_turn': False,
                 'kb_status': None,
+                'kb_results': [],
+                'kb_retry_turn': False,
                 'kb_sources': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state),
@@ -651,6 +851,7 @@ class ChatGraph:
 
         graph = StateGraph(AgentState)
         graph.add_node('agent', model_call)
+        graph.add_node('answer', answer)
         graph.add_node('tools', run_tools)
         graph.add_node('fallback', fallback)
         graph.add_node('kb_error', kb_error)
@@ -673,7 +874,7 @@ class ChatGraph:
         graph.add_conditional_edges(
             'tools',
             next_after_tools,
-            {'kb_error': 'kb_error', 'confirm': 'confirm', 'agent': 'agent'},
+            {'kb_error': 'kb_error', 'confirm': 'confirm', 'agent': 'agent', 'answer': 'answer'},
         )
         # 确认门：同意才写库，拒绝就回模型
         graph.add_conditional_edges(
@@ -683,6 +884,7 @@ class ChatGraph:
         )
         graph.add_edge('write_memory', 'agent')
         graph.add_edge('reject', 'agent')
+        graph.add_edge('answer', 'finish_turn')
         graph.add_edge('kb_error', END)
         graph.add_edge('finish_turn', END)
         graph.add_edge('fallback', END)

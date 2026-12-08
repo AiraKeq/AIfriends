@@ -14,6 +14,7 @@ from web.models.friend import Friend
 from web.models.notification import notify_qq_binding_review
 from web.models.qq import QQBindCode, QQBinding
 from web.models.user import UserProfile
+from web.views.friend.memory_manage import clear_friend_summary
 from web.views.friend.message.chat.service import (
     resume_bot_chat,
     run_bot_chat,
@@ -428,13 +429,20 @@ class BotMemoryView(BotBaseAPIView):
 
         action = (request.data.get('action') or 'get').strip().lower()
         if action == 'clear':
-            friend.memory = ''
-            friend.update_time = now()
-            friend.save(update_fields=['memory', 'update_time'])
+            target = (request.data.get('target') or 'memory').strip().lower()
+            if target not in ('memory', 'summary', 'all'):
+                return Response({'result': 'error', 'message': '不支持的清空目标'}, status=400)
+            if target in ('summary', 'all'):
+                clear_friend_summary(friend, clear_memory=target == 'all')
+            else:
+                friend.memory = ''
+                friend.update_time = now()
+                friend.save(update_fields=['memory', 'update_time'])
             return Response({
                 'result': 'success',
                 'character_name': friend.character.name,
-                'memory': '',
+                'memory': friend.memory or '',
+                'session_summary': friend.session_summary or '',
                 'message': f'已清空与「{friend.character.name}」的长期记忆。',
             })
 
@@ -442,6 +450,7 @@ class BotMemoryView(BotBaseAPIView):
             'result': 'success',
             'character_name': friend.character.name,
             'memory': friend.memory or '暂无长期记忆',
+            'session_summary': friend.session_summary or '暂无对话摘要',
         })
 
 
@@ -523,6 +532,8 @@ class BotChatResumeView(BotBaseAPIView):
         )
 
         res = resume_bot_chat(friend, approve)
+        if res.get('error'):
+            return Response({'result': 'error', 'message': res['error']}, status=409)
         audio_b64 = None
         if binding.tts_enabled and res['content'] and not res['interrupt']:
             audio_b64 = synthesize_wav_base64(res['content'], friend)

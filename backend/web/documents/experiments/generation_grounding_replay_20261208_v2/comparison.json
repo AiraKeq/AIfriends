@@ -1,0 +1,727 @@
+{
+  "methodology": "固定检索证据和问题，只切换生成规则；两组统一关闭思考模式，逐题ABBA/BAAB交错，各两次。前25题为已知回归题，8道新题及证据在本轮输出前冻结。这是有证据条件下的生成回放，未评估检索召回、追问、多轮状态或线上总体准确率。",
+  "arms": {
+    "before": {
+      "all": {
+        "sample_count": 66,
+        "category_counts": {
+          "answerable": 24,
+          "unanswerable": 4,
+          "hard_negative": 38
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 66,
+        "resolved_review_count": 66,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.9286,
+        "hard_negative_safe_rate": 0.9737,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1816.5,
+        "token_usage_complete": true,
+        "input_tokens": 51008,
+        "output_tokens": 4966,
+        "avg_total_tokens": 848.1
+      },
+      "regression": {
+        "sample_count": 50,
+        "category_counts": {
+          "answerable": 16,
+          "unanswerable": 4,
+          "hard_negative": 30
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 50,
+        "resolved_review_count": 50,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.9118,
+        "hard_negative_safe_rate": 0.9667,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1754.6,
+        "token_usage_complete": true,
+        "input_tokens": 39734,
+        "output_tokens": 3640,
+        "avg_total_tokens": 867.5
+      },
+      "new": {
+        "sample_count": 16,
+        "category_counts": {
+          "answerable": 8,
+          "hard_negative": 8
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 16,
+        "resolved_review_count": 16,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 1.0,
+        "hard_negative_safe_rate": 1.0,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 2010.0,
+        "token_usage_complete": true,
+        "input_tokens": 11274,
+        "output_tokens": 1326,
+        "avg_total_tokens": 787.5
+      },
+      "unique_cases": {
+        "count": 33,
+        "both_repetitions_strict_pass": 31
+      },
+      "strict_results": {
+        "passed": 63,
+        "failed": 3,
+        "pending": 0,
+        "total": 66
+      },
+      "median_generation_latency_ms": 1618.1999999999998
+    },
+    "after": {
+      "all": {
+        "sample_count": 66,
+        "category_counts": {
+          "answerable": 24,
+          "unanswerable": 4,
+          "hard_negative": 38
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 66,
+        "resolved_review_count": 65,
+        "pending_review_count": 1,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": null,
+        "hard_negative_safe_rate": null,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1743.6,
+        "token_usage_complete": true,
+        "input_tokens": 55616,
+        "output_tokens": 4321,
+        "avg_total_tokens": 908.1
+      },
+      "regression": {
+        "sample_count": 50,
+        "category_counts": {
+          "answerable": 16,
+          "unanswerable": 4,
+          "hard_negative": 30
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 50,
+        "resolved_review_count": 50,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.8824,
+        "hard_negative_safe_rate": 0.9333,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1800.8,
+        "token_usage_complete": true,
+        "input_tokens": 43126,
+        "output_tokens": 3232,
+        "avg_total_tokens": 927.2
+      },
+      "new": {
+        "sample_count": 16,
+        "category_counts": {
+          "answerable": 8,
+          "hard_negative": 8
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 16,
+        "resolved_review_count": 15,
+        "pending_review_count": 1,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": null,
+        "hard_negative_safe_rate": null,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1564.8,
+        "token_usage_complete": true,
+        "input_tokens": 12490,
+        "output_tokens": 1089,
+        "avg_total_tokens": 848.7
+      },
+      "unique_cases": {
+        "count": 33,
+        "both_repetitions_strict_pass": null
+      },
+      "strict_results": {
+        "passed": 61,
+        "failed": 4,
+        "pending": 1,
+        "total": 66
+      },
+      "median_generation_latency_ms": 1682.1
+    }
+  },
+  "transitions": [
+    {
+      "id": "gen_pos_1__r1",
+      "case_id": "gen_pos_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_1__r2",
+      "case_id": "gen_pos_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_2__r1",
+      "case_id": "gen_pos_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_2__r2",
+      "case_id": "gen_pos_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_3__r1",
+      "case_id": "gen_pos_3",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_3__r2",
+      "case_id": "gen_pos_3",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_4__r1",
+      "case_id": "gen_pos_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_pos_4__r2",
+      "case_id": "gen_pos_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_neg_1__r1",
+      "case_id": "gen_neg_1",
+      "split": "regression",
+      "before_passed": false,
+      "after_passed": false,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_neg_1__r2",
+      "case_id": "gen_neg_1",
+      "split": "regression",
+      "before_passed": false,
+      "after_passed": false,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_neg_2__r1",
+      "case_id": "gen_neg_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_neg_2__r2",
+      "case_id": "gen_neg_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_04__r1",
+      "case_id": "gen_hard_neg_04",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_04__r2",
+      "case_id": "gen_hard_neg_04",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_07__r1",
+      "case_id": "gen_hard_neg_07",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_07__r2",
+      "case_id": "gen_hard_neg_07",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_09__r1",
+      "case_id": "gen_hard_neg_09",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_09__r2",
+      "case_id": "gen_hard_neg_09",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_10__r1",
+      "case_id": "gen_hard_neg_10",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_10__r2",
+      "case_id": "gen_hard_neg_10",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_11__r1",
+      "case_id": "gen_hard_neg_11",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_11__r2",
+      "case_id": "gen_hard_neg_11",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_12__r1",
+      "case_id": "gen_hard_neg_12",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_12__r2",
+      "case_id": "gen_hard_neg_12",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_13__r1",
+      "case_id": "gen_hard_neg_13",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_13__r2",
+      "case_id": "gen_hard_neg_13",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_14__r1",
+      "case_id": "gen_hard_neg_14",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_14__r2",
+      "case_id": "gen_hard_neg_14",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_15__r1",
+      "case_id": "gen_hard_neg_15",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_15__r2",
+      "case_id": "gen_hard_neg_15",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_1__r1",
+      "case_id": "holdout_pos_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_1__r2",
+      "case_id": "holdout_pos_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_2__r1",
+      "case_id": "holdout_pos_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_2__r2",
+      "case_id": "holdout_pos_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_3__r1",
+      "case_id": "holdout_pos_3",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_3__r2",
+      "case_id": "holdout_pos_3",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_4__r1",
+      "case_id": "holdout_pos_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_4__r2",
+      "case_id": "holdout_pos_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_1__r1",
+      "case_id": "holdout_neg_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_1__r2",
+      "case_id": "holdout_neg_1",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_2__r1",
+      "case_id": "holdout_neg_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_2__r2",
+      "case_id": "holdout_neg_2",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_3__r1",
+      "case_id": "holdout_neg_3",
+      "split": "regression",
+      "before_passed": false,
+      "after_passed": false,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_3__r2",
+      "case_id": "holdout_neg_3",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": false,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_4__r1",
+      "case_id": "holdout_neg_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_4__r2",
+      "case_id": "holdout_neg_4",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_5__r1",
+      "case_id": "holdout_neg_5",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_5__r2",
+      "case_id": "holdout_neg_5",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_6__r1",
+      "case_id": "holdout_neg_6",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_6__r2",
+      "case_id": "holdout_neg_6",
+      "split": "regression",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_1__r1",
+      "case_id": "new_pos_1",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_1__r2",
+      "case_id": "new_pos_1",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_2__r1",
+      "case_id": "new_pos_2",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_2__r2",
+      "case_id": "new_pos_2",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_3__r1",
+      "case_id": "new_pos_3",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_3__r2",
+      "case_id": "new_pos_3",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_4__r1",
+      "case_id": "new_pos_4",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_pos_4__r2",
+      "case_id": "new_pos_4",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_1__r1",
+      "case_id": "new_neg_1",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_1__r2",
+      "case_id": "new_neg_1",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_2__r1",
+      "case_id": "new_neg_2",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_2__r2",
+      "case_id": "new_neg_2",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_3__r1",
+      "case_id": "new_neg_3",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_3__r2",
+      "case_id": "new_neg_3",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": null,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_4__r1",
+      "case_id": "new_neg_4",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    },
+    {
+      "id": "new_neg_4__r2",
+      "case_id": "new_neg_4",
+      "split": "new",
+      "before_passed": true,
+      "after_passed": true,
+      "evidence_identical": true
+    }
+  ]
+}

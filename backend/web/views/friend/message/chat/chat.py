@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from queue import Queue
+from queue import Empty
 
 import websockets
 from django.conf import settings
@@ -21,6 +21,11 @@ from rest_framework.views import APIView
 from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
+from web.chat_runtime import cancelled_tool_responses, current_turn_messages, iter_chat_events, visible_answer
+from web.chat_cancellation import (
+    CURRENT_CHAT_RUN, ChatRun, ChatRunCancelled, CancellableQueue,
+    cancel_run, finish_run, register_run,
+)
 from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
     ChatGraph,
@@ -33,6 +38,7 @@ from web.views.friend.message.chat.service import (
     prepare_chat_run,
     record_chat_trace,
     record_friend_message,
+    wait_tts_started,
 )
 
 # 阿里云 CosyVoice 的 WebSocket 端点与模型
@@ -43,6 +49,7 @@ TTS_SAMPLE_RATE = 24000
 
 # DeepSeek 只有这两个内置音色
 DEEPSEEK_VOICES = ('stella', 'tide')
+_TTS_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv('TTS_MAX_CONCURRENT', '2'))))
 
 # 已知的 CosyVoice 模型前缀，用来从 voice_id 反推该用哪个模型合成。
 # voice_id 形如 cosyvoice-v3-flash-xxxx / cosyvoice-v3-plus-xxxx，
@@ -114,10 +121,26 @@ class MessageChatView(APIView):
             return Response({'result': '好友不存在'})
         friend = friends.first()
 
-        app, inputs, config, _thread_id = prepare_chat_run(friend, message)
+        request_id = str(request.data.get('request_id') or uuid.uuid4())
+        try:
+            uuid.UUID(request_id)
+        except ValueError:
+            return Response({'result': '请求标识无效'}, status=400)
+        # 先取消旧生成，再读取checkpointer，避免新请求先等待旧会话锁。
+        try:
+            run = register_run(friend.pk, request_id)
+        except ValueError:
+            return Response({'result': '重复请求'}, status=409)
+
+        try:
+            app, inputs, config, _thread_id = prepare_chat_run(friend, message)
+        except Exception:
+            run.cancel()
+            finish_run(friend.pk, request_id, run)
+            raise
 
         response = StreamingHttpResponse(
-            self.event_stream(app, inputs, config, friend, message),
+            self.event_stream(app, inputs, config, friend, message, run=run, request_id=request_id),
             content_type='text/event-stream',
         )
         response['Cache-Control'] = 'no-cache'
@@ -128,36 +151,97 @@ class MessageChatView(APIView):
     # 生成线程
     # ─────────────────────────────────────────────────────────────────
 
-    def generate(self, app, inputs, config, text_q, out_q):
+    def generate(self, app, inputs, config, text_q, out_q, run, done):
         _dbg(f'generate start friend={inputs.get("friend_id")}')
         thread_id = config['configurable']['thread_id']
+        token = CURRENT_CHAT_RUN.set(run)
+        lock = get_thread_lock(thread_id)
+        acquired = False
         try:
-            with get_thread_lock(thread_id):
-                for msg, metadata in app.stream(inputs, stream_mode='messages', config=config):
-                    if isinstance(msg, BaseMessageChunk):
-                        if msg.content:
-                            text_q.put(msg.content)
-                            out_q.put({'content': msg.content})
-                        if getattr(msg, 'usage_metadata', None):
-                            out_q.put({'usage': msg.usage_metadata})
+            while not acquired:
+                run.check()
+                acquired = lock.acquire(timeout=0.1)
+            try:
+                run.check()
+                buffer = ''
+                for event in iter_chat_events(app, inputs, config):
+                    run.check()
+                    if event.get('content'):
+                        # 按句子或长度送TTS，SSE仍即时发送；避免逐字调用合成器。
+                        buffer += event['content']
+                        if len(buffer) >= 48 or any(c in buffer for c in '。！？!?\n'):
+                            text_q.put(buffer)
+                            buffer = ''
+                    out_q.put(event)
+                if buffer:
+                    text_q.put(buffer)
+                run.pending_interrupt = get_pending_interrupt(app, config)
+                run.graph_snapshot = app.get_state(config).values.get('last_turn_trace')
+            except ChatRunCancelled:
+                # 取消可能发生在agent与tools之间，补齐协议并终止旧图任务。
+                state = app.get_state(config).values
+                app.update_state(config, {
+                    'messages': cancelled_tool_responses(state.get('messages') or []),
+                    'steps': 0, 'pending_fact': None, 'memory_decision': None,
+                    'kb_retried': False, 'kb_pending_query': None, 'kb_status': None,
+                    'kb_searched_this_turn': False, 'kb_results': [], 'kb_retry_turn': False,
+                    'kb_sources': [], 'tool_history': [],
+                }, as_node='finish_turn')
+                raise
+            finally:
+                lock.release()
+                run.lock_released_at = time.perf_counter()
+        except ChatRunCancelled:
+            pass
         except Exception as exc:
-            _dbg(f'generate error: {exc}')
-            out_q.put({'error': f'模型调用失败：{exc}'})
+            run.generation_failed = True
+            _dbg(f'generate error: {type(exc).__name__}')
+            if not run.stopped():
+                out_q.put({'error': '模型调用失败，请稍后重试'})
         finally:
-            text_q.put(None)
+            CURRENT_CHAT_RUN.reset(token)
+            run.close_model()
+            try:
+                text_q.put(None)
+            except ChatRunCancelled:
+                pass
+            done.set()
 
     # ─────────────────────────────────────────────────────────────────
     # TTS 线程（按音色选后端）
     # ─────────────────────────────────────────────────────────────────
 
-    def tts_worker(self, text_q, out_q, voice):
+    def tts_worker(self, text_q, out_q, voice, run, done):
         _dbg(f'tts worker start voice={voice[:50]}')
+        async def execute():
+            run.check()
+            run.tts_loop = asyncio.get_running_loop()
+            run.tts_task = asyncio.current_task()
+            run.check()
+            while not _TTS_SLOTS.acquire(blocking=False):
+                run.check()
+                await asyncio.sleep(0.05)
+            try:
+                run.check()
+                await self.tts_loop(text_q, out_q, voice)
+            finally:
+                _TTS_SLOTS.release()
         try:
-            asyncio.run(self.tts_loop(text_q, out_q, voice))
+            asyncio.run(execute())
+        except (ChatRunCancelled, asyncio.CancelledError):
+            pass
         except Exception as exc:
-            _dbg(f'tts thread error: {type(exc).__name__}: {exc}')
+            _dbg(f'tts thread error: {type(exc).__name__}')
+            if not run.stopped():
+                out_q.put({'warning': '语音暂时不可用，文字回复继续'})
+                try:
+                    asyncio.run(self.drain_text_q(text_q))
+                except ChatRunCancelled:
+                    pass
         finally:
-            out_q.put(None)
+            run.tts_loop = None
+            run.tts_task = None
+            done.set()
 
     async def tts_loop(self, text_q, out_q, voice):
         use_dashscope = (
@@ -172,35 +256,47 @@ class MessageChatView(APIView):
 
     async def drain_text_q(self, text_q):
         """TTS 不可用时也要把队列读空，否则主线程永远收不到结束哨兵。"""
-        while True:
-            text = await asyncio.to_thread(text_q.get)
+        while not text_q.sentinel_received:
+            text = await self.next_text(text_q)
             if text is None:
                 break
+
+    async def next_text(self, text_q, *, peek=False):
+        # 不把阻塞Queue.get放入executor；取消异步等待时不会遗留占用线程的get。
+        while True:
+            text_q.run.check()
+            try:
+                if peek:
+                    if text_q.empty():
+                        raise Empty
+                    return text_q.peek()
+                return text_q.get_nowait()
+            except Empty:
+                await asyncio.sleep(0.02)
 
     # ── 阿里云 CosyVoice ──────────────────────────────────────────────
 
     async def tts_loop_dashscope(self, text_q, out_q, voice):
         api_key = os.getenv('DASHSCOPE_API_KEY') or ''
-        # 诊断：确认 runserver 进程读到的 key 和测试脚本里的是同一个
-        _dbg(f'dashscope key len={len(api_key)} head={api_key[:10]}')
         headers = {'Authorization': f'Bearer {api_key}'}
         try:
             ws = await websockets.connect(
                 DASHSCOPE_WS_URL,
                 additional_headers=headers,
+                open_timeout=10, close_timeout=0.25,
                 max_size=None,   # 音频帧可能很大，别用默认 1MB 限制
             )
         except Exception as exc:
-            _dbg(f'dashscope connect fail: {type(exc).__name__}: {exc}'
-                 f' | status={getattr(exc, "status_code", None)}'
-                 f' | headers={getattr(exc, "headers", None)}')
-            await self.drain_text_q(text_q)
-            return
+            _dbg(f'dashscope connect fail: {type(exc).__name__}')
+            raise RuntimeError('TTS connection failed') from exc
 
         task_id = str(uuid.uuid4())
         model = model_for_voice(voice)
         _dbg(f'dashscope connected task={task_id[:8]} model={model}')
         async with ws:
+            # 确认门可能直接暂停且没有正文。空任务不能等供应商音频结束事件。
+            if await self.next_text(text_q, peek=True) is None:
+                return
             await ws.send(json.dumps({
                 'header': {
                     'action': 'run-task',
@@ -221,14 +317,15 @@ class MessageChatView(APIView):
                     'input': {},
                 },
             }))
-            await asyncio.gather(
+            await wait_tts_started(ws)
+            await self.run_tts_pair(
                 self.dashscope_sender(text_q, ws, task_id),
                 self.dashscope_receiver(out_q, ws),
             )
 
     async def dashscope_sender(self, text_q, ws, task_id):
         while True:
-            text = await asyncio.to_thread(text_q.get)
+            text = await self.next_text(text_q)
             if text is None:
                 await ws.send(json.dumps({
                     'header': {
@@ -260,13 +357,12 @@ class MessageChatView(APIView):
             except Exception:
                 continue
             event = (data.get('header') or {}).get('event')
-            _dbg(f'dashscope event: {event}')
             if event == 'task-finished':
                 _dbg(f'dashscope done, audio_frames={audio_frames}')
                 break
             if event == 'task-failed':
                 _dbg(f'dashscope task failed: {data}')
-                break
+                raise RuntimeError('TTS task failed')
 
     # ── DeepSeek（旧音色兼容）────────────────────────────────────────
 
@@ -279,21 +375,21 @@ class MessageChatView(APIView):
         headers = {'Authorization': f'Bearer {api_key}'}
 
         try:
-            ws = await websockets.connect(url, additional_headers=headers)
+            ws = await websockets.connect(url, additional_headers=headers, open_timeout=10, close_timeout=0.25)
         except Exception as exc:
             print(f'[chat] DeepSeek TTS 连接失败，降级为纯文字：{exc}')
             await self.drain_text_q(text_q)
             return
 
         async with ws:
-            await asyncio.gather(
+            await self.run_tts_pair(
                 self.deepseek_sender(text_q, ws),
                 self.deepseek_receiver(out_q, ws),
             )
 
     async def deepseek_sender(self, text_q, ws):
         while True:
-            text = await asyncio.to_thread(text_q.get)
+            text = await self.next_text(text_q)
             if text is None:
                 await ws.send(json.dumps({'event': 'finish_text'}))
                 break
@@ -310,65 +406,96 @@ class MessageChatView(APIView):
                         print(f'[chat] TTS 结束：{data}')
                     break
 
+    async def run_tts_pair(self, sender, receiver):
+        tx, rx = asyncio.create_task(sender), asyncio.create_task(receiver)
+        try:
+            await asyncio.wait({tx, rx}, return_when=asyncio.FIRST_COMPLETED)
+            if rx.done():
+                await rx
+                if not tx.done():
+                    raise RuntimeError('TTS closed before text completed')
+            await tx
+            await rx
+        finally:
+            for task in (tx, rx):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(tx, rx, return_exceptions=True)
+
     # ─────────────────────────────────────────────────────────────────
     # SSE 主循环
     # ─────────────────────────────────────────────────────────────────
 
-    def event_stream(self, app, inputs, config, friend, message):
+    def event_stream(self, app, inputs, config, friend, message, *, run=None, request_id=None):
         t0 = time.perf_counter()
-        text_q = Queue()
-        out_q = Queue()
+        run = run or ChatRun()
+        text_q = CancellableQueue(run, maxsize=32)
+        out_q = CancellableQueue(run, maxsize=128)
+        generation_done, audio_done = threading.Event(), threading.Event()
 
         voice_obj = getattr(friend.character, 'voice', None)
         voice = voice_obj.voice_id if voice_obj else DEFAULT_VOICE_ID
 
         gen_thread = threading.Thread(
             target=self.generate,
-            args=(app, inputs, config, text_q, out_q),
+            args=(app, inputs, config, text_q, out_q, run, generation_done), daemon=True,
         )
         tts_thread = threading.Thread(
             target=self.tts_worker,
-            args=(text_q, out_q, voice),
+            args=(text_q, out_q, voice, run, audio_done), daemon=True,
         )
         gen_thread.start()
         tts_thread.start()
 
         full_output = ''
         full_usage = {}
+        timings = {}
 
-        while True:
-            item = out_q.get()
-            if item is None:
-                break
-            if item.get('content'):
-                full_output += item['content']
-                yield f'data: {json.dumps({"content": item["content"]}, ensure_ascii=False)}\n\n'
-            if item.get('audio'):
-                yield f'data: {json.dumps({"audio": item["audio"]}, ensure_ascii=False)}\n\n'
-            if item.get('usage'):
-                full_usage = item['usage']
-            if item.get('error'):
-                yield f'data: {json.dumps({"error": item["error"]}, ensure_ascii=False)}\n\n'
-
-        gen_thread.join(timeout=5)
-        tts_thread.join(timeout=5)
-
-        pending = None
-        trace_snapshot = None
-        # ★ 检查确认门（必须在 [DONE] 之前）★
+        completed = False
         try:
-            with get_thread_lock(config['configurable']['thread_id']):
-                pending = get_pending_interrupt(app, config)
-                trace_snapshot = app.get_state(config).values.get('last_turn_trace')
-            if pending:
-                yield f'data: {json.dumps({"event": "interrupt", "payload": pending}, ensure_ascii=False)}\n\n'
-        except Exception as exc:
-            print(f'[chat] 检查中断失败：{exc}')
+            while not (generation_done.is_set() and audio_done.is_set() and out_q.empty()):
+                try:
+                    item = out_q.get(timeout=1)
+                except Empty:
+                    yield ': heartbeat\n\n'
+                    continue
+                if item.get('content'):
+                    timings.setdefault('first_text_ms', int((time.perf_counter() - t0) * 1000))
+                    full_output += item['content']
+                if item.get('audio'):
+                    timings.setdefault('first_audio_ms', int((time.perf_counter() - t0) * 1000))
+                if item.get('usage'):
+                    full_usage = item['usage']
+                if any(key in item for key in ('content', 'audio', 'error', 'warning')):
+                    yield f'data: {json.dumps(item, ensure_ascii=False)}\n\n'
+            completed = True
+        except ChatRunCancelled:
+            event = {'event': 'cancelled'}
+            if not run.cancelled.is_set():
+                event['error'] = '本轮处理超时，请稍后重试'
+            yield f'data: {json.dumps(event, ensure_ascii=False)}\n\n'
+        finally:
+            if not completed:
+                run.cancel()
+            gen_thread.join(timeout=1)
+            tts_thread.join(timeout=1)
+            if request_id:
+                finish_run(friend.pk, request_id, run)
+            if not completed:
+                full_usage = {**full_usage, 'complete': False}
+                record_chat_trace(friend, message, 'web', int((time.perf_counter()-t0)*1000), full_usage,
+                                  turn_id=inputs.get('turn_id'), status='cancelled', timings=timings,
+                                  trace_snapshot=run.graph_snapshot, callbacks=config.get('callbacks'))
+        if not completed:
+            return
 
-        yield 'data: [DONE]\n\n'
+        pending = run.pending_interrupt
+        trace_snapshot = run.graph_snapshot
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         record_friend_message(friend, message, inputs, full_output, full_usage)
+        if run.generation_failed:
+            full_usage = {**full_usage, 'complete': False}
         record_chat_trace(
             friend=friend,
             message=message,
@@ -378,7 +505,28 @@ class MessageChatView(APIView):
             trace_snapshot=trace_snapshot,
             interrupted=bool(pending),
             callbacks=config.get('callbacks'),
+            turn_id=inputs.get('turn_id'), timings={**timings, **run.timings},
+            status='error' if run.generation_failed else 'completed',
         )
+        if pending:
+            yield f'data: {json.dumps({"event": "interrupt", "payload": pending}, ensure_ascii=False)}\n\n'
+        yield 'data: [DONE]\n\n'
+
+
+class MessageCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        friend_id = request.data.get('friend_id')
+        request_id = str(request.data.get('request_id') or '')
+        if not Friend.objects.filter(pk=friend_id, me__user=request.user).exists():
+            return Response({'result': '好友不存在'}, status=404)
+        try:
+            uuid.UUID(request_id)
+        except ValueError:
+            return Response({'result': '请求标识无效'}, status=400)
+        cancel_run(int(friend_id), request_id)
+        return Response({'result': 'success'})
 
 
 class MessageResumeView(APIView):
@@ -402,24 +550,11 @@ class MessageResumeView(APIView):
             return Response({'result': '好友不存在'})
         friend = friends.first()
 
-        app = ChatGraph.create_app()
-        thread_id = f'friend-{friend.id}'
-        config = {
-            'configurable': {'thread_id': thread_id},
-            'recursion_limit': RECURSION_LIMIT,
-            'callbacks': build_langfuse_callbacks(),
-        }
-
+        from .service import resume_friend_chat
         try:
-            with get_thread_lock(thread_id):
-                result = app.invoke(Command(resume=approve), config=config)
-        except Exception as exc:
-            return Response({'result': f'恢复失败：{exc}'})
-
-        messages = result.get('messages') or []
-        ai_messages = [
-            m for m in messages
-            if isinstance(m, AIMessage) and (m.content or '').strip()
-        ]
-        content = ai_messages[-1].content if ai_messages else ''
-        return Response({'result': 'success', 'content': content})
+            result = resume_friend_chat(friend, approve)
+        except Exception:
+            return Response({'result': '恢复失败，请稍后重试'}, status=502)
+        if result.get('error'):
+            return Response({'result': result['error']}, status=409)
+        return Response({'result': 'success', **result})

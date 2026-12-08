@@ -8,6 +8,7 @@ const activeTab = ref('docs');
 
 const docsLoading = ref(false);
 const documents = ref([]);
+const publishLogs = ref([]);
 const builtinDocuments = ref([]);
 const characters = ref([]);
 const isAdmin = ref(false);
@@ -25,6 +26,7 @@ async function fetchKnowledgeData() {
     const res = await api.get('/api/knowledge/documents/');
     if (res.data.result === 'success') {
       documents.value = res.data.documents || [];
+      publishLogs.value = res.data.publish_logs || [];
       builtinDocuments.value = res.data.builtin_documents || [];
       characters.value = res.data.characters || [];
       isAdmin.value = Boolean(res.data.is_admin);
@@ -106,6 +108,7 @@ onMounted(() => {
     <KnowledgeDocPanel
       v-show="activeTab === 'docs'"
       :documents="documents"
+      :publish-logs="publishLogs"
       :builtin-documents="builtinDocuments"
       :characters="characters"
       :is-admin="isAdmin"

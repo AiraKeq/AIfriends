@@ -1,0 +1,10 @@
+{
+  "frozen_at": "2026-12-08T08:38:56.478690+00:00",
+  "parent_run_id": "bf37609cdad94465a6355af7e9617775",
+  "parent_report_sha256": "e92f9f3937ecd7ff8648cc775090615735ed45769543dc166e2b8e2bbfd26eb7",
+  "before_grounding_sha256": "5c8aa42380287cad75cc90a6877fe338e4efe554a4eafb8e897be043fb1c8367",
+  "dataset_sha256": "1e135c3e9a8324c47e85807631e2781830d1d5b51c7e2760560133961e5d93e2",
+  "regression_count": 25,
+  "new_count": 8,
+  "methodology": "Freeze before generation outputs. Reuse exact previous after-arm evidence, including ordering, scores and missing evidence. New cases use selected sections from the same actual-passage pool; this measures generation given evidence, not retrieval."
+}

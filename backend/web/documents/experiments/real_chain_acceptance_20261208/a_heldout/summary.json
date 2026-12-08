@@ -1,0 +1,111 @@
+{
+  "dataset_sha256": "533a7e663788f056eddaba5e5d2117dc39e2ec93c0978f32c861778bb49859c2",
+  "model_calls": 69,
+  "model": "deepseek-flash",
+  "groups": {
+    "concurrency_2": {
+      "first_text_ms": {
+        "n": 2,
+        "p50": 3761.5,
+        "p95": 4340.57
+      },
+      "first_audio_ms": {
+        "n": 2,
+        "p50": 4468.04,
+        "p95": 5055.96
+      },
+      "total_ms": {
+        "n": 2,
+        "p50": 11675.34,
+        "p95": 15694.87
+      }
+    },
+    "concurrency_4": {
+      "first_text_ms": {
+        "n": 4,
+        "p50": 4037.9,
+        "p95": 4346.91
+      },
+      "first_audio_ms": {
+        "n": 3,
+        "p50": 4818.21,
+        "p95": 5129.45
+      },
+      "total_ms": {
+        "n": 4,
+        "p50": 16318.63,
+        "p95": 24416.37
+      }
+    },
+    "heldout": {
+      "first_text_ms": {
+        "n": 12,
+        "p50": 4242.03,
+        "p95": 19010.66
+      },
+      "first_audio_ms": {
+        "n": 12,
+        "p50": 4952.74,
+        "p95": 19720.71
+      },
+      "total_ms": {
+        "n": 12,
+        "p50": 21400.57,
+        "p95": 38136.75
+      }
+    },
+    "long_answer": {
+      "first_text_ms": {
+        "n": 1,
+        "p50": 3738.56,
+        "p95": 3738.56
+      },
+      "first_audio_ms": {
+        "n": 1,
+        "p50": 4445.25,
+        "p95": 4445.25
+      },
+      "total_ms": {
+        "n": 1,
+        "p50": 27881.33,
+        "p95": 27881.33
+      }
+    },
+    "memory": {
+      "first_text_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "first_audio_ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "total_ms": {
+        "n": 2,
+        "p50": 110049.48,
+        "p95": 110081.0
+      }
+    },
+    "speech_roundtrip": {
+      "first_text_ms": {
+        "n": 1,
+        "p50": 4178.24,
+        "p95": 4178.24
+      },
+      "first_audio_ms": {
+        "n": 1,
+        "p50": 4847.48,
+        "p95": 4847.48
+      },
+      "total_ms": {
+        "n": 1,
+        "p50": 18391.95,
+        "p95": 18391.95
+      }
+    }
+  },
+  "langfuse": "待配置，未投递",
+  "microphone_browser": "未验收"
+}

@@ -72,6 +72,7 @@ class ChunkRecord:
     section: str
     character_id: str = 'global'
     doc_id: str = ''
+    chunk_id: str = ''
 
 
 class BM25Index:
@@ -135,7 +136,7 @@ def _extract_records_from_table(table) -> list[ChunkRecord]:
         try:
             arrow_tbl = table.to_arrow()
             cols = set(arrow_tbl.column_names)
-            select_cols = [c for c in ('text', 'metadata') if c in cols]
+            select_cols = [c for c in ('id', 'text', 'metadata') if c in cols]
             if select_cols:
                 arrow_tbl = arrow_tbl.select(select_cols)
             rows = arrow_tbl.to_pylist()
@@ -158,6 +159,7 @@ def _extract_records_from_table(table) -> list[ChunkRecord]:
             section=meta.get('section') or '',
             character_id=str(meta.get('character_id') or 'global'),
             doc_id=str(meta.get('doc_id') or ''),
+            chunk_id=str(meta.get('chunk_id') or row.get('id') or ''),
         ))
     return records
 
@@ -166,23 +168,30 @@ def get_bm25_index(
     db,
     table_name: str = TABLE_NAME,
     allowed_scopes: tuple[str, ...] | None = None,
+    published_versions: dict[str, int] | None = None,
 ) -> BM25Index | None:
     """从 LanceDB 表构建并缓存 BM25 索引（支持按作用域隔离子索引）；无 open_table 时返回 None。"""
     if db is None or not hasattr(db, 'open_table'):
         return None
     try:
         table = db.open_table(table_name)
+        if hasattr(table, 'checkout_latest'):
+            table.checkout_latest()
         row_count = table.count_rows()
         version = getattr(table, 'version', None)
         if callable(version):
             version = version()
         scope_key = tuple(sorted(set(str(s) for s in allowed_scopes))) if allowed_scopes else ('__all__',)
-        cache_key = (str(getattr(db, 'uri', id(db))), table_name, row_count, version, scope_key)
+        publication_key = tuple(sorted(published_versions.items())) if published_versions is not None else None
+        cache_key = (str(getattr(db, 'uri', id(db))), table_name, row_count, version, scope_key, publication_key)
         with _INDEX_CACHE_LOCK:
             cached = _INDEX_CACHE.get(cache_key)
             if cached is not None:
                 return cached
         records = _extract_records_from_table(table)
+        if published_versions is not None:
+            from web.documents.utils.publication import document_is_visible
+            records = [r for r in records if document_is_visible(r.doc_id, published_versions)]
         if allowed_scopes is not None:
             allowed_set = set(scope_key)
             records = [r for r in records if r.character_id in allowed_set]
@@ -224,6 +233,9 @@ def get_cached_knowledge_stores(
     with _STORE_CACHE_LOCK:
         cached = _STORE_CACHE.get(cache_key)
         if cached is not None:
+            table = getattr(cached[1], '_table', None)
+            if table is not None and hasattr(table, 'checkout_latest'):
+                table.checkout_latest()
             return cached
 
     db = connect_fn(str(storage_dir))
@@ -284,8 +296,9 @@ def _sql_quote(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _search_vector_candidates(vector_db, query: str, fetch_k: int, scopes_set: set[str] | None):
-    if scopes_set and hasattr(vector_db, '_embedding'):
+def _search_vector_candidates(vector_db, query: str, fetch_k: int, scopes_set: set[str] | None, published_versions=None):
+    from web.documents.utils.publication import document_is_visible
+    if (scopes_set or published_versions is not None) and hasattr(vector_db, '_embedding'):
         table = getattr(vector_db, '_table', None)
         if table is None and hasattr(vector_db, 'get_table'):
             try:
@@ -301,30 +314,40 @@ def _search_vector_candidates(vector_db, query: str, fetch_k: int, scopes_set: s
             if has_char_field:
                 try:
                     vec = vector_db._embedding.embed_query(query)
-                    in_list = ', '.join(_sql_quote(s) for s in sorted(scopes_set))
-                    rows = table.search(vec).where(f'metadata.character_id IN ({in_list})').limit(fetch_k).to_list()
+                    clauses = []
+                    if scopes_set:
+                        in_list = ', '.join(_sql_quote(s) for s in sorted(scopes_set))
+                        clauses.append(f'metadata.character_id IN ({in_list})')
+                    if published_versions is not None:
+                        ids = ', '.join(_sql_quote(s) for s in published_versions)
+                        allowed = ['metadata.doc_id LIKE \'builtin:%\'', 'metadata.doc_id LIKE \'file:%\'',
+                                   "metadata.doc_id = ''", 'metadata.doc_id IS NULL']
+                        if ids:
+                            allowed.append(f'metadata.doc_id IN ({ids})')
+                        clauses.append('(' + ' OR '.join(allowed) + ')')
+                    rows = table.search(vec).where(' AND '.join(clauses)).limit(fetch_k).to_list()
                     return [
                         (
                             Document(
                                 page_content=row.get('text') or '',
-                                metadata=row.get('metadata') if isinstance(row.get('metadata'), dict) else {},
+                                metadata={**(row.get('metadata') or {}), 'chunk_id': row.get('id') or ''},
                             ),
                             row.get('_distance'),
                         )
-                        for row in rows
+                        for row in rows if document_is_visible((row.get('metadata') or {}).get('doc_id'), published_versions)
                     ]
                 except Exception:
                     pass
 
-    raw_k = max(fetch_k * 3, 36) if scopes_set else fetch_k
+    raw_k = max(fetch_k * 3, 36) if scopes_set or published_versions is not None else fetch_k
     results = vector_db.similarity_search_with_score(query, k=raw_k)
-    if not scopes_set:
+    if not scopes_set and published_versions is None:
         return results
     filtered = []
     for doc, score in results:
         meta = getattr(doc, 'metadata', None) or {}
         char_id = str(meta.get('character_id') or 'global')
-        if char_id in scopes_set:
+        if (not scopes_set or char_id in scopes_set) and document_is_visible(meta.get('doc_id'), published_versions):
             filtered.append((doc, score))
     return filtered[:fetch_k]
 
@@ -342,6 +365,8 @@ def hybrid_retrieve(
     bm25_strong_score: float | None = None,
     hybrid_max_distance: float | None = None,
     hybrid_exact_ascii_max_distance: float | None = None,
+    published_versions: dict[str, int] | None = None,
+    preferred_scope: str | None = None,
 ) -> list[dict]:
     """执行向量检索、BM25 关键词检索并做 RRF 融合，返回过滤后的命中片段列表（支持按角色隔离）。"""
     dist_th = KB_DISTANCE_THRESHOLD if distance_threshold is None else distance_threshold
@@ -356,10 +381,13 @@ def hybrid_retrieve(
     scopes_set = {str(s) for s in allowed_scopes if str(s)} if allowed_scopes else None
 
     fetch_k = max(k * 4, 12)
-    candidates: dict[tuple[str, str, str], dict] = {}
+    candidates: dict[tuple[str, str, str, str, str], dict] = {}
 
     if mode in ('hybrid', 'vector') and vector_db is not None:
-        vec_results = _search_vector_candidates(vector_db, query, fetch_k, scopes_set)
+        vec_results = _search_vector_candidates(vector_db, query, fetch_k, scopes_set, published_versions)
+        if preferred_scope is not None and scopes_set and str(preferred_scope) in scopes_set:
+            # 各自召回，防止全局资料占满候选集后角色资料根本没进入优先级排序。
+            vec_results += _search_vector_candidates(vector_db, query, fetch_k, {str(preferred_scope)}, published_versions)
         for rank, (doc, score) in enumerate(vec_results, start=1):
             if score is None:
                 continue
@@ -368,11 +396,13 @@ def hybrid_retrieve(
             section = meta.get('section') or ''
             character_id = str(meta.get('character_id') or 'global')
             content = doc.page_content
-            key = (source, section, content)
+            key = (str(meta.get('doc_id') or ''), character_id, source, section, content)
             entry = candidates.setdefault(key, {
                 'source': source,
                 'section': section,
                 'character_id': character_id,
+                'doc_id': str(meta.get('doc_id') or ''),
+                'chunk_id': str(meta.get('chunk_id') or getattr(doc, 'id', '') or ''),
                 'content': content,
                 'distance': None,
                 'bm25_score': 0.0,
@@ -392,21 +422,30 @@ def hybrid_retrieve(
             else get_bm25_index(
                 db,
                 allowed_scopes=tuple(sorted(scopes_set)) if scopes_set else None,
+                published_versions=published_versions,
             )
         )
         if idx is not None:
+            if published_versions is not None and bm25_index is not None:
+                from web.documents.utils.publication import document_is_visible
+                idx = BM25Index([r for r in idx.records if document_is_visible(r.doc_id, published_versions)])
             bm25_fetch = fetch_k * 3 if (bm25_index is not None and scopes_set) else fetch_k
             bm25_results = idx.search(query, k=bm25_fetch)
+            if preferred_scope is not None:
+                preferred_index = BM25Index([r for r in idx.records if r.character_id == str(preferred_scope)])
+                bm25_results = preferred_index.search(query, k=fetch_k) + bm25_results
             scoped_rank = 0
             for rec, bm25_val, matched in bm25_results:
                 if scopes_set and rec.character_id not in scopes_set:
                     continue
                 scoped_rank += 1
-                key = (rec.source, rec.section, rec.content)
+                key = (rec.doc_id, rec.character_id, rec.source, rec.section, rec.content)
                 entry = candidates.setdefault(key, {
                     'source': rec.source,
                     'section': rec.section,
                     'character_id': rec.character_id,
+                    'doc_id': rec.doc_id,
+                    'chunk_id': rec.chunk_id,
                     'content': rec.content,
                     'distance': None,
                     'bm25_score': 0.0,
@@ -441,7 +480,7 @@ def hybrid_retrieve(
         if entry['bm25_rank'] is not None:
             rrf_score += KB_BM25_WEIGHT / (KB_RRF_K + entry['bm25_rank'])
 
-        has_vec = entry['vec_rank'] is not None and (entry['distance'] or 99.0) <= dist_th
+        has_vec = entry['vec_rank'] is not None and entry['distance'] is not None and entry['distance'] <= dist_th
         has_bm25 = entry['bm25_rank'] is not None and entry['bm25_score'] >= bm25_min
         if has_vec and has_bm25:
             match_type = 'both'
@@ -454,6 +493,9 @@ def hybrid_retrieve(
             'source': entry['source'],
             'section': entry['section'],
             'character_id': entry.get('character_id', 'global'),
+            'doc_id': entry.get('doc_id', ''),
+            'chunk_id': entry.get('chunk_id', ''),
+            'version': (published_versions or {}).get(entry.get('doc_id', '')),
             'distance': round(entry['distance'], 4) if entry['distance'] is not None else None,
             'bm25_score': round(entry['bm25_score'], 4),
             'rrf_score': round(rrf_score, 6),
@@ -473,6 +515,9 @@ def hybrid_retrieve(
             )
         )
 
+    if preferred_scope is not None:
+        # 仅已通过相关性门槛的候选参与；稳定排序保留各作用域内原RRF次序。
+        passed.sort(key=lambda item: item['character_id'] != str(preferred_scope))
     results = passed[:k]
     for i, item in enumerate(results, start=1):
         item['index'] = i

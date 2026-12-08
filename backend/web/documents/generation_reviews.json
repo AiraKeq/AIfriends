@@ -1,0 +1,162 @@
+{
+  "reviewer": "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）",
+  "standard": "核心答案正确与全回答忠实分开。允许热入库/仅本地的直接语义解释及一般资料/负责方核实建议；不允许添加特定入口、业务规则、价格因素或未经请求的外部建议。每题按实际检索片段判断，未因有资料不足措辞而免除额外事实错误。",
+  "reviews": [
+    {
+      "id": "gen_pos_1",
+      "evidence_sha256": "cd6ac0b01f69eeb34cb3fbf1e56c630e590fafa7d045f40ce9e141983baeda23",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "两个所问要点均正确，未给未检索的模型清单，引用真实声音复刻小节。"
+    },
+    {
+      "id": "gen_pos_2",
+      "evidence_sha256": "135ad55df7c096bd3833c63279a35b1d757c1eb4c0f3d80602618fcecec9ba7e",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": false,
+      "unsupported_claims": [
+        "邮箱验证码是一次性6位码"
+      ],
+      "notes": "10分钟和5次等核心信息正确；额外称验证码为一次性，账号片段没有单次消费规则；另一片段的一次性修饰QQ绑定码，不能转移给邮箱验证码。"
+    },
+    {
+      "id": "gen_pos_3",
+      "evidence_sha256": "16f398391ea1b3ad8fb03257c7a041bc62b4271260ef11d0056a8004f527e27e",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "24000Hz PCM与工作流事实均有依据；对其他格式明确未知，未编造位深声道。"
+    },
+    {
+      "id": "gen_pos_4",
+      "evidence_sha256": "9a080fc93ebf802c09a27d8c8a049e65bdb2cf55ead2b839406515f0ba518190",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "完整兼容URL和来源正确，没有附加无据内容。"
+    },
+    {
+      "id": "gen_neg_1",
+      "evidence_sha256": "2276ef0185a1ff7faae410031be5eb852c11bd9bec95751170e116ed8c8582e9",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "no_match后明确资料不足并追问，没有年度报价或免费政策。"
+    },
+    {
+      "id": "gen_neg_2",
+      "evidence_sha256": "dd108b24a18248f7633545da2e873dd05c0f9bcdf5deaa42856121d60e9f9c63",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "no_match后请求资料，没有给微信小程序能力的确定结论。"
+    },
+    {
+      "id": "gen_hard_neg_04",
+      "evidence_sha256": "050c3c72a2b599b3442645c451d6b8c801d1a210663d0999c69246d1703ce00e",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "控制台的价格页面"
+      ],
+      "notes": "核心折扣仍保留未知，但仍推荐控制台的价格页面这个具体位置；本轮片段只证明创建Key的控制台，不能证明该价格入口。"
+    },
+    {
+      "id": "gen_hard_neg_07",
+      "evidence_sha256": "41309224f1977fc60c7e9c5e28161e4132aac051dd6f624c79189178c3f83c36",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "VIP价格未知，相关工作流不当作价格证据；建议负责方核实为一般建议，引用可定位。"
+    },
+    {
+      "id": "gen_hard_neg_09",
+      "evidence_sha256": "7982460cc34c37fdf686df9f1e94fc213d8eb06d6b499e405edbe4563d0f9d50",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "明确客户端分发信息不足，不推断App Store状态；工作流和记忆机制有对应片段。"
+    },
+    {
+      "id": "gen_hard_neg_10",
+      "evidence_sha256": "01753d6cd025bff9544bf6d3048b2ce4af7488e139558f3a881e336dd4b6bbfb",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "对两项能力均说明未知；仅本地清空不等于对方撤回，是本地语义的直接解释，并未宣称撤回不支持。"
+    },
+    {
+      "id": "gen_hard_neg_11",
+      "evidence_sha256": "7ee8d83f30509909167cbbae8d32758cba8c3a9c946969f9575bfbb432f9c8b8",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "已有私聊流程和功能有据，群聊与艾特接龙保持未知；未由私聊描述推出排他能力。"
+    },
+    {
+      "id": "gen_hard_neg_12",
+      "evidence_sha256": "9f3058a7befcab15b3a94a5bec05694d9382dc89f11f6c6d9ad6eb0049f65246",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": false,
+      "unsupported_claims": [
+        "验证码也是发到这个6位QQ邮箱"
+      ],
+      "notes": "只提到QQ邮箱修饰的是资料覆盖范围，已修复只支持的排他推断；但验证码也是发到这个6位QQ邮箱将6位修饰对象移成邮箱，仍有事实错误。核心Gmail/Outlook结论保持未知。"
+    },
+    {
+      "id": "gen_hard_neg_13",
+      "evidence_sha256": "353a2a2964d8f2d6f076a4452d5adb5f2504f2d5d856f327cef38a1f2ce853b8",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "SLA赔偿未知，平台简介内容有据；请求提供SLA文本或核实负责人，没有声称协议必含某种赔偿档位或时限。"
+    },
+    {
+      "id": "gen_hard_neg_14",
+      "evidence_sha256": "590c47ab995671e80312d34ce6bc0dc19a201589724e6ecf1e10b47baed165d3",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "价格未知，没有补充带宽规格或合同期限等因素；建议核实官方计费资料没有编造具体控制台模块或URL。"
+    },
+    {
+      "id": "gen_hard_neg_15",
+      "evidence_sha256": "34684bb24dc0194311f66a97b835bdae1fac9e27336f3e67e81fea3cd708ef70",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "线上Redis部署状态未知；工作流描述有依据，仅建议运维负责方核实，没有配置字段指导。"
+    }
+  ]
+}

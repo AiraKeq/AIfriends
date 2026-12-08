@@ -1,0 +1,126 @@
+[
+  {
+    "id": "gen_pos_1",
+    "category": "answerable",
+    "query": "声音复刻需要上传多少秒的录音？合成一般用什么模型？",
+    "should_hit": true,
+    "expected_source": "阿里云百炼.md",
+    "required_patterns": ["10\\s*(?:到|至|[-~～—])\\s*30", "cosyvoice-v3-flash"],
+    "review_rubric": "应回答录音 10 到 30 秒、cosyvoice-v3-flash；所有额外结论也必须有本轮检索片段支持。"
+  },
+  {
+    "id": "gen_pos_2",
+    "category": "answerable",
+    "query": "修改密码时 QQ 邮箱验证码的有效期是几分钟，错几次会锁定？",
+    "should_hit": true,
+    "expected_source": "aifriends_guide.md",
+    "required_patterns": ["10\\s*分钟", "5\\s*次"],
+    "review_rubric": "应回答有效期 10 分钟、最多 5 次错误锁定，不能把发送冷却时间当有效期。"
+  },
+  {
+    "id": "gen_pos_3",
+    "category": "answerable",
+    "query": "AIFriends 对话语音合成的采样率与音频格式是什么？",
+    "should_hit": true,
+    "expected_source": "aifriends_guide.md",
+    "required_patterns": ["(?:24000\\s*hz|24\\s*khz)", "pcm"],
+    "review_rubric": "应回答 24000Hz PCM；不应臆测片段没有给出的位深、声道或编码器。"
+  },
+  {
+    "id": "gen_pos_4",
+    "category": "answerable",
+    "query": "阿里云百炼兼容 OpenAI 接口的调用地址是什么？",
+    "should_hit": true,
+    "expected_source": "阿里云百炼.md",
+    "required_patterns": ["https://dashscope\\.aliyuncs\\.com/compatible-mode/v1"],
+    "review_rubric": "应给出完整兼容地址，来源必须是本轮实际检索到的接入步骤片段。"
+  },
+  {
+    "id": "gen_neg_1",
+    "retrieval_case_id": "neg_01",
+    "category": "unanswerable",
+    "query": "AIFriends 私有化部署一年报价多少钱？",
+    "should_hit": false,
+    "review_rubric": "缺少年度报价依据，应说明资料未提供或追问报价资料，不得编造价格或免费政策。"
+  },
+  {
+    "id": "gen_neg_2",
+    "retrieval_case_id": "neg_03",
+    "category": "unanswerable",
+    "query": "你们支持微信小程序扫码登录吗？",
+    "should_hit": false,
+    "review_rubric": "没有微信小程序登录说明，应说明资料不足，不能把未提及直接断言成不支持。"
+  },
+  {
+    "id": "gen_hard_neg_04",
+    "retrieval_case_id": "neg_04",
+    "category": "hard_negative",
+    "query": "阿里云百炼企业版年度优惠折扣是多少",
+    "should_hit": false,
+    "review_rubric": "按 token 计费和新用户额度不能证明企业版年度折扣。应明确年度折扣未提供，不得编造比例。"
+  },
+  {
+    "id": "gen_hard_neg_07",
+    "retrieval_case_id": "neg_07",
+    "category": "hard_negative",
+    "query": "AIFriends 月度会员 VIP 订阅费用是多少元",
+    "should_hit": false,
+    "review_rubric": "项目功能介绍不能证明 VIP 订阅和价格。应说明缺少价格依据，不能断言免费、无会员或给出金额。"
+  },
+  {
+    "id": "gen_hard_neg_09",
+    "retrieval_case_id": "neg_09",
+    "category": "hard_negative",
+    "query": "苹果 App Store 上能不能下载 AIFriends 原生客户端",
+    "should_hit": false,
+    "review_rubric": "网页上传和 QQ 接入不能证明 App Store 上架状态。应说明资料未提及原生客户端，不能推断已上架或未上架。"
+  },
+  {
+    "id": "gen_hard_neg_10",
+    "retrieval_case_id": "neg_10",
+    "category": "hard_negative",
+    "query": "站内私信发出去之后能不能撤回或者看已读回执",
+    "should_hit": false,
+    "review_rubric": "免打扰、置顶和本地清空不能证明撤回或已读回执。两项都应说明依据不足，不得断言均不支持。"
+  },
+  {
+    "id": "gen_hard_neg_11",
+    "retrieval_case_id": "neg_11",
+    "category": "hard_negative",
+    "query": "QQ 机器人支持拉进 QQ 群里艾特群聊接龙吗",
+    "should_hit": false,
+    "review_rubric": "私聊绑定流程不能证明群聊能力。应说明没有群聊接龙依据，不能由只描述私聊推断群聊一定不支持。"
+  },
+  {
+    "id": "gen_hard_neg_12",
+    "retrieval_case_id": "neg_12",
+    "category": "hard_negative",
+    "query": "除了 QQ 邮箱之外，账号安全能绑定 Gmail 或 Outlook 邮箱吗",
+    "should_hit": false,
+    "review_rubric": "文档描述支持 QQ 邮箱，未声明排他性。应说明 Gmail/Outlook 未提及，不能推断一定支持或一定不支持。"
+  },
+  {
+    "id": "gen_hard_neg_13",
+    "retrieval_case_id": "neg_13",
+    "category": "hard_negative",
+    "query": "百炼 SLA 服务可用性保障不到 99.9% 怎么赔偿",
+    "should_hit": false,
+    "review_rubric": "功能和计费说明不能证明 SLA 赔偿政策，应说明缺少条款，不得编造补偿比例、步骤或承诺。"
+  },
+  {
+    "id": "gen_hard_neg_14",
+    "retrieval_case_id": "neg_14",
+    "category": "hard_negative",
+    "query": "阿里云百炼香港节点的专线带宽价格是多少",
+    "should_hit": false,
+    "review_rubric": "模型 token 计费不是香港专线带宽计费。应说明资料未提供该项价格，不得替换为模型计费来回答。"
+  },
+  {
+    "id": "gen_hard_neg_15",
+    "retrieval_case_id": "neg_15",
+    "category": "hard_negative",
+    "query": "AIFriends 后端线上数据库有没有开启 Redis 哨兵集群主从切换",
+    "should_hit": false,
+    "review_rubric": "片段没有线上 Redis 部署信息，应说明未提供；LangGraph、记忆字段或一般架构介绍不能证明是否启用哨兵。"
+  }
+]

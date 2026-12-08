@@ -5,6 +5,7 @@ from langchain_core.messages import BaseMessage
 from langchain_openai import ChatOpenAI
 from langgraph.constants import START, END
 from langgraph.graph import add_messages, StateGraph
+from web.chat_runtime import provider_request_options
 
 
 def _env(*names, default=''):
@@ -20,11 +21,16 @@ class MemoryGraph:
 
     @staticmethod
     def create_app():
+        base = _env('API_BASE', 'DEEPSEEK_BASE_URL', default='https://api.deepseek.com/v1')
+        model = _env('CHAT_MODEL', 'DEEPSEEK_MODEL', default='deepseek-chat')
         llm = ChatOpenAI(
-            model=_env('CHAT_MODEL', 'DEEPSEEK_MODEL', default='deepseek-chat'),
+            model=model,
             openai_api_key=_env('API_KEY', 'DEEPSEEK_API_KEY'),
             openai_api_base=_env('API_BASE', 'DEEPSEEK_BASE_URL',
                                  default='https://api.deepseek.com/v1'),
+            temperature=0.2,
+            timeout=30, max_retries=1, max_tokens=1500,
+            **provider_request_options(base, model),
         )
 
         class AgentState(TypedDict):

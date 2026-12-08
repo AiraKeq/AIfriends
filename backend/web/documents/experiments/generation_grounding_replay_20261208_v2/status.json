@@ -1,0 +1,22 @@
+{
+  "status": "completed",
+  "updated_at": "2026-12-08T08:59:31.285445+00:00",
+  "unique_questions": 33,
+  "successful_model_responses": 132,
+  "semantic_reviews": 132,
+  "execution_errors": 0,
+  "validation": {
+    "scorer_and_rules_and_replay_checks": 20,
+    "mocked_graph_checks": 2,
+    "native_database_import": "stubbed only in graph-test process; real retrieval is outside this experiment"
+  },
+  "user_authorization": "Explicit consent in this chat to send these33 evaluation questions and excerpts of the two documents to api.deepseek.com for132 calls.",
+  "mode": "fixed_evidence_generation_only",
+  "thinking": "disabled",
+  "result": "no observed accuracy improvement on hit samples",
+  "before_policy_sha256": "2b469c12a296928de7d835a9618af977cd58da02b2b691b01d8a32a1a176e78c",
+  "after_policy_sha256": "b743e20421aa56cd30a0ca36d36056e6f04e479def89561e9d031047cede777f",
+  "runner_sha256": "1e5d7c2cbd03687f2368b2c78cfd5bb08b934723028e884619e1d05a7fc7ea8e",
+  "grounding_sha256": "24872457be86dc76d2ebd949c888c6b02f630d7d32a3640cb2d8fd771d2615ad",
+  "previous_failed_attempts": "blocked_network_attempt contains132 connection failures and zero answers; invalid request attempts also returned zero answers. None scored as model-quality evidence."
+}

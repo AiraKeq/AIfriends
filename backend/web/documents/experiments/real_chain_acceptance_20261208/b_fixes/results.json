@@ -1,0 +1,3287 @@
+[
+  {
+    "id": "memory_False",
+    "friend_id": 25,
+    "answer": "",
+    "events": [
+      {
+        "at_ms": 2979.89,
+        "event": "interrupt",
+        "payload": {
+          "type": "memory_confirm",
+          "fact": "用户表示喜欢纸鸢蓝色（合成偏好，待确认）。"
+        }
+      },
+      {
+        "at_ms": 2979.93,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": null,
+    "first_audio_ms": null,
+    "last_text_ms": null,
+    "total_ms": 2980.54,
+    "resume": {
+      "content": "好的，这条偏好我不记录，也不会再追问，按你的意愿继续。有需要随时说。",
+      "interrupt": null,
+      "usage": {
+        "model_responses": 2,
+        "responses_with_usage": 2,
+        "complete": true,
+        "input_tokens": 1582,
+        "output_tokens": 38,
+        "total_tokens": 1620
+      },
+      "turn_id": "b2105ab5-f165-415b-b6c2-e35bcfe1fc2a"
+    },
+    "saved_memory": "",
+    "stages": [
+      {
+        "turn_id": "b2105ab5-f165-415b-b6c2-e35bcfe1fc2a",
+        "stage": "resume",
+        "total_tokens": 1620,
+        "usage_complete": true
+      },
+      {
+        "turn_id": "b2105ab5-f165-415b-b6c2-e35bcfe1fc2a",
+        "stage": "chat",
+        "total_tokens": 991,
+        "usage_complete": true
+      }
+    ]
+  },
+  {
+    "id": "memory_True",
+    "friend_id": 26,
+    "answer": "",
+    "events": [
+      {
+        "at_ms": 2358.54,
+        "event": "interrupt",
+        "payload": {
+          "type": "memory_confirm",
+          "fact": "用户喜欢纸鸢蓝色。"
+        }
+      },
+      {
+        "at_ms": 2358.58,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": null,
+    "first_audio_ms": null,
+    "last_text_ms": null,
+    "total_ms": 2359.08,
+    "resume": {
+      "content": "好，已经记住了：你喜欢纸鸢蓝色。",
+      "interrupt": null,
+      "usage": {
+        "model_responses": 2,
+        "responses_with_usage": 2,
+        "complete": true,
+        "input_tokens": 1568,
+        "output_tokens": 27,
+        "total_tokens": 1595
+      },
+      "turn_id": "6af8f59a-01ea-45a5-853b-4319a278a3fa"
+    },
+    "saved_memory": "用户喜欢纸鸢蓝色。",
+    "stages": [
+      {
+        "turn_id": "6af8f59a-01ea-45a5-853b-4319a278a3fa",
+        "stage": "resume",
+        "total_tokens": 1595,
+        "usage_complete": true
+      },
+      {
+        "turn_id": "6af8f59a-01ea-45a5-853b-4319a278a3fa",
+        "stage": "chat",
+        "total_tokens": 983,
+        "usage_complete": true
+      }
+    ]
+  },
+  {
+    "id": "long_answer",
+    "friend_id": 27,
+    "answer": "下面是一封三段话、200字左右的鼓励信：\n\n你好：\n\n你走到今天，靠的是一步一步的坚持，不是运气。那些看起来不起眼的努力，其实一直在慢慢累积，只是还没到显现的时候。请相信，认真付出过的每一分，都不会白费。\n\n遇到困难时，不必急着否定自己。暂时的停顿不代表失败，它只是让你喘口气、看清方向。允许自己慢一点，也允许自己偶尔疲惫，但别放弃继续往前走。\n\n愿你保持心里的那点热，把今天做好，把明天留给明天。你比自己以为的更有力量，也值得被肯定。加油，我在这里为你鼓劲。",
+    "events": [
+      {
+        "at_ms": 2304.53,
+        "content": "下面"
+      },
+      {
+        "at_ms": 2404.75,
+        "content": "是一"
+      },
+      {
+        "at_ms": 2423.05,
+        "content": "封"
+      },
+      {
+        "at_ms": 2423.09,
+        "content": "三段"
+      },
+      {
+        "at_ms": 2423.12,
+        "content": "话"
+      },
+      {
+        "at_ms": 2440.39,
+        "content": "、"
+      },
+      {
+        "at_ms": 2455.44,
+        "content": "200"
+      },
+      {
+        "at_ms": 2455.48,
+        "content": "字"
+      },
+      {
+        "at_ms": 2455.51,
+        "content": "左右的"
+      },
+      {
+        "at_ms": 2455.53,
+        "content": "鼓励"
+      },
+      {
+        "at_ms": 2455.55,
+        "content": "信"
+      },
+      {
+        "at_ms": 2472.41,
+        "content": "：\n\n"
+      },
+      {
+        "at_ms": 2478.13,
+        "content": "你好"
+      },
+      {
+        "at_ms": 2494.51,
+        "content": "：\n\n"
+      },
+      {
+        "at_ms": 2494.55,
+        "content": "你"
+      },
+      {
+        "at_ms": 2524.54,
+        "content": "走到"
+      },
+      {
+        "at_ms": 2524.58,
+        "content": "今天"
+      },
+      {
+        "at_ms": 2524.6,
+        "content": "，"
+      },
+      {
+        "at_ms": 2544.12,
+        "content": "靠"
+      },
+      {
+        "at_ms": 2549.98,
+        "content": "的"
+      },
+      {
+        "at_ms": 2550.02,
+        "content": "是一"
+      },
+      {
+        "at_ms": 2564.12,
+        "content": "步"
+      },
+      {
+        "at_ms": 2564.21,
+        "content": "一步"
+      },
+      {
+        "at_ms": 2581.56,
+        "content": "的"
+      },
+      {
+        "at_ms": 2581.6,
+        "content": "坚持"
+      },
+      {
+        "at_ms": 2581.63,
+        "content": "，"
+      },
+      {
+        "at_ms": 2581.66,
+        "content": "不是"
+      },
+      {
+        "at_ms": 2599.42,
+        "content": "运气"
+      },
+      {
+        "at_ms": 2614.54,
+        "content": "。"
+      },
+      {
+        "at_ms": 2614.58,
+        "content": "那些"
+      },
+      {
+        "at_ms": 2614.6,
+        "content": "看起来"
+      },
+      {
+        "at_ms": 2639.39,
+        "content": "不起"
+      },
+      {
+        "at_ms": 2639.44,
+        "content": "眼的"
+      },
+      {
+        "at_ms": 2639.46,
+        "content": "努力"
+      },
+      {
+        "at_ms": 2665.96,
+        "content": "，"
+      },
+      {
+        "at_ms": 2666.0,
+        "content": "其实"
+      },
+      {
+        "at_ms": 2666.03,
+        "content": "一直在"
+      },
+      {
+        "at_ms": 2666.05,
+        "content": "慢慢"
+      },
+      {
+        "at_ms": 2666.07,
+        "content": "累积"
+      },
+      {
+        "at_ms": 2690.3,
+        "content": "，"
+      },
+      {
+        "at_ms": 2690.34,
+        "content": "只是"
+      },
+      {
+        "at_ms": 2728.72,
+        "content": "还没"
+      },
+      {
+        "at_ms": 2728.76,
+        "content": "到"
+      },
+      {
+        "at_ms": 2728.78,
+        "content": "显现"
+      },
+      {
+        "at_ms": 2728.81,
+        "content": "的时候"
+      },
+      {
+        "at_ms": 2728.83,
+        "content": "。"
+      },
+      {
+        "at_ms": 2728.85,
+        "content": "请"
+      },
+      {
+        "at_ms": 2728.87,
+        "content": "相信"
+      },
+      {
+        "at_ms": 2774.77,
+        "content": "，"
+      },
+      {
+        "at_ms": 2774.83,
+        "content": "认真"
+      },
+      {
+        "at_ms": 2774.86,
+        "content": "付出"
+      },
+      {
+        "at_ms": 2774.88,
+        "content": "过的"
+      },
+      {
+        "at_ms": 2774.91,
+        "content": "每一"
+      },
+      {
+        "at_ms": 2794.78,
+        "content": "分"
+      },
+      {
+        "at_ms": 2794.83,
+        "content": "，"
+      },
+      {
+        "at_ms": 2823.35,
+        "content": "都不会"
+      },
+      {
+        "at_ms": 2823.39,
+        "content": "白"
+      },
+      {
+        "at_ms": 2823.42,
+        "content": "费"
+      },
+      {
+        "at_ms": 2823.44,
+        "content": "。\n\n"
+      },
+      {
+        "at_ms": 2823.46,
+        "content": "遇到"
+      },
+      {
+        "at_ms": 2842.69,
+        "content": "困难"
+      },
+      {
+        "at_ms": 2842.74,
+        "content": "时"
+      },
+      {
+        "at_ms": 2842.77,
+        "content": "，"
+      },
+      {
+        "at_ms": 2852.36,
+        "content": "不必"
+      },
+      {
+        "at_ms": 2852.4,
+        "content": "急着"
+      },
+      {
+        "at_ms": 2859.15,
+        "content": "否定"
+      },
+      {
+        "at_ms": 2872.5,
+        "content": "自己"
+      },
+      {
+        "at_ms": 2872.55,
+        "content": "。"
+      },
+      {
+        "at_ms": 2872.57,
+        "content": "暂时的"
+      },
+      {
+        "at_ms": 2892.06,
+        "content": "停顿"
+      },
+      {
+        "at_ms": 2892.1,
+        "content": "不代表"
+      },
+      {
+        "at_ms": 2900.45,
+        "content": "失败"
+      },
+      {
+        "at_ms": 2900.51,
+        "content": "，"
+      },
+      {
+        "at_ms": 2910.22,
+        "content": "它"
+      },
+      {
+        "at_ms": 2910.27,
+        "content": "只是"
+      },
+      {
+        "at_ms": 2923.75,
+        "content": "让你"
+      },
+      {
+        "at_ms": 2923.8,
+        "content": "喘"
+      },
+      {
+        "at_ms": 2934.93,
+        "content": "口气"
+      },
+      {
+        "at_ms": 2934.98,
+        "content": "、"
+      },
+      {
+        "at_ms": 2956.67,
+        "content": "看清"
+      },
+      {
+        "at_ms": 2956.72,
+        "content": "方向"
+      },
+      {
+        "at_ms": 2967.08,
+        "content": "。"
+      },
+      {
+        "at_ms": 2967.12,
+        "content": "允许"
+      },
+      {
+        "at_ms": 2967.15,
+        "content": "自己"
+      },
+      {
+        "at_ms": 2967.17,
+        "content": "慢"
+      },
+      {
+        "at_ms": 2989.93,
+        "content": "一点"
+      },
+      {
+        "at_ms": 2989.97,
+        "content": "，"
+      },
+      {
+        "at_ms": 2989.99,
+        "content": "也"
+      },
+      {
+        "at_ms": 2990.01,
+        "content": "允许"
+      },
+      {
+        "at_ms": 2990.04,
+        "content": "自己"
+      },
+      {
+        "at_ms": 2990.06,
+        "content": "偶尔"
+      },
+      {
+        "at_ms": 3018.38,
+        "content": "疲惫"
+      },
+      {
+        "at_ms": 3018.43,
+        "content": "，"
+      },
+      {
+        "at_ms": 3018.44,
+        "content": "但"
+      },
+      {
+        "at_ms": 3035.0,
+        "content": "别"
+      },
+      {
+        "at_ms": 3046.1,
+        "content": "放弃"
+      },
+      {
+        "at_ms": 3076.99,
+        "content": "继续"
+      },
+      {
+        "at_ms": 3077.02,
+        "content": "往前走"
+      },
+      {
+        "at_ms": 3077.05,
+        "content": "。\n\n"
+      },
+      {
+        "at_ms": 3077.07,
+        "content": "愿你"
+      },
+      {
+        "at_ms": 3077.09,
+        "content": "保持"
+      },
+      {
+        "at_ms": 3100.76,
+        "content": "心里的"
+      },
+      {
+        "at_ms": 3100.81,
+        "content": "那"
+      },
+      {
+        "at_ms": 3129.44,
+        "content": "点"
+      },
+      {
+        "at_ms": 3129.48,
+        "content": "热"
+      },
+      {
+        "at_ms": 3129.51,
+        "content": "，"
+      },
+      {
+        "at_ms": 3129.53,
+        "content": "把"
+      },
+      {
+        "at_ms": 3154.4,
+        "content": "今天"
+      },
+      {
+        "at_ms": 3154.46,
+        "content": "做好"
+      },
+      {
+        "at_ms": 3154.5,
+        "content": "，"
+      },
+      {
+        "at_ms": 3154.52,
+        "content": "把"
+      },
+      {
+        "at_ms": 3185.76,
+        "content": "明天"
+      },
+      {
+        "at_ms": 3185.81,
+        "content": "留给"
+      },
+      {
+        "at_ms": 3196.01,
+        "content": "明天"
+      },
+      {
+        "at_ms": 3206.77,
+        "content": "。"
+      },
+      {
+        "at_ms": 3206.82,
+        "content": "你"
+      },
+      {
+        "at_ms": 3217.11,
+        "content": "比自己"
+      },
+      {
+        "at_ms": 3235.2,
+        "content": "以为"
+      },
+      {
+        "at_ms": 3235.23,
+        "content": "的"
+      },
+      {
+        "at_ms": 3235.24,
+        "content": "更有"
+      },
+      {
+        "at_ms": 3245.16,
+        "content": "力量"
+      },
+      {
+        "at_ms": 3245.2,
+        "content": "，"
+      },
+      {
+        "at_ms": 3245.22,
+        "content": "也"
+      },
+      {
+        "at_ms": 3256.23,
+        "content": "值得"
+      },
+      {
+        "at_ms": 3264.99,
+        "content": "被"
+      },
+      {
+        "at_ms": 3265.04,
+        "content": "肯定"
+      },
+      {
+        "at_ms": 3277.03,
+        "content": "。"
+      },
+      {
+        "at_ms": 3292.51,
+        "content": "加油"
+      },
+      {
+        "at_ms": 3306.86,
+        "content": "，"
+      },
+      {
+        "at_ms": 3306.9,
+        "content": "我"
+      },
+      {
+        "at_ms": 3323.46,
+        "content": "在这里"
+      },
+      {
+        "at_ms": 3323.5,
+        "content": "为你"
+      },
+      {
+        "at_ms": 3331.17,
+        "content": "鼓"
+      },
+      {
+        "at_ms": 3346.8,
+        "content": "劲"
+      },
+      {
+        "at_ms": 3346.85,
+        "content": "。"
+      },
+      {
+        "at_ms": 3778.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 3804.15,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 3830.25,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4132.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4132.98,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4166.26,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4166.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4287.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4287.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4334.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4334.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4507.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4556.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4556.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4556.86,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4784.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4817.45,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4817.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 4817.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5010.5,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5034.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5034.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5034.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5271.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5296.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5296.13,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5342.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5342.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5347.07,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5584.61,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5584.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5595.49,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5773.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5802.89,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5803.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5803.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5962.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5989.99,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5990.1,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 5990.16,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6137.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6172.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6173.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6182.38,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6382.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6405.68,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6413.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6413.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6626.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6651.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6651.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6651.63,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6862.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6900.63,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6900.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6903.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7098.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7117.75,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7117.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7117.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7339.96,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7370.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7370.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7406.57,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7406.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7408.7,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7408.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7615.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7625.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7625.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7917.54,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7942.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7942.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7942.94,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8311.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8674.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8675.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8675.1,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8676.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8676.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8676.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8676.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9155.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9160.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9160.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9160.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9648.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9670.57,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9670.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9670.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9992.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10025.9,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10026.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10026.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10612.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10614.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10615.06,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10615.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11107.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11135.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11135.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11135.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11375.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11391.98,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11392.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11398.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11648.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11680.18,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11680.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11680.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12037.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12065.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12065.13,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12080.53,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12080.63,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12080.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12325.1,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12333.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12333.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12541.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12543.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12563.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12563.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12773.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12795.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12795.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 12795.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13028.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13053.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13053.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13053.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13406.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13416.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13416.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13421.88,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13698.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13698.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13710.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13710.93,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13969.4,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13996.04,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13996.14,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13996.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14172.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14172.31,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14195.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14195.31,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14195.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14492.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14509.48,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14509.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14724.33,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14724.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14739.0,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14747.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14949.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14949.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14971.9,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14971.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15219.18,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15219.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15235.04,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15235.15,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15440.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15440.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15466.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15466.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15709.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15715.13,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15743.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15743.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15763.81,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15769.5,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15788.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16064.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16078.86,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16086.31,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16260.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16270.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16284.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16296.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16480.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16480.25,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16480.61,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16485.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16656.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16656.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16669.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16680.05,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16852.45,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16852.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16870.47,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16876.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17091.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17091.18,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17104.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17119.25,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17336.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17336.48,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17355.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17360.47,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17596.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17597.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17615.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17617.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17902.95,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17903.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17909.19,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17915.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18075.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18076.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18090.39,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18098.51,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18330.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18337.88,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18337.95,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18494.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18535.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18535.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 18535.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19084.96,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19097.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19098.0,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19098.07,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19125.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19147.98,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19148.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19148.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19178.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19196.08,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19196.19,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19196.26,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19378.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19378.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19388.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19388.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19489.5,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19504.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19504.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19504.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19700.8,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19700.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19717.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19717.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19946.61,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19946.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19957.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 19958.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20191.82,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20205.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20208.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20208.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20470.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20476.94,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20477.05,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20480.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20741.98,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20749.81,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20749.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20924.72,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20924.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20934.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 20934.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21093.54,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21093.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21112.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21112.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21263.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21268.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21268.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21268.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21429.93,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21450.53,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21450.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21450.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21606.94,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21613.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21613.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21616.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21792.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21808.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21808.45,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21808.51,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 21999.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22015.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22016.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22019.61,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22252.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22257.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22257.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22260.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22454.44,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22474.15,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22474.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22474.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22739.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22745.05,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22745.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22961.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22961.44,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22964.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 22964.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23166.82,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23185.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23185.72,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23185.8,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23387.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23408.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23408.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23408.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23619.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23633.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23633.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23636.15,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23884.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23897.49,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23897.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 23898.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24162.09,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24173.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24173.91,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24180.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24189.53,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24468.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24475.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24480.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24687.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24701.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24701.53,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24701.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24908.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24915.1,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24915.23,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 24918.94,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25083.51,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25087.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25094.81,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25100.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25288.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25288.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 25290.7,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 26399.18,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": 2304.53,
+    "first_audio_ms": 3778.55,
+    "last_text_ms": 3346.85,
+    "total_ms": 26399.76
+  },
+  {
+    "id": "concurrency4_3",
+    "friend_id": 31,
+    "answer": "端口是 4317。\n（来源：《role.md》·接入与保存）",
+    "events": [
+      {
+        "at_ms": 4892.17,
+        "content": "端口"
+      },
+      {
+        "at_ms": 4946.19,
+        "content": "是"
+      },
+      {
+        "at_ms": 4959.68,
+        "content": " "
+      },
+      {
+        "at_ms": 4959.72,
+        "content": "431"
+      },
+      {
+        "at_ms": 4959.74,
+        "content": "7"
+      },
+      {
+        "at_ms": 4959.76,
+        "content": "。\n"
+      },
+      {
+        "at_ms": 4968.85,
+        "content": "（"
+      },
+      {
+        "at_ms": 4968.93,
+        "content": "来源"
+      },
+      {
+        "at_ms": 4968.95,
+        "content": "：《"
+      },
+      {
+        "at_ms": 4968.97,
+        "content": "role"
+      },
+      {
+        "at_ms": 4984.48,
+        "content": ".md"
+      },
+      {
+        "at_ms": 4984.52,
+        "content": "》"
+      },
+      {
+        "at_ms": 4984.55,
+        "content": "·"
+      },
+      {
+        "at_ms": 4984.57,
+        "content": "接入"
+      },
+      {
+        "at_ms": 4996.07,
+        "content": "与"
+      },
+      {
+        "at_ms": 4996.13,
+        "content": "保存"
+      },
+      {
+        "at_ms": 5004.87,
+        "content": "）"
+      },
+      {
+        "at_ms": 6548.38,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6590.04,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6590.14,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6861.15,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6932.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6932.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6932.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7077.68,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7077.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7098.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7137.88,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7214.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7214.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7271.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7272.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7310.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7379.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7379.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7408.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7408.8,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7408.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7615.72,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7618.29,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7618.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7820.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7824.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7837.93,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7863.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8076.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8083.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8083.93,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8089.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8373.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8373.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8390.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8390.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8666.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8674.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8674.62,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8674.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8994.13,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8994.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9003.68,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9003.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9009.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10122.25,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": 4892.17,
+    "first_audio_ms": 6548.38,
+    "last_text_ms": 5004.87,
+    "total_ms": 10123.41
+  },
+  {
+    "id": "concurrency4_1",
+    "friend_id": 29,
+    "answer": "纸鸢试验站接入端口为4317。\n\n（来源：《role.md》·接入与保存，版本4）",
+    "events": [
+      {
+        "at_ms": 5701.57,
+        "content": "纸"
+      },
+      {
+        "at_ms": 5786.47,
+        "content": "鸢"
+      },
+      {
+        "at_ms": 5786.66,
+        "content": "试验"
+      },
+      {
+        "at_ms": 5786.69,
+        "content": "站"
+      },
+      {
+        "at_ms": 5969.1,
+        "content": "接入"
+      },
+      {
+        "at_ms": 5969.14,
+        "content": "端口"
+      },
+      {
+        "at_ms": 5969.17,
+        "content": "为"
+      },
+      {
+        "at_ms": 5969.2,
+        "content": "431"
+      },
+      {
+        "at_ms": 5969.23,
+        "content": "7"
+      },
+      {
+        "at_ms": 5969.25,
+        "content": "。\n\n"
+      },
+      {
+        "at_ms": 5969.28,
+        "content": "（"
+      },
+      {
+        "at_ms": 5969.3,
+        "content": "来源"
+      },
+      {
+        "at_ms": 5971.74,
+        "content": "：《"
+      },
+      {
+        "at_ms": 5971.79,
+        "content": "role"
+      },
+      {
+        "at_ms": 5971.82,
+        "content": ".md"
+      },
+      {
+        "at_ms": 5971.84,
+        "content": "》"
+      },
+      {
+        "at_ms": 5971.87,
+        "content": "·"
+      },
+      {
+        "at_ms": 5971.9,
+        "content": "接入"
+      },
+      {
+        "at_ms": 5975.09,
+        "content": "与"
+      },
+      {
+        "at_ms": 5975.14,
+        "content": "保存"
+      },
+      {
+        "at_ms": 5975.17,
+        "content": "，"
+      },
+      {
+        "at_ms": 5975.97,
+        "content": "版本"
+      },
+      {
+        "at_ms": 5976.0,
+        "content": "4"
+      },
+      {
+        "at_ms": 5976.03,
+        "content": "）"
+      },
+      {
+        "at_ms": 6906.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6911.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 6911.71,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7060.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7078.84,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7089.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7095.75,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7323.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7323.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7341.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7345.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7522.32,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7522.45,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7568.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7568.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7736.49,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7736.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7769.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7779.44,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7971.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7971.82,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 7984.2,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8004.05,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8121.23,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8121.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8138.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8138.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8433.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8433.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8451.75,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8621.56,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8647.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8647.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8656.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8873.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8888.07,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8888.18,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 8888.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9180.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9180.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9181.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9181.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9440.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9471.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9471.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9471.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9697.88,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9698.03,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9701.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 9702.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10073.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10074.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10074.11,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10074.19,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10287.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10302.1,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10302.22,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 10303.93,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 11427.98,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": 5701.57,
+    "first_audio_ms": 6906.71,
+    "last_text_ms": 5976.03,
+    "total_ms": 11428.4
+  },
+  {
+    "id": "concurrency4_0",
+    "friend_id": 28,
+    "answer": "纸鸢试验站的接入端口是 **4317**。\n\n（来源：《role.md》·接入与保存）",
+    "events": [
+      {
+        "at_ms": 5468.31,
+        "content": "纸"
+      },
+      {
+        "at_ms": 5525.84,
+        "content": "鸢"
+      },
+      {
+        "at_ms": 5535.35,
+        "content": "试验"
+      },
+      {
+        "at_ms": 5535.4,
+        "content": "站的"
+      },
+      {
+        "at_ms": 5535.43,
+        "content": "接入"
+      },
+      {
+        "at_ms": 5589.19,
+        "content": "端口"
+      },
+      {
+        "at_ms": 5589.24,
+        "content": "是"
+      },
+      {
+        "at_ms": 5589.27,
+        "content": " **"
+      },
+      {
+        "at_ms": 5589.99,
+        "content": "431"
+      },
+      {
+        "at_ms": 5590.04,
+        "content": "7"
+      },
+      {
+        "at_ms": 5590.07,
+        "content": "**"
+      },
+      {
+        "at_ms": 5590.09,
+        "content": "。\n\n"
+      },
+      {
+        "at_ms": 5590.13,
+        "content": "（"
+      },
+      {
+        "at_ms": 5590.15,
+        "content": "来源"
+      },
+      {
+        "at_ms": 5590.18,
+        "content": "：《"
+      },
+      {
+        "at_ms": 5593.72,
+        "content": "role"
+      },
+      {
+        "at_ms": 5593.8,
+        "content": ".md"
+      },
+      {
+        "at_ms": 5593.82,
+        "content": "》"
+      },
+      {
+        "at_ms": 5593.84,
+        "content": "·"
+      },
+      {
+        "at_ms": 5621.23,
+        "content": "接入"
+      },
+      {
+        "at_ms": 5621.3,
+        "content": "与"
+      },
+      {
+        "at_ms": 5621.33,
+        "content": "保存"
+      },
+      {
+        "at_ms": 5621.36,
+        "content": "）"
+      },
+      {
+        "at_ms": 13328.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13353.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13383.92,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13644.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13708.17,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13708.27,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13730.42,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13779.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13883.26,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13883.37,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13908.33,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13952.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14033.53,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14033.73,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14033.79,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14119.72,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14119.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14158.36,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14158.47,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14287.58,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14287.68,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14322.16,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14322.25,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14333.99,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14340.4,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14340.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14543.23,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14543.34,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14549.31,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14715.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14715.41,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14727.21,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14727.3,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14922.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14923.07,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14933.46,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14937.12,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15141.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15142.02,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15154.16,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15164.01,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15366.0,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15387.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15387.7,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15396.9,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15595.14,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15598.16,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15613.47,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15626.88,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15626.95,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16724.64,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": 5468.31,
+    "first_audio_ms": 13328.55,
+    "last_text_ms": 5621.36,
+    "total_ms": 16725.83
+  },
+  {
+    "id": "concurrency4_2",
+    "friend_id": 30,
+    "answer": "纸鸢试验站的接入端口为 4317。\n\n（来源：《role.md》·接入与保存，版本 4）",
+    "events": [
+      {
+        "at_ms": 5951.89,
+        "content": "纸"
+      },
+      {
+        "at_ms": 5963.15,
+        "content": "鸢"
+      },
+      {
+        "at_ms": 5994.17,
+        "content": "试验"
+      },
+      {
+        "at_ms": 5994.23,
+        "content": "站的"
+      },
+      {
+        "at_ms": 5994.27,
+        "content": "接入"
+      },
+      {
+        "at_ms": 5994.29,
+        "content": "端口"
+      },
+      {
+        "at_ms": 5994.32,
+        "content": "为"
+      },
+      {
+        "at_ms": 6024.05,
+        "content": " "
+      },
+      {
+        "at_ms": 6024.11,
+        "content": "431"
+      },
+      {
+        "at_ms": 6024.14,
+        "content": "7"
+      },
+      {
+        "at_ms": 6024.17,
+        "content": "。\n\n"
+      },
+      {
+        "at_ms": 6025.58,
+        "content": "（"
+      },
+      {
+        "at_ms": 6025.61,
+        "content": "来源"
+      },
+      {
+        "at_ms": 6025.63,
+        "content": "：《"
+      },
+      {
+        "at_ms": 6025.64,
+        "content": "role"
+      },
+      {
+        "at_ms": 6025.95,
+        "content": ".md"
+      },
+      {
+        "at_ms": 6025.99,
+        "content": "》"
+      },
+      {
+        "at_ms": 6026.02,
+        "content": "·"
+      },
+      {
+        "at_ms": 6057.63,
+        "content": "接入"
+      },
+      {
+        "at_ms": 6057.68,
+        "content": "与"
+      },
+      {
+        "at_ms": 6057.71,
+        "content": "保存"
+      },
+      {
+        "at_ms": 6057.73,
+        "content": "，"
+      },
+      {
+        "at_ms": 6073.95,
+        "content": "版本"
+      },
+      {
+        "at_ms": 6074.45,
+        "content": " "
+      },
+      {
+        "at_ms": 6074.49,
+        "content": "4"
+      },
+      {
+        "at_ms": 6074.51,
+        "content": "）"
+      },
+      {
+        "at_ms": 13236.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13236.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13236.82,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13278.81,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13516.75,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13516.83,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13516.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13564.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13564.87,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13569.67,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13569.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13665.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13794.35,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13794.45,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13794.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13934.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13934.94,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13940.65,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 13940.76,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14184.54,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14184.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14193.9,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14193.99,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14303.06,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14315.33,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14315.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14315.51,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14611.47,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14611.59,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14611.66,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14823.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14834.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14834.9,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 14834.97,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15095.89,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15095.96,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15100.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15100.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15311.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15311.72,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15322.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15322.52,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15501.25,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15501.38,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15507.55,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15507.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15692.18,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15692.28,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15699.38,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15699.43,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15914.64,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15914.77,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15921.69,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 15921.78,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16172.5,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16172.6,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16183.74,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 16183.85,
+        "audio": "<audio frame>"
+      },
+      {
+        "at_ms": 17293.39,
+        "event": "done"
+      }
+    ],
+    "first_text_ms": 5951.89,
+    "first_audio_ms": 13236.66,
+    "last_text_ms": 6074.51,
+    "total_ms": 17294.02
+  }
+]

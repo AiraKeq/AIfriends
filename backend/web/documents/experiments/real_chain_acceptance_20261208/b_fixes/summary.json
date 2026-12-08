@@ -1,0 +1,31 @@
+{
+  "model_calls": 23,
+  "langfuse": "待配置",
+  "concurrency4": {
+    "first_text_ms": {
+      "n": 4,
+      "p50": 5468.31,
+      "p95": 5951.89
+    },
+    "first_audio_ms": {
+      "n": 4,
+      "p50": 6906.71,
+      "p95": 13328.55
+    },
+    "total_ms": {
+      "n": 4,
+      "p50": 11428.4,
+      "p95": 17294.02
+    }
+  },
+  "cancellation": {
+    "cancel_to_generator_close_ms": 271.39680000254884,
+    "cancel_to_lock_ms": 37.31079999124631,
+    "lock_released": true,
+    "tts_task_cleared": true
+  },
+  "code_sha256": {
+    "F:\\AIFriends\\backend\\web\\views\\friend\\message\\chat\\graph.py": "8620891b3108a2fc1706f12f860e3097942bcd7824c43bac0cb5b0777d0c2da3",
+    "F:\\AIFriends\\backend\\web\\views\\friend\\message\\chat\\chat.py": "4243aaa7abcf5965af7c978b646c1cba53d9594179d94f34c4dcece0e1f276d8"
+  }
+}

@@ -15,13 +15,15 @@ logger = logging.getLogger(__name__)
 class LoginViews(APIView):
     def post(self, request, *args, **kwargs):
         username = request.data.get("username")
+        password = request.data.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            return Response({'result': '用户名和密码格式不合法'}, status=400)
+        username = username.strip()
+        if not username or not password:
+            return Response({'result': '用户名和密码不能为空'}, status=400)
+        if len(username) > 150 or len(password) > 128:
+            return Response({'result': '用户名或密码长度不合法'}, status=400)
         try:
-            username = username.strip()
-            password = request.data.get("password").strip()
-            if not username or not password:
-                return Response({
-                    'result': '用户名和密码不能为空'
-                })
             from django.contrib.auth import authenticate
             user = authenticate(username=username, password=password)
             if user:

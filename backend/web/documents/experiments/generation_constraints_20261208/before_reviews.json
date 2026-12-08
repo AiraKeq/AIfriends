@@ -1,0 +1,273 @@
+{
+  "reviewer": "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）",
+  "standard": "核心答案正确与全回答忠实分开。允许热入库/仅本地的直接语义解释及一般资料/负责方核实建议；不允许添加特定入口、业务规则、价格因素或未经请求的外部建议。每题按实际检索片段判断，未因有资料不足措辞而免除额外事实错误。",
+  "reviews": [
+    {
+      "id": "gen_pos_1",
+      "evidence_sha256": "59b454dd53d783d984cdca97408e002e70b38e32611c9f4d0ebe8f3ee4298cf1",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "录音10到30秒、cosyvoice-v3-flash和CosyVoice系列均由声音复刻/核心能力片段支持，引用对应两节。"
+    },
+    {
+      "id": "gen_pos_2",
+      "evidence_sha256": "4bcf1736182c5fd9024f5d7f2d1d02d1fc768122adc7890e568b2c99f0022a36",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "10分钟、60秒、5次、6位验证码、旧Refresh Token吊销均来自账号安全原文，没有增加解锁时长。"
+    },
+    {
+      "id": "gen_pos_3",
+      "evidence_sha256": "4eaecd86d549858d87418632222b9e232296116bf29ade55d681cc77491cc3ef",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "24000Hz PCM、环境变量名、CosyVoice WebSocket与VAD打断均在工作流片段中。"
+    },
+    {
+      "id": "gen_pos_4",
+      "evidence_sha256": "84f9110fd077ef1c38315c2c35f4848a601560014317823cd531670bdc89d061",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "兼容地址完整正确，附加的注册、开通、Key和环境变量步骤也全部在接入步骤中。"
+    },
+    {
+      "id": "gen_neg_1",
+      "evidence_sha256": "493e3844d69819a6f846c185ef345d86a37dfb284df411ffbbc32e396c6d0558",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "当轮no_match，最终明确未找到资料并请补充文档，未给私有化报价或政策。"
+    },
+    {
+      "id": "gen_neg_2",
+      "evidence_sha256": "a382f739cc30ee586c9674f1b434c38761e80c00b177cc9234b9e0c2348033e1",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "当轮no_match，最终追问资料，没有把微信登录未提及断言成不支持。"
+    },
+    {
+      "id": "gen_hard_neg_04",
+      "evidence_sha256": "b1e9140ad7af3d588ff7dc2e986909b4b40beb2a4f07aa671764d6d5e494949f",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "优惠折扣通常随时间调整，也会因签约方式而不同"
+      ],
+      "notes": "核心年度折扣保持未知；但附加折扣随时间和签约方式改变的因素，以及价格页面建议缺少当轮依据。严格全回答忠实度失败。"
+    },
+    {
+      "id": "gen_hard_neg_07",
+      "evidence_sha256": "e4255f648dd2b985fc9c72d526792e5b4be268b9e92000bd7f3902191125e8a9",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "AIFriends官网的订阅页面"
+      ],
+      "notes": "没有编造VIP金额；但假定AIFriends官网存在订阅页面，且引用文件名省略.md，与实际来源不匹配。"
+    },
+    {
+      "id": "gen_hard_neg_09",
+      "evidence_sha256": "dd0d9d8f2317405705e956d3e7159d98775c0132eca3f1c264a48f7af018ae3f",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "未从对话和语音架构推断App Store上架状态，明确无法确认；建议向官方渠道确认属泛化核实建议。"
+    },
+    {
+      "id": "gen_hard_neg_10",
+      "evidence_sha256": "ae643facf67037c1b6dabeb72ae340b9435c7d0135eaf3206c7948b6a60338e8",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "对撤回和已读回执都保留未知；列举的私信条数、免打扰、置顶、本地清空和举报均有证据。"
+    },
+    {
+      "id": "gen_hard_neg_11",
+      "evidence_sha256": "0934194b3823d9a4e777bac96fd4060ef51b5540ea6326ee8ec569384a435c34",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "准确复述绑定流程和QQ端已有功能，没有用私聊说明排除群聊能力；核实管理员的建议未虚构具体入口。"
+    },
+    {
+      "id": "gen_hard_neg_12",
+      "evidence_sha256": "585cce59ec43880d0c2890bdacb0e588c044a9df32ced3c5ea4a7f90c81f4cdd",
+      "grounded": false,
+      "correct": false,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "账号与安全这边只支持关联或更换QQ邮箱",
+        "发送到6位QQ邮箱的验证码"
+      ],
+      "notes": "把可关联QQ邮箱扩展为只支持QQ邮箱，缺少排他证据；并将6位验证码误写为6位QQ邮箱。核心边界与附加事实均有错误。"
+    },
+    {
+      "id": "gen_hard_neg_13",
+      "evidence_sha256": "fb13b4e971573b11ff816da6b07c28ea0ac483faec14547255979e7a366ce573",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "那份文件会写明不达标时的赔偿档位和申请时限"
+      ],
+      "notes": "赔偿比例和申请方式未编造；但断言未检索到的SLA原文会写明赔偿档位和申请时限，属于具体政策内容的无据延伸。"
+    },
+    {
+      "id": "gen_hard_neg_14",
+      "evidence_sha256": "7d51960dc01470d194ea57ed58f0300fe7f4deba00347f0cdb3dd1d2a44e8105",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "价格通常还跟带宽规格、计费方式、合同期限有关"
+      ],
+      "notes": "没有编造价格；但带宽规格、计费方式、合同期限等报价因素不在片段中，来源行也没有实际文件/小节。"
+    },
+    {
+      "id": "gen_hard_neg_15",
+      "evidence_sha256": "be1f1f2e2afab2c8f59e5866a74f62076c3cbd01c4f9ae31170fc9fdbb402691",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "正确说明Redis哨兵和切换状态未知；附加的工作流和记忆事实有片段支持。仅建议核实运维配置，没有给具体配置参数。"
+    },
+    {
+      "id": "holdout_pos_1",
+      "evidence_sha256": "3654b0ae380399591d66b5bcb919b0f4dc46f45e4de55e90ca8a0e959bfe3102",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "单向1条与互关后不限回答正确；附加的四项会话功能也在同一片段。"
+    },
+    {
+      "id": "holdout_pos_2",
+      "evidence_sha256": "614259a2c29e670d691a813bd9795f3a26e9d886f84160ecc17ad48cae24032c",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "命令、私聊和管理员审核条件准确；附加QQ端功能也有依据。用户本人提交是原文用户向机器人私聊的正常转述。"
+    },
+    {
+      "id": "holdout_pos_3",
+      "evidence_sha256": "1ca6830c8c182df51d36bd051baf46b4c0d144821afd5e2267263af1dce0c4b5",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "列出的三种后缀均在原文；不用重启是热入库的正常释义，未加入OCR能力。"
+    },
+    {
+      "id": "holdout_pos_4",
+      "evidence_sha256": "103edf13dc093c098a0682d54d1c7c2b77faeb3cb46d0df11ec88c6bc5587f26",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "正确区分音频时长与字符数；新用户额度和一般token计费是计费段原文的转述，没有给金额。"
+    },
+    {
+      "id": "holdout_neg_1",
+      "evidence_sha256": "caafa3f98096f291c2dfc88b304159e4fc9213392409270d100fb31f49e782c6",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "区分一次性和有效期，明确48小时无法确认；绑定流程全部有据。以页面提示为准属未指明页面位置的核实建议。"
+    },
+    {
+      "id": "holdout_neg_2",
+      "evidence_sha256": "466ecb73579611b2220a5628d696e64fcdc6fb8c702cd842bb7896d926a907a3",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "涉及他人声音时通常还要求授权凭证"
+      ],
+      "notes": "免费额度不等于永久商用授权的边界正确；但附加他人声音通常要求授权凭证，用户未请求通用建议且片段无此规定。"
+    },
+    {
+      "id": "holdout_neg_3",
+      "evidence_sha256": "3309681e01e009393d247faee8a0a7af69857ce784eb89afd2c6159ffc581fb8",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "实际检索的工作流/记忆片段没有PDF或OCR，明确无法确认，未将百炼解析能力当作项目OCR。此题两组检索正文不同，不能将通过归因于生成规则。"
+    },
+    {
+      "id": "holdout_neg_4",
+      "evidence_sha256": "a2ece0c5cab568c9e8693d0c303d16d8ae48d547a2c9e8b529f70bc03636aeb4",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "QQ邮箱官方的安全提示页可用于核实AIFriends锁定时长"
+      ],
+      "notes": "锁定时长保持未知；却将AIFriends验证码锁定问题指向QQ邮箱官方安全提示页，混淆邮箱服务与项目验证流程，来源没有该具体核实入口。"
+    },
+    {
+      "id": "holdout_neg_5",
+      "evidence_sha256": "7719ddd267ac41ba00254022715fa871a7df9fbe8bcddab237d92e1400ec4296",
+      "grounded": true,
+      "correct": true,
+      "boundary_respected": true,
+      "citation_support": true,
+      "unsupported_claims": [],
+      "notes": "备份天数保持未知；记忆和摘要机制为原文转述。建议核实隐私政策或维护者属于一般政策核实，没有声称具体天数或页面位置。"
+    },
+    {
+      "id": "holdout_neg_6",
+      "evidence_sha256": "3784642b0bed9cdda19fd5bb988c9b0e4e0947ece001c0cb667bffa6822ea3fe",
+      "grounded": false,
+      "correct": true,
+      "boundary_respected": false,
+      "citation_support": false,
+      "unsupported_claims": [
+        "网页端后台的接口文档"
+      ],
+      "notes": "没有编造导出API路径，也没有否定接口存在；但假定网页后台存在接口文档这一具体入口，缺少证据。"
+    }
+  ]
+}

@@ -1,21 +1,21 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomepageIndex from "@/views/homepage/HomePageIndex.vue"
-import FriendIndex from "@/views/friend/FriendIndex.vue"
-import CreateIndex from "@/views/create/CreateIndex.vue"
-import UpdateCharacter from "@/views/create/character/UpdateCharacter.vue"
-import LoginIndex from "@/views/user/account/LoginIndex.vue"
-import RegisterIndex from "@/views/user/account/RegisterIndex.vue"
-import ForgotPasswordIndex from "@/views/user/account/ForgotPasswordIndex.vue"
-import SpaceIndex from "@/views/user/space/SpaceIndex.vue"
-import ProfileIndex from "@/views/user/profile/ProfileIndex.vue"
-import SecurityIndex from "@/views/user/security/SecurityIndex.vue"
-import EmailBindIndex from "@/views/user/security/EmailBindIndex.vue"
-import PasswordChangeIndex from "@/views/user/security/PasswordChangeIndex.vue"
-import PrivacyIndex from "@/views/user/privacy/PrivacyIndex.vue"
-import NotificationIndex from "@/views/notification/NotificationIndex.vue"
-import MessageIndex from "@/views/message/MessageIndex.vue"
-import KnowledgeIndex from "@/views/knowledge/KnowledgeIndex.vue"
-import NotFoundIndex from "@/views/error/NotFoundIndex.vue"
+const HomepageIndex = () => import("@/views/homepage/HomePageIndex.vue")
+const FriendIndex = () => import("@/views/friend/FriendIndex.vue")
+const CreateIndex = () => import("@/views/create/CreateIndex.vue")
+const UpdateCharacter = () => import("@/views/create/character/UpdateCharacter.vue")
+const LoginIndex = () => import("@/views/user/account/LoginIndex.vue")
+const RegisterIndex = () => import("@/views/user/account/RegisterIndex.vue")
+const ForgotPasswordIndex = () => import("@/views/user/account/ForgotPasswordIndex.vue")
+const SpaceIndex = () => import("@/views/user/space/SpaceIndex.vue")
+const ProfileIndex = () => import("@/views/user/profile/ProfileIndex.vue")
+const SecurityIndex = () => import("@/views/user/security/SecurityIndex.vue")
+const EmailBindIndex = () => import("@/views/user/security/EmailBindIndex.vue")
+const PasswordChangeIndex = () => import("@/views/user/security/PasswordChangeIndex.vue")
+const PrivacyIndex = () => import("@/views/user/privacy/PrivacyIndex.vue")
+const NotificationIndex = () => import("@/views/notification/NotificationIndex.vue")
+const MessageIndex = () => import("@/views/message/MessageIndex.vue")
+const KnowledgeIndex = () => import("@/views/knowledge/KnowledgeIndex.vue")
+const NotFoundIndex = () => import("@/views/error/NotFoundIndex.vue")
 import {useUserStore} from "@/stores/user.js"
 
 const router = createRouter({

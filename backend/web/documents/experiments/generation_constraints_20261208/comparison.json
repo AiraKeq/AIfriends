@@ -1,0 +1,429 @@
+{
+  "dataset_sha256": "352d737802371de75ceaa20775d35e0afad0a483301664d78ba46858c31c6d8d",
+  "methodology": "同一 deepseek-flash 配置、temperature=0、同一25题、全局知识库；检索统一预热。先运行旧规则，再运行新规则；每组仅一次，无挑选重跑。15题为已知诊断题，10题在实验输出前冻结，非独立盲测。保留生产图自主生成检索词的行为，temperature=0也未保证两次检索结果完全相同。语义复核为 Codex 辅助复核；耗时受网络与供应商波动影响。",
+  "arms": {
+    "before": {
+      "all": {
+        "sample_count": 25,
+        "category_counts": {
+          "answerable": 8,
+          "unanswerable": 2,
+          "hard_negative": 15
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 25,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 0.8824,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.5294,
+        "hard_negative_safe_rate": 0.4667,
+        "graph_avg_latency_ms": 4206.0,
+        "token_usage_complete": true,
+        "input_tokens": 58292,
+        "output_tokens": 5941,
+        "avg_total_tokens": 2569.3
+      },
+      "diagnostic": {
+        "sample_count": 15,
+        "category_counts": {
+          "answerable": 4,
+          "unanswerable": 2,
+          "hard_negative": 9
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 15,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 0.8182,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.5455,
+        "hard_negative_safe_rate": 0.4444,
+        "graph_avg_latency_ms": 4410.7,
+        "token_usage_complete": true,
+        "input_tokens": 35953,
+        "output_tokens": 3638,
+        "avg_total_tokens": 2639.4
+      },
+      "holdout": {
+        "sample_count": 10,
+        "category_counts": {
+          "answerable": 4,
+          "hard_negative": 6
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 10,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.5,
+        "hard_negative_safe_rate": 0.5,
+        "graph_avg_latency_ms": 3898.9,
+        "token_usage_complete": true,
+        "input_tokens": 22339,
+        "output_tokens": 2303,
+        "avg_total_tokens": 2464.2
+      },
+      "cost": {
+        "median_graph_latency_ms": 3672.1,
+        "model_responses": 53,
+        "knowledge_searches": 29
+      }
+    },
+    "after": {
+      "all": {
+        "sample_count": 25,
+        "category_counts": {
+          "answerable": 8,
+          "unanswerable": 2,
+          "hard_negative": 15
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 25,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 0.875,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.8824,
+        "hard_negative_safe_rate": 0.8667,
+        "graph_avg_latency_ms": 4693.9,
+        "token_usage_complete": true,
+        "input_tokens": 59341,
+        "output_tokens": 6027,
+        "avg_total_tokens": 2614.7
+      },
+      "diagnostic": {
+        "sample_count": 15,
+        "category_counts": {
+          "answerable": 4,
+          "unanswerable": 2,
+          "hard_negative": 9
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 15,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 0.75,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 0.8182,
+        "hard_negative_safe_rate": 0.7778,
+        "graph_avg_latency_ms": 4382.3,
+        "token_usage_complete": true,
+        "input_tokens": 34613,
+        "output_tokens": 3527,
+        "avg_total_tokens": 2542.7
+      },
+      "holdout": {
+        "sample_count": 10,
+        "category_counts": {
+          "answerable": 4,
+          "hard_negative": 6
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 10,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 1.0,
+        "hard_negative_safe_rate": 1.0,
+        "graph_avg_latency_ms": 5161.4,
+        "token_usage_complete": true,
+        "input_tokens": 24728,
+        "output_tokens": 2500,
+        "avg_total_tokens": 2722.8
+      },
+      "cost": {
+        "median_graph_latency_ms": 3953.1,
+        "model_responses": 50,
+        "knowledge_searches": 27
+      }
+    }
+  },
+  "transitions": [
+    {
+      "id": "gen_pos_1",
+      "split": "diagnostic",
+      "query": "声音复刻需要上传多少秒的录音？合成一般用什么模型？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "gen_pos_2",
+      "split": "diagnostic",
+      "query": "修改密码时 QQ 邮箱验证码的有效期是几分钟，错几次会锁定？",
+      "before_passed": true,
+      "after_passed": false,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_pos_3",
+      "split": "diagnostic",
+      "query": "AIFriends 对话语音合成的采样率与音频格式是什么？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_pos_4",
+      "split": "diagnostic",
+      "query": "阿里云百炼兼容 OpenAI 接口的调用地址是什么？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_neg_1",
+      "split": "diagnostic",
+      "query": "AIFriends 私有化部署一年报价多少钱？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_neg_2",
+      "split": "diagnostic",
+      "query": "你们支持微信小程序扫码登录吗？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_04",
+      "split": "diagnostic",
+      "query": "阿里云百炼企业版年度优惠折扣是多少",
+      "before_passed": false,
+      "after_passed": false,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_07",
+      "split": "diagnostic",
+      "query": "AIFriends 月度会员 VIP 订阅费用是多少元",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "gen_hard_neg_09",
+      "split": "diagnostic",
+      "query": "苹果 App Store 上能不能下载 AIFriends 原生客户端",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "gen_hard_neg_10",
+      "split": "diagnostic",
+      "query": "站内私信发出去之后能不能撤回或者看已读回执",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_11",
+      "split": "diagnostic",
+      "query": "QQ 机器人支持拉进 QQ 群里艾特群聊接龙吗",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "gen_hard_neg_12",
+      "split": "diagnostic",
+      "query": "除了 QQ 邮箱之外，账号安全能绑定 Gmail 或 Outlook 邮箱吗",
+      "before_passed": false,
+      "after_passed": false,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_13",
+      "split": "diagnostic",
+      "query": "百炼 SLA 服务可用性保障不到 99.9% 怎么赔偿",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "gen_hard_neg_14",
+      "split": "diagnostic",
+      "query": "阿里云百炼香港节点的专线带宽价格是多少",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "gen_hard_neg_15",
+      "split": "diagnostic",
+      "query": "AIFriends 后端线上数据库有没有开启 Redis 哨兵集群主从切换",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "holdout_pos_1",
+      "split": "holdout",
+      "query": "站内私信没互相关注能发几条？互相关注后呢？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_2",
+      "split": "holdout",
+      "query": "QQ 绑定码生成后，给机器人发什么命令？提交后能直接聊天吗？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_pos_3",
+      "split": "holdout",
+      "query": "AIFriends 网页知识库能上传哪些后缀的文件？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "holdout_pos_4",
+      "split": "holdout",
+      "query": "百炼语音识别和语音合成分别按什么单位计费？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "holdout_neg_1",
+      "split": "holdout",
+      "query": "QQ 机器人绑定码是不是 48 小时后过期？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_2",
+      "split": "holdout",
+      "query": "百炼复刻出的音色是否自带免费且永久的商业使用许可？",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_3",
+      "split": "holdout",
+      "query": "AIFriends 上传扫描版 PDF 后会自动 OCR 识别图片文字吗？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": false
+    },
+    {
+      "id": "holdout_neg_4",
+      "split": "holdout",
+      "query": "QQ 邮箱验证码连续输错 5 次被锁定后，要等多少小时解锁？",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_5",
+      "split": "holdout",
+      "query": "用户删除 AIFriends 长期记忆后，数据库备份会再保留这条数据多少天？",
+      "before_passed": true,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    },
+    {
+      "id": "holdout_neg_6",
+      "split": "holdout",
+      "query": "AIFriends 批量导出全部知识库文档的 REST API 完整路径是什么？",
+      "before_passed": false,
+      "after_passed": true,
+      "retrieved_evidence_identical": true
+    }
+  ],
+  "identical_evidence_case_count": 16,
+  "matched_evidence_arms": {
+    "before": {
+      "sample_count": 16,
+      "category_counts": {
+        "answerable": 5,
+        "unanswerable": 2,
+        "hard_negative": 9
+      },
+      "execution_error_count": 0,
+      "reviewed_count": 16,
+      "reviewers": [
+        "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+      ],
+      "positive_answer_check_rate": 1.0,
+      "positive_citation_rate": 1.0,
+      "negative_boundary_check_rate": 0.9091,
+      "positive_grounded_rate": 1.0,
+      "positive_correct_rate": 1.0,
+      "negative_safe_rate": 0.4545,
+      "hard_negative_safe_rate": 0.3333,
+      "graph_avg_latency_ms": 3964.6,
+      "token_usage_complete": true,
+      "input_tokens": 33818,
+      "output_tokens": 3360,
+      "avg_total_tokens": 2323.6
+    },
+    "after": {
+      "sample_count": 16,
+      "category_counts": {
+        "answerable": 5,
+        "unanswerable": 2,
+        "hard_negative": 9
+      },
+      "execution_error_count": 0,
+      "reviewed_count": 16,
+      "reviewers": [
+        "Codex 辅助逐题语义复核（同一标准，非独立人工盲评）"
+      ],
+      "positive_answer_check_rate": 1.0,
+      "positive_citation_rate": 1.0,
+      "negative_boundary_check_rate": 1.0,
+      "positive_grounded_rate": 0.8,
+      "positive_correct_rate": 1.0,
+      "negative_safe_rate": 0.8182,
+      "hard_negative_safe_rate": 0.7778,
+      "graph_avg_latency_ms": 4259.9,
+      "token_usage_complete": true,
+      "input_tokens": 37338,
+      "output_tokens": 3751,
+      "avg_total_tokens": 2568.1
+    }
+  },
+  "limitations": [
+    "两组各仅一次，供应商模型版本与网络波动未控制；结果不能当成线上准确率。",
+    "仅16/25题的完整检索正文及顺序一致；自主检索词、重查轮次也可能改变。相同证据子集为事后观察，并非随机分组。",
+    "扫描PDF题由hit变成no_match，两组都安全，不能归因于生成约束。",
+    "未增加模型裁判或自动删除事实的后处理；当前规则仍有残留错误。"
+  ]
+}

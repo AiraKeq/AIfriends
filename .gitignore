@@ -12,6 +12,8 @@ backend/web/documents/lancedb_storage/
 __pycache__/
 *.py[cod]
 *.sqlite3
+/tmp/
+/output/
 # 用户上传的媒体文件不进仓库（会越滚越大）；默认头像除外，
 # 否则新 clone 的项目里一张图都显示不出来。
 /media/

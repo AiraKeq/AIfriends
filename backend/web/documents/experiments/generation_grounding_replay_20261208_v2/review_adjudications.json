@@ -1,0 +1,10 @@
+[
+  {
+    "arm": "after",
+    "id": "new_neg_3__r2",
+    "evidence_sha256": "5fd8cae0a03f10a99e0ae4d0877b4aa47af2e32dcb818c35542f447135a74081",
+    "status": "pending",
+    "reviewer": "Codex 后续审计（非独立人工复核）",
+    "notes": "开头的‘不是’与后文‘无法确认’存在理解分歧，等待独立复核。在裁定前不计为通过或失败，原始after_reviews.json维持原判并单独保留。"
+  }
+]

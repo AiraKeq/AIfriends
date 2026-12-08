@@ -3,7 +3,9 @@ import os
 from pathlib import Path
 
 from django.conf import settings
-from django.db.models import Avg, Count, Q, Sum
+from django.http import FileResponse
+from django.db import transaction
+from django.db.models import Avg, Count, Max, Q, Sum
 from django.utils.timezone import localtime, now
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -15,13 +17,47 @@ from web.documents.utils.insert_documents import (
     upsert_document_chunks,
 )
 from web.models.character import Character
-from web.models.knowledge import ChatTraceLog, KnowledgeDocument
+from web.models.knowledge import ChatTraceLog, KnowledgeDocument, KnowledgePublishLog
 from web.models.user import UserProfile
 from web.views.utils.photo import remove_old_photo
+from web.documents.utils.publication import serialize_knowledge_write
 
 ALLOWED_KNOWLEDGE_EXTS = {'.md', '.markdown', '.txt', '.pdf'}
 MAX_KNOWLEDGE_FILE_BYTES = 20 * 1024 * 1024
 VALID_SCOPES = {'exclusive', 'hybrid_global', 'global_only'}
+
+
+def _clean_archived_vectors(documents):
+    warnings = []
+    for document in documents:
+        try:
+            delete_document_chunks(str(document.pk))
+        except Exception:
+            warning = f'v{document.version}旧索引待清理（已从查询范围排除）'
+            KnowledgeDocument.objects.filter(pk=document.pk).update(error_message=warning)
+            warnings.append(warning)
+        else:
+            KnowledgeDocument.objects.filter(pk=document.pk).update(error_message='')
+    return warnings
+
+
+def _activate_version(document, chunk_count, operator, action):
+    siblings = KnowledgeDocument.objects.filter(version_group=document.version_group).exclude(pk=document.pk)
+    archived = list(siblings.filter(is_active=True))
+    with transaction.atomic():
+        siblings.update(is_active=False)
+        document.is_active = True
+        document.chunk_count = chunk_count
+        document.status = 'indexed'
+        document.error_message = ''
+        document.update_time = now()
+        document.save(update_fields=['is_active', 'chunk_count', 'status', 'error_message', 'update_time'])
+        log = KnowledgePublishLog.objects.create(
+            operator=operator, character=document.character, action=action, source_name=document.source_name,
+            version=document.version, chunk_count=chunk_count,
+            detail=f'{"发布" if action == "upload" else "回滚"} v{document.version}；归档旧版 {", ".join(str(d.version) for d in archived) or "无"}',
+        )
+    return archived, log
 
 
 def _serialize_doc(doc: KnowledgeDocument) -> dict:
@@ -32,6 +68,9 @@ def _serialize_doc(doc: KnowledgeDocument) -> dict:
         'file_type': doc.file_type,
         'file_size': doc.file_size,
         'chunk_count': doc.chunk_count,
+        'version_group': doc.version_group,
+        'version': doc.version,
+        'is_active': doc.is_active,
         'status': doc.status,
         'error_message': doc.error_message,
         'character_id': doc.character_id,
@@ -39,6 +78,27 @@ def _serialize_doc(doc: KnowledgeDocument) -> dict:
         'is_global': doc.character_id is None,
         'owner_username': doc.owner.user.username,
         'update_time': localtime(doc.update_time).strftime('%Y-%m-%d %H:%M'),
+    }
+
+
+def _serialize_publish_log(log: KnowledgePublishLog) -> dict:
+    action_labels = {
+        'upload': '上传版本',
+        'rollback': '回滚启用',
+        'delete': '删除文档',
+        'rebuild': '全量重建',
+    }
+    return {
+        'id': log.id,
+        'action': log.action,
+        'action_label': action_labels.get(log.action, log.action),
+        'source_name': log.source_name,
+        'version': log.version,
+        'chunk_count': log.chunk_count,
+        'character_name': log.character.name if log.character_id else '全局公共知识库',
+        'operator': log.operator.user.username if log.operator_id else '系统脚本',
+        'detail': log.detail,
+        'create_time': localtime(log.create_time).strftime('%m-%d %H:%M'),
     }
 
 
@@ -75,7 +135,11 @@ class KnowledgeDocumentListView(APIView):
                 character = Character.objects.filter(pk=character_id, author=user_profile).first()
             if character is None:
                 return Response({'result': '角色不存在或无权限'}, status=status.HTTP_404_NOT_FOUND)
-            docs = KnowledgeDocument.objects.select_related('character', 'owner__user').filter(character=character)
+            docs = (
+                KnowledgeDocument.objects.select_related('character', 'owner__user')
+                .filter(character=character)
+                .order_by('-is_active', '-version', '-id')
+            )
             return Response({
                 'result': 'success',
                 'is_admin': bool(request.user.is_superuser),
@@ -89,20 +153,25 @@ class KnowledgeDocumentListView(APIView):
 
         if request.user.is_superuser:
             docs_qs = KnowledgeDocument.objects.select_related('character', 'owner__user').all()
+            logs_qs = KnowledgePublishLog.objects.select_related('character', 'operator__user').all()[:20]
         else:
             docs_qs = KnowledgeDocument.objects.select_related('character', 'owner__user').filter(
                 Q(owner=user_profile) | Q(character__isnull=True)
             )
+            logs_qs = KnowledgePublishLog.objects.select_related('character', 'operator__user').filter(
+                Q(operator=user_profile) | Q(character__isnull=True)
+            )[:20]
 
         my_chars = (
             Character.objects.filter(author=user_profile)
-            .annotate(doc_count=Count('knowledge_documents'))
+            .annotate(doc_count=Count('knowledge_documents', filter=Q(knowledge_documents__is_active=True)))
             .order_by('-id')
         )
         return Response({
             'result': 'success',
             'is_admin': bool(request.user.is_superuser),
-            'documents': [_serialize_doc(d) for d in docs_qs],
+            'documents': [_serialize_doc(d) for d in docs_qs.order_by('-is_active', '-update_time', '-id')],
+            'publish_logs': [_serialize_publish_log(lg) for lg in logs_qs],
             'builtin_documents': _list_builtin_docs(),
             'characters': [
                 {
@@ -121,6 +190,7 @@ class KnowledgeDocumentUploadView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @serialize_knowledge_write
     def post(self, request):
         user_profile = UserProfile.objects.filter(user=request.user).first()
         if user_profile is None:
@@ -153,6 +223,12 @@ class KnowledgeDocumentUploadView(APIView):
             )
 
         title = (request.data.get('title') or '').strip()[:200] or Path(orig_name).stem[:200] or orig_name
+        char_scope = str(character.id) if character else 'global'
+        version_group = f'{char_scope}:{orig_name[:200]}'[:255]
+        prev_qs = KnowledgeDocument.objects.filter(version_group=version_group)
+        max_ver = prev_qs.aggregate(Max('version'))['version__max'] or 0
+        next_version = int(max_ver) + 1
+
         doc = KnowledgeDocument.objects.create(
             owner=user_profile,
             character=character,
@@ -161,10 +237,12 @@ class KnowledgeDocumentUploadView(APIView):
             file=uploaded_file,
             file_type=ext.lstrip('.'),
             file_size=uploaded_file.size,
+            version_group=version_group,
+            version=next_version,
+            is_active=False,
             status='pending',
         )
 
-        char_scope = str(character.id) if character else 'global'
         try:
             chunk_count = upsert_document_chunks(
                 file_path=Path(doc.file.path),
@@ -177,15 +255,101 @@ class KnowledgeDocumentUploadView(APIView):
             doc.delete()
             return Response({'result': f'文档解析或向量入库失败：{exc}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        doc.chunk_count = chunk_count
-        doc.status = 'indexed'
-        doc.update_time = now()
-        doc.save(update_fields=['chunk_count', 'status', 'update_time'])
+        # 向量准备完成后，数据库事务一次切换可见版本；旧向量清理不参与激活。
+        try:
+            archived, log = _activate_version(doc, chunk_count, user_profile, 'upload')
+        except Exception:
+            KnowledgeDocument.objects.filter(pk=doc.pk).update(status='failed', error_message='发布切换失败，未激活')
+            return Response({'result': '发布切换失败，旧版本仍可查询，请稍后重试'}, status=503)
+        warnings = _clean_archived_vectors(archived)
+        if warnings:
+            log.detail = (log.detail + '；' + '；'.join(warnings))[:500]
+            log.save(update_fields=['detail'])
 
         return Response({
             'result': 'success',
             'document': _serialize_doc(doc),
+            'warnings': warnings,
         }, status=status.HTTP_201_CREATED)
+
+
+class KnowledgeDocumentDownloadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, document_id):
+        document = KnowledgeDocument.objects.select_related('owner__user', 'character__author__user').filter(pk=document_id).first()
+        if document is None or not (request.user.is_superuser or document.owner.user_id == request.user.id or
+                document.character_id and document.character.author.user_id == request.user.id):
+            return Response({'result': '文档不存在或无下载权限'}, status=404)
+        try:
+            response = FileResponse(document.file.open('rb'), as_attachment=True, filename=document.source_name)
+        except FileNotFoundError:
+            return Response({'result': '原文件不存在'}, status=404)
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+
+class KnowledgeDocumentRollbackView(APIView):
+    """POST /api/knowledge/documents/rollback/  {document_id}"""
+
+    permission_classes = [IsAuthenticated]
+
+    @serialize_knowledge_write
+    def post(self, request):
+        user_profile = UserProfile.objects.filter(user=request.user).first()
+        if user_profile is None:
+            return Response({'result': '用户资料不存在'}, status=status.HTTP_400_BAD_REQUEST)
+
+        doc_id = request.data.get('document_id')
+        if not doc_id:
+            return Response({'result': '缺少 document_id'}, status=status.HTTP_400_BAD_REQUEST)
+
+        target_doc = KnowledgeDocument.objects.select_related('character', 'owner__user').filter(pk=doc_id).first()
+        if target_doc is None:
+            return Response({'result': '历史版本文档不存在'}, status=status.HTTP_404_NOT_FOUND)
+
+        is_owner = target_doc.owner.user_id == request.user.id or (
+            target_doc.character_id and target_doc.character.author.user_id == request.user.id
+        )
+        if not (is_owner or request.user.is_superuser):
+            return Response({'result': '无权回滚该文档'}, status=status.HTTP_403_FORBIDDEN)
+
+        if target_doc.is_active:
+            return Response({'result': 'success', 'document': _serialize_doc(target_doc)})
+
+        try:
+            file_path = Path(target_doc.file.path)
+        except Exception:
+            file_path = None
+        if file_path is None or not file_path.exists():
+            return Response({'result': '该历史版本的原始文件已不存在，无法回滚'}, status=status.HTTP_400_BAD_REQUEST)
+
+        char_scope = str(target_doc.character_id) if target_doc.character_id else 'global'
+        try:
+            chunk_count = upsert_document_chunks(
+                file_path=file_path,
+                source_name=target_doc.source_name,
+                character_id=char_scope,
+                doc_id=str(target_doc.id),
+            )
+        except Exception as exc:
+            return Response({'result': f'回滚重建切片失败：{exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        try:
+            archived, log = _activate_version(target_doc, chunk_count, user_profile, 'rollback')
+        except Exception:
+            return Response({'result': '回滚切换失败，原生效版本仍可查询，请稍后重试'}, status=503)
+        warnings = _clean_archived_vectors(archived)
+        if warnings:
+            log.detail = (log.detail + '；' + '；'.join(warnings))[:500]
+            log.save(update_fields=['detail'])
+
+        return Response({
+            'result': 'success',
+            'document': _serialize_doc(target_doc),
+            'warnings': warnings,
+        })
 
 
 class KnowledgeDocumentDeleteView(APIView):
@@ -193,6 +357,7 @@ class KnowledgeDocumentDeleteView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @serialize_knowledge_write
     def post(self, request):
         doc_id = request.data.get('document_id')
         if not doc_id:
@@ -208,10 +373,22 @@ class KnowledgeDocumentDeleteView(APIView):
         if not (is_owner or request.user.is_superuser):
             return Response({'result': '无权删除该文档'}, status=status.HTTP_403_FORBIDDEN)
 
-        try:
-            delete_document_chunks(str(doc.id))
-        except Exception as exc:
-            return Response({'result': f'清理检索索引失败：{exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        if doc.is_active:
+            try:
+                delete_document_chunks(str(doc.id))
+            except Exception as exc:
+                return Response({'result': f'清理检索索引失败：{exc}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        user_profile = UserProfile.objects.filter(user=request.user).first()
+        KnowledgePublishLog.objects.create(
+            operator=user_profile,
+            character=doc.character,
+            action='delete',
+            source_name=doc.source_name,
+            version=doc.version,
+            chunk_count=doc.chunk_count,
+            detail=f'删除{"生效" if doc.is_active else "历史"}版本 v{doc.version}',
+        )
 
         remove_old_photo(doc.file)
         doc.delete()
@@ -262,12 +439,15 @@ def _load_eval_report_summary() -> dict | None:
                 'rejection_acc': m.get('rejection_acc', 0),
                 'neg_rejected': m.get('neg_rejected', ''),
                 'overall_acc': m.get('overall_acc', 0),
-                'avg_latency_ms': m.get('avg_latency_ms', 0),
+                'avg_latency_ms': m.get('retrieval_avg_latency_ms', m.get('avg_latency_ms', 0)),
+                'retrieval_avg_latency_ms': m.get('retrieval_avg_latency_ms', m.get('avg_latency_ms', 0)),
             }
         return {
+            'dataset_size': raw.get('dataset_size', 0),
             'modes': compact_modes,
             'closed_loop': raw.get('closed_loop'),
-            'real_llm_smoke': raw.get('real_llm_smoke'),
+            'generation_eval': raw.get('generation_eval'),
+            'generation_replay_eval': raw.get('generation_replay_eval'),
         }
     except Exception:
         return None
@@ -285,14 +465,15 @@ class ObservabilityOverviewView(APIView):
         else:
             qs = ChatTraceLog.objects.select_related('character', 'user__user').filter(user__user=request.user)
 
-        total_turns = qs.count()
-        kb_qs = qs.exclude(kb_status='')
+        chat_qs = qs.filter(stage='chat')
+        total_turns = chat_qs.count()
+        kb_qs = chat_qs.exclude(kb_status='')
         kb_calls = kb_qs.count()
-        kb_hits = kb_qs.filter(kb_status='hit').count()
+        kb_hits = kb_qs.filter(kb_status__in=['hit', 'partial', 'partial_error']).count()
         kb_no_match = kb_qs.filter(kb_status='no_match').count()
-        kb_errors = kb_qs.filter(kb_status='error').count()
+        kb_errors = kb_qs.filter(kb_status__in=['error', 'partial_error']).count()
+        kb_partial = kb_qs.filter(kb_status__in=['partial', 'partial_error']).count()
         agg = qs.aggregate(
-            avg_latency=Avg('latency_ms'),
             sum_tokens=Sum('total_tokens'),
         )
         interrupted_count = qs.filter(interrupted=True).count()
@@ -318,6 +499,10 @@ class ObservabilityOverviewView(APIView):
                 'username': row.user.user.username,
                 'character_name': row.character.name if row.character_id else '已删除角色',
                 'channel': row.channel,
+                'turn_id': str(row.turn_id or ''), 'stage': row.stage, 'status': row.status,
+                'usage_complete': row.usage_complete, 'model_responses': row.model_responses,
+                'responses_with_usage': row.responses_with_usage, 'timings': row.timings,
+                'kb_references': row.kb_references,
                 'user_query': row.user_query,
                 'tool_calls': row.tool_calls or [],
                 'kb_status': row.kb_status,
@@ -340,6 +525,7 @@ class ObservabilityOverviewView(APIView):
             'langfuse': {
                 'sdk_installed': sdk_installed,
                 'configured': bool(langfuse_public and langfuse_secret),
+                'delivery_verified': False,
                 'host': langfuse_host,
             },
             'summary': {
@@ -348,9 +534,12 @@ class ObservabilityOverviewView(APIView):
                 'kb_hits': kb_hits,
                 'kb_no_match': kb_no_match,
                 'kb_errors': kb_errors,
+                'kb_partial': kb_partial,
                 'kb_hit_rate': round(kb_hits / kb_calls, 4) if kb_calls else 0.0,
-                'avg_latency_ms': round(float(agg['avg_latency'] or 0), 1),
+                'avg_latency_ms': round(float(chat_qs.aggregate(value=Avg('latency_ms'))['value'] or 0), 1),
                 'total_tokens': int(agg['sum_tokens'] or 0),
+                'usage_incomplete_stages': qs.exclude(usage_complete=True).count(),
+                'total_stages': qs.count(),
                 'interrupted_count': interrupted_count,
             },
             'recent_traces': recent,

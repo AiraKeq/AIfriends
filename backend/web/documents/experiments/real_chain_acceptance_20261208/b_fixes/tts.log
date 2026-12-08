@@ -1,0 +1,37 @@
+20:26:02 generate start friend=25
+20:26:02 tts worker start voice=longanyang
+20:26:02 tts route: voice=longanyang dashscope=True has_key=True
+20:26:04 dashscope connected task=0448e200 model=cosyvoice-v3-flash
+20:26:08 generate start friend=26
+20:26:08 tts worker start voice=longanyang
+20:26:08 tts route: voice=longanyang dashscope=True has_key=True
+20:26:09 dashscope connected task=74d2eb70 model=cosyvoice-v3-flash
+20:26:13 generate start friend=27
+20:26:13 tts worker start voice=longanyang
+20:26:13 tts route: voice=longanyang dashscope=True has_key=True
+20:26:15 dashscope connected task=4c6f375a model=cosyvoice-v3-flash
+20:26:38 dashscope done, audio_frames=341
+20:26:40 generate start friend=29
+20:26:40 tts worker start voice=longanyang
+20:26:40 generate start friend=31
+20:26:40 tts worker start voice=longanyang
+20:26:40 generate start friend=30
+20:26:40 tts worker start voice=longanyang
+20:26:40 tts route: voice=longanyang dashscope=True has_key=True
+20:26:40 tts route: voice=longanyang dashscope=True has_key=True
+20:26:40 generate start friend=28
+20:26:40 tts worker start voice=longanyang
+20:26:42 dashscope connected task=1f949ad7 model=cosyvoice-v3-flash
+20:26:42 dashscope connected task=b77d9bc8 model=cosyvoice-v3-flash
+20:26:49 dashscope done, audio_frames=45
+20:26:49 tts route: voice=longanyang dashscope=True has_key=True
+20:26:50 dashscope done, audio_frames=58
+20:26:50 tts route: voice=longanyang dashscope=True has_key=True
+20:26:51 dashscope connected task=53ca7d14 model=cosyvoice-v3-flash
+20:26:52 dashscope connected task=97f17c4b model=cosyvoice-v3-flash
+20:26:55 dashscope done, audio_frames=50
+20:26:56 dashscope done, audio_frames=58
+20:26:57 generate start friend=32
+20:26:57 tts worker start voice=longanyang
+20:26:57 tts route: voice=longanyang dashscope=True has_key=True
+20:26:58 dashscope connected task=0c54bfe3 model=cosyvoice-v3-flash

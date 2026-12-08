@@ -41,6 +41,9 @@ class KnowledgeDocument(models.Model):
     file_type = models.CharField(max_length=16, default='md')
     file_size = models.IntegerField(default=0)
     chunk_count = models.IntegerField(default=0)
+    version_group = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    is_active = models.BooleanField(default=True, db_index=True)
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default='pending')
     error_message = models.TextField(blank=True, default='')
     create_time = models.DateTimeField(default=now)
@@ -48,10 +51,53 @@ class KnowledgeDocument(models.Model):
 
     class Meta:
         ordering = ['-update_time', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['version_group', 'version'], condition=~models.Q(version_group=''), name='kb_group_version_unique'),
+            models.UniqueConstraint(fields=['version_group'], condition=models.Q(is_active=True) & ~models.Q(version_group=''), name='kb_group_active_unique'),
+        ]
 
     def __str__(self):
         scope = self.character.name if self.character_id else '全局公共'
-        return f'[{scope}] {self.title} ({self.status}, {self.chunk_count} chunks)'
+        state = '生效' if self.is_active else '历史'
+        return f'[{scope}] {self.title} v{self.version}({state}, {self.chunk_count} chunks)'
+
+
+class KnowledgePublishLog(models.Model):
+    """知识库发布、版本回滚与全量重建审计记录。"""
+
+    ACTION_CHOICES = (
+        ('upload', '上传新版本'),
+        ('rollback', '回滚历史版本'),
+        ('delete', '删除文档'),
+        ('rebuild', '全量重建索引'),
+    )
+
+    operator = models.ForeignKey(
+        UserProfile,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='knowledge_publish_logs',
+    )
+    character = models.ForeignKey(
+        Character,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='knowledge_publish_logs',
+    )
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES)
+    source_name = models.CharField(max_length=200, blank=True, default='')
+    version = models.PositiveIntegerField(default=1)
+    chunk_count = models.IntegerField(default=0)
+    detail = models.CharField(max_length=500, blank=True, default='')
+    create_time = models.DateTimeField(default=now)
+
+    class Meta:
+        ordering = ['-create_time', '-id']
+
+    def __str__(self):
+        return f'{self.action} {self.source_name} v{self.version} ({self.chunk_count} chunks)'
 
 
 class ChatTraceLog(models.Model):
@@ -77,6 +123,14 @@ class ChatTraceLog(models.Model):
         related_name='trace_logs',
     )
     channel = models.CharField(max_length=16, default='web')
+    turn_id = models.UUIDField(null=True, blank=True, db_index=True)
+    stage = models.CharField(max_length=16, default='chat')
+    status = models.CharField(max_length=16, default='completed')
+    usage_complete = models.BooleanField(null=True, default=None)
+    model_responses = models.PositiveIntegerField(default=0)
+    responses_with_usage = models.PositiveIntegerField(default=0)
+    timings = models.JSONField(default=dict, blank=True)
+    kb_references = models.JSONField(default=list, blank=True)
     user_query = models.CharField(max_length=500)
     tool_calls = models.JSONField(default=list, blank=True)
     kb_status = models.CharField(max_length=20, blank=True, default='')

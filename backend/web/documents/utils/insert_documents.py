@@ -21,6 +21,7 @@ from pypdf import PdfReader
 
 from web.documents.utils.custom_embeddings import CustomEmbeddings
 from web.documents.utils.retriever import clear_retrieval_caches
+from web.documents.utils.publication import serialize_knowledge_write
 
 DOCS_SUBDIR = Path('web') / 'documents'
 TABLE_NAME = 'my_knowledge_base'
@@ -156,22 +157,22 @@ def _load_builtin_chunks() -> tuple[int, list[Document]]:
 
 
 def _load_db_document_chunks() -> tuple[int, list[Document]]:
-    """如 Django 数据库已初始化，一并加载网页端上传的 KnowledgeDocument。"""
+    """如 Django 数据库已初始化，仅加载网页端上传且处于激活版本（is_active=True）的文档。"""
     try:
         from web.models.knowledge import KnowledgeDocument
-        docs = list(KnowledgeDocument.objects.select_related('character').all())
-    except Exception:
-        return 0, []
+        docs = list(KnowledgeDocument.objects.select_related('character').filter(is_active=True, status='indexed'))
+    except Exception as exc:
+        raise RuntimeError('无法读取已发布文档，已取消重建') from exc
 
     chunks: list[Document] = []
     loaded = 0
     for doc in docs:
         try:
             file_path = Path(doc.file.path)
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f'已发布文档{doc.pk}无法读取文件路径') from exc
         if not file_path.exists():
-            continue
+            raise FileNotFoundError(f'已发布文档{doc.pk}的原文件缺失，已取消重建')
         char_scope = str(doc.character_id) if doc.character_id else 'global'
         try:
             doc_chunks = parse_document_to_chunks(
@@ -180,8 +181,8 @@ def _load_db_document_chunks() -> tuple[int, list[Document]]:
                 character_id=char_scope,
                 doc_id=str(doc.id),
             )
-        except Exception:
-            continue
+        except Exception as exc:
+            raise RuntimeError(f'已发布文档{doc.pk}解析失败，已取消重建') from exc
         loaded += 1
         chunks.extend(doc_chunks)
     return loaded, chunks
@@ -200,6 +201,19 @@ def _sql_quote(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def _embedded_rows(chunks, embeddings):
+    import hashlib
+    texts = [chunk.page_content for chunk in chunks]
+    vectors = embeddings.embed_documents(texts)
+    if len(vectors) != len(chunks):
+        raise ValueError('向量数量与片段数量不一致')
+    return [{
+        'id': hashlib.sha256(f'{chunk.metadata["doc_id"]}:{index}:{chunk.page_content}'.encode('utf-8')).hexdigest(),
+        'vector': vector, 'text': chunk.page_content, 'metadata': chunk.metadata,
+    } for index, (chunk, vector) in enumerate(zip(chunks, vectors))]
+
+
+@serialize_knowledge_write
 def upsert_document_chunks(
     file_path: Path,
     source_name: str,
@@ -220,33 +234,26 @@ def upsert_document_chunks(
 
     table_names = set(db.table_names()) if hasattr(db, 'table_names') else set()
     if TABLE_NAME not in table_names:
-        insert_documents()
-        if str(doc_id).startswith('builtin:'):
-            return len(chunks)
-        # insert_documents 已包含当前 DB 文档，直接返回最新计数
+        insert_documents(extra_chunks=chunks)
         return len(chunks)
 
     table = db.open_table(TABLE_NAME)
     if not _has_scoped_schema(table):
-        insert_documents()
+        insert_documents(extra_chunks=chunks)
         return len(chunks)
 
-    if doc_id:
-        try:
-            table.delete(f'metadata.doc_id = {_sql_quote(doc_id)}')
-        except Exception:
-            pass
-
-    vector_db = LanceDB(
-        connection=db,
-        embedding=embeddings,
-        table_name=TABLE_NAME,
-    )
-    vector_db.add_documents(chunks)
+    if not doc_id:
+        raise ValueError('增量发布必须提供文档标识')
+    rows = _embedded_rows(chunks, embeddings)
+    # 一个Lance提交内替换该文档；embedding失败或merge失败都不先删除旧片段。
+    table.merge_insert('id').when_matched_update_all().when_not_matched_insert_all().when_not_matched_by_source_delete(
+        f'metadata.doc_id = {_sql_quote(doc_id)}',
+    ).execute(rows)
     clear_retrieval_caches()
     return len(chunks)
 
 
+@serialize_knowledge_write
 def delete_document_chunks(doc_id: str):
     """从 LanceDB 热删除指定 doc_id 的全部片段并刷新检索缓存。"""
     if not doc_id:
@@ -264,6 +271,7 @@ def delete_document_chunks(doc_id: str):
     clear_retrieval_caches()
 
 
+@serialize_knowledge_write
 def delete_character_chunks(character_id: int):
     """删除某角色对应的全部专属向量片段并刷新缓存。"""
     if not character_id:
@@ -281,11 +289,15 @@ def delete_character_chunks(character_id: int):
     clear_retrieval_caches()
 
 
-def insert_documents():
+@serialize_knowledge_write
+def insert_documents(*, extra_chunks=None):
     """全量重建知识库（内置 raw/ 文档 + 数据库已上传文档）。"""
     builtin_files, builtin_chunks = _load_builtin_chunks()
     db_files, db_chunks = _load_db_document_chunks()
     chunks = builtin_chunks + db_chunks
+    if extra_chunks:
+        replaced_ids = {chunk.metadata['doc_id'] for chunk in extra_chunks}
+        chunks = [chunk for chunk in chunks if chunk.metadata['doc_id'] not in replaced_ids] + list(extra_chunks)
     if not chunks:
         raise FileNotFoundError(f'没有找到任何可入库文档：{_docs_dir() / "raw"}')
 
@@ -295,21 +307,25 @@ def insert_documents():
     storage_dir = _docs_dir() / 'lancedb_storage'
     storage_dir.mkdir(parents=True, exist_ok=True)
     db = lancedb.connect(str(storage_dir))
-    try:
-        db.drop_table(TABLE_NAME)
-    except Exception:
-        pass
-    vector_db = LanceDB.from_documents(
-        documents=chunks,
-        embedding=embeddings,
-        connection=db,
-        table_name=TABLE_NAME,
-        mode='create',
-    )
+    rows = _embedded_rows(chunks, embeddings)
+    # 本地LanceDB overwrite在新版本提交后才切换；不先drop旧表。
+    table = db.create_table(TABLE_NAME, data=rows, mode='overwrite')
     clear_retrieval_caches()
-    print(f'已写入 {vector_db._table.count_rows()} 行')
+    total_rows = table.count_rows()
+    print(f'已写入 {total_rows} 行')
     for chunk in chunks[:3]:
         print('  样例:', chunk.metadata, '|', chunk.page_content[:40].replace('\n', ' '))
+    try:
+        from web.models.knowledge import KnowledgePublishLog
+        KnowledgePublishLog.objects.create(
+            action='rebuild',
+            source_name='全库索引',
+            version=1,
+            chunk_count=total_rows,
+            detail=f'内置 {builtin_files} 份 + 启用上传 {db_files} 份',
+        )
+    except Exception:
+        pass
 
 
 if __name__ == '__main__':

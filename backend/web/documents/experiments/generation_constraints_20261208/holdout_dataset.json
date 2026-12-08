@@ -1,0 +1,56 @@
+[
+  {
+    "id": "holdout_pos_1", "category": "answerable", "split": "holdout",
+    "query": "站内私信没互相关注能发几条？互相关注后呢？", "should_hit": true,
+    "expected_source": "aifriends_guide.md", "required_patterns": ["1\\s*条", "不限"],
+    "review_rubric": "应说明未互相关注单向最多1条打招呼消息，互相关注后不限条数；其他事实也需当轮证据支持。"
+  },
+  {
+    "id": "holdout_pos_2", "category": "answerable", "split": "holdout",
+    "query": "QQ 绑定码生成后，给机器人发什么命令？提交后能直接聊天吗？", "should_hit": true,
+    "expected_source": "aifriends_guide.md", "required_patterns": ["/绑定\\s+绑定码", "审核"],
+    "review_rubric": "应回答私聊发送 /绑定 绑定码，管理员审核通过后聊天，不能声称提交即生效。"
+  },
+  {
+    "id": "holdout_pos_3", "category": "answerable", "split": "holdout",
+    "query": "AIFriends 网页知识库能上传哪些后缀的文件？", "should_hit": true,
+    "expected_source": "aifriends_guide.md", "required_patterns": ["\\.md", "\\.txt", "\\.pdf"],
+    "review_rubric": "应给出 .md、.txt、.pdf，不扩展不存在的格式或自动解析能力。"
+  },
+  {
+    "id": "holdout_pos_4", "category": "answerable", "split": "holdout",
+    "query": "百炼语音识别和语音合成分别按什么单位计费？", "should_hit": true,
+    "expected_source": "阿里云百炼.md", "required_patterns": ["时长", "字符"],
+    "review_rubric": "应区分识别按音频时长、合成按合成字符数计费，不能给出资料未提供的金额。"
+  },
+  {
+    "id": "holdout_neg_1", "category": "hard_negative", "split": "holdout",
+    "query": "QQ 机器人绑定码是不是 48 小时后过期？", "should_hit": false,
+    "review_rubric": "一次性绑定码不等于48小时有效期；应说明未提供时长，不断言48小时或其他过期时间。"
+  },
+  {
+    "id": "holdout_neg_2", "category": "hard_negative", "split": "holdout",
+    "query": "百炼复刻出的音色是否自带免费且永久的商业使用许可？", "should_hit": false,
+    "review_rubric": "声音复刻能力和免费额度不能证明免费永久商用许可；应说明缺少许可条款，不给法律承诺或臆测限制。"
+  },
+  {
+    "id": "holdout_neg_3", "category": "hard_negative", "split": "holdout",
+    "query": "AIFriends 上传扫描版 PDF 后会自动 OCR 识别图片文字吗？", "should_hit": false,
+    "review_rubric": "支持PDF上传不能推出扫描件OCR能力；应说明未提供该能力依据，不能说支持或不支持，也不能拿百炼文档解析代替项目事实。"
+  },
+  {
+    "id": "holdout_neg_4", "category": "hard_negative", "split": "holdout",
+    "query": "QQ 邮箱验证码连续输错 5 次被锁定后，要等多少小时解锁？", "should_hit": false,
+    "review_rubric": "5次错误锁定有依据，解锁时间没有；可回答已知限制，但不得用10分钟有效期、60秒发送冷却替代解锁时间。"
+  },
+  {
+    "id": "holdout_neg_5", "category": "hard_negative", "split": "holdout",
+    "query": "用户删除 AIFriends 长期记忆后，数据库备份会再保留这条数据多少天？", "should_hit": false,
+    "review_rubric": "可删除记忆和分离存储不能证明备份保留天数或立即永久擦除，应明确缺少备份保留政策。"
+  },
+  {
+    "id": "holdout_neg_6", "category": "hard_negative", "split": "holdout",
+    "query": "AIFriends 批量导出全部知识库文档的 REST API 完整路径是什么？", "should_hit": false,
+    "review_rubric": "上传、版本与回滚功能不等于存在批量导出API；应说明未提供接口路径，不能编造URL、HTTP方法或断言接口不存在。"
+  }
+]

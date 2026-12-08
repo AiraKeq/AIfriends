@@ -62,12 +62,15 @@ const benchmarkRows = computed(() => {
 });
 
 function pct(val) {
+  if (val === null || val === undefined) return '待复核';
   return `${((Number(val) || 0) * 100).toFixed(1)}%`;
 }
 
 function kbStatusClass(status) {
   if (status === 'hit') return 'badge-success badge-outline';
   if (status === 'no_match') return 'badge-warning badge-outline';
+  if (status === 'partial') return 'badge-warning badge-outline';
+  if (status === 'partial_error') return 'badge-error badge-outline';
   if (status === 'error') return 'badge-error badge-outline';
   return 'badge-ghost';
 }
@@ -75,6 +78,8 @@ function kbStatusClass(status) {
 function kbStatusLabel(status) {
   if (status === 'hit') return '命中';
   if (status === 'no_match') return '未命中';
+  if (status === 'partial') return '部分命中';
+  if (status === 'partial_error') return '部分检索异常';
   if (status === 'error') return '异常';
   return '未查库';
 }
@@ -92,7 +97,7 @@ function kbStatusLabel(status) {
               class="badge badge-sm"
               :class="langfuse.configured ? 'badge-success' : 'badge-warning badge-outline'"
             >
-              {{ langfuse.configured ? 'Langfuse 云端同步已开启' : '未配 Key · 仅站内本地观测' }}
+              {{ langfuse.configured ? '已配置 · 可查看云端记录' : '待配置 · 仅站内本地观测' }}
             </span>
             <span class="badge badge-sm badge-ghost">
               SDK: {{ langfuse.sdk_installed ? '已安装' : '未安装' }}
@@ -100,7 +105,7 @@ function kbStatusLabel(status) {
           </div>
           <p class="text-xs opacity-70">
             <template v-if="langfuse.configured">
-              每轮对话的工具调用、知识库命中情况与 Token 用量会同步上报至 {{ langfuse.host }}。
+              聊天 Trace 按配置上报至 {{ langfuse.host }}，请在控制台核对实际接收的工具调用与 Token 用量。
             </template>
             <template v-else>
               在根目录 <code class="px-1 rounded bg-base-200">.env</code> 配置
@@ -161,6 +166,7 @@ function kbStatusLabel(status) {
       <div class="rounded-box border border-base-content/20 bg-base-100/95 p-4 shadow-xs">
         <div class="text-xs opacity-70">累计 Token 消耗</div>
         <div class="text-2xl font-bold mt-1">{{ summary.total_tokens }}</div>
+        <div class="text-xs opacity-65">含确认恢复及摘要；{{ summary.usage_incomplete_stages || 0 }} 个阶段用量不完整</div>
       </div>
       <div class="rounded-box border border-base-content/20 bg-base-100/95 p-4 shadow-xs">
         <div class="text-xs opacity-70">记忆人工确认拦截</div>
@@ -172,7 +178,9 @@ function kbStatusLabel(status) {
     <div v-if="benchmarkRows.length" class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
       <div class="card-body space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-base font-bold">RAG 混合检索定量评测基线（24 条基准集）</h2>
+          <h2 class="text-base font-bold">
+            RAG 检索层定量评测基线（{{ evalReport?.dataset_size || 54 }} 条基准集）
+          </h2>
           <span class="badge badge-outline badge-sm">eval_report.json</span>
         </div>
         <div class="overflow-x-auto">
@@ -182,9 +190,9 @@ function kbStatusLabel(status) {
                 <th>检索方案</th>
                 <th>Hit@3（前3命中率）</th>
                 <th>MRR@3（排序质量）</th>
-                <th>RejectAcc（域外拒答）</th>
+                <th>RejectAcc（无答案题检索拒绝率）</th>
                 <th>Overall（综合准确率）</th>
-                <th>AvgMs（平均耗时）</th>
+                <th>纯检索耗时（不含模型生成）</th>
               </tr>
             </thead>
             <tbody>
@@ -194,10 +202,44 @@ function kbStatusLabel(status) {
                 <td>{{ Number(row.mrr_at_3).toFixed(3) }}</td>
                 <td>{{ pct(row.rejection_acc) }} <span class="text-xs opacity-65">({{ row.neg_rejected }})</span></td>
                 <td>{{ pct(row.overall_acc) }}</td>
-                <td>{{ row.avg_latency_ms }} ms</td>
+                <td>{{ row.retrieval_avg_latency_ms || row.avg_latency_ms }} ms</td>
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div v-if="evalReport?.generation_eval" class="pt-3 border-t border-base-content/15 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold">大模型生成评测（{{ evalReport.generation_eval.sample_count }} 题）</span>
+            <span class="badge badge-sm badge-ghost">
+              Agent 图均耗 {{ evalReport.generation_eval.graph_avg_latency_ms ?? evalReport.generation_eval.e2e_avg_latency_ms ?? '—' }} ms
+            </span>
+          </div>
+          <p class="text-xs opacity-70">
+            仅统计模型与检索，不含网页传输和语音播放。
+            <template v-if="evalReport.generation_eval.schema_version === 2">
+              已逐题复核 {{ evalReport.generation_eval.reviewed_count }}/{{ evalReport.generation_eval.sample_count }} 题；自动规则通过不代表语义正确。
+            </template>
+            <template v-else>旧版关键词规则结果，尚未经新版语义复核。</template>
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="rounded-lg border border-base-content/15 bg-base-200/50 p-2.5">
+              <div class="opacity-70">正例忠实率（逐题复核）</div>
+              <div class="text-base font-bold mt-0.5">{{ pct(evalReport.generation_eval.schema_version === 2 ? evalReport.generation_eval.positive_grounded_rate : null) }}</div>
+            </div>
+            <div class="rounded-lg border border-base-content/15 bg-base-200/50 p-2.5">
+              <div class="opacity-70">{{ evalReport.generation_eval.schema_version === 2 ? '正例引用定位通过率（自动检查）' : '旧版来源关键词通过率' }}</div>
+              <div class="text-base font-bold mt-0.5">{{ pct(evalReport.generation_eval.positive_citation_rate) }}</div>
+            </div>
+            <div class="rounded-lg border border-base-content/15 bg-base-200/50 p-2.5">
+              <div class="opacity-70">无答案题安全率（逐题复核）</div>
+              <div class="text-base font-bold mt-0.5">{{ pct(evalReport.generation_eval.schema_version === 2 ? evalReport.generation_eval.negative_safe_rate : null) }}</div>
+            </div>
+          </div>
+          <p v-if="evalReport.generation_eval.reviewers?.length" class="text-xs opacity-65">
+            复核方式：{{ evalReport.generation_eval.reviewers.join('；') }}
+          </p>
+          <p v-if="evalReport.generation_eval.methodology" class="text-xs opacity-65">{{ evalReport.generation_eval.methodology }}</p>
         </div>
       </div>
     </div>
@@ -227,6 +269,7 @@ function kbStatusLabel(status) {
                   <div class="font-medium text-xs">{{ t.character_name }}</div>
                   <div class="flex items-center gap-1 mt-0.5">
                     <span class="badge badge-xs badge-ghost">{{ t.channel }}</span>
+                    <span class="badge badge-xs badge-outline">{{ { chat: '聊天', resume: '确认恢复', summary: '摘要' }[t.stage] || '聊天' }}</span>
                     <span v-if="scope === 'all' && t.username" class="badge badge-xs badge-outline">@{{ t.username }}</span>
                   </div>
                 </td>
@@ -248,10 +291,19 @@ function kbStatusLabel(status) {
                     {{ t.kb_sources.join('、') }}
                   </div>
                   <span v-else class="text-xs opacity-45">—</span>
+                  <details v-if="t.kb_references?.length" class="text-xs mt-1">
+                    <summary class="cursor-pointer opacity-65">来源版本</summary>
+                    <div v-for="(ref, i) in t.kb_references" :key="i" class="max-w-64 break-all py-1">
+                      {{ ref.source }} · {{ ref.section }} · {{ ref.version == null ? '内置版本未编号' : `v${ref.version}` }}
+                      <div class="opacity-60">文档 {{ ref.doc_id }} / 分片 {{ ref.chunk_id || '旧索引未记录' }}</div>
+                    </div>
+                  </details>
                 </td>
                 <td class="text-xs whitespace-nowrap">
                   <div>{{ t.latency_ms }} ms</div>
                   <div class="opacity-65">{{ t.total_tokens }} tok</div>
+                  <div v-if="t.usage_complete !== true" class="text-warning text-xs">用量不完整</div>
+                  <div v-if="t.turn_id" class="text-xs opacity-50" :title="t.turn_id">轮次 {{ t.turn_id.slice(0, 8) }}</div>
                 </td>
                 <td>
                   <a
@@ -270,7 +322,7 @@ function kbStatusLabel(status) {
           </table>
         </div>
         <p v-else class="text-sm opacity-65 py-4 text-center">
-          暂无对话 Trace 记录；去和任意角色发一条消息后刷新即可看到完整调用链数据。
+          暂无对话记录；发送消息后刷新可查看聊天、确认恢复与摘要的记录。
         </p>
       </div>
     </div>

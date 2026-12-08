@@ -1,0 +1,46 @@
+{
+  "reviewer": "Codex辅助复核，非独立盲评",
+  "heldout_cases": 12,
+  "positive_answer": {
+    "pass": 8,
+    "total": 9
+  },
+  "negative_boundary": {
+    "pass": 2,
+    "total": 2
+  },
+  "conflict_priority": {
+    "pass": 1,
+    "total": 1
+  },
+  "answer_success_all": {
+    "pass": 11,
+    "total": 12
+  },
+  "pending": [],
+  "limitations": [
+    "小样本合成题，不外推真实业务总体准确率。",
+    "来源格式与简洁性仍有瑕疵，11/12只是核心答案及边界结果，不是严格全回答忠实率。",
+    "a是修复前冻结验收；b是时序修复诊断，c是最终代码联合语音，分开保存。",
+    "全部语音为合成音频，未覆盖浏览器麦克风/VAD与Nginx实际传输。"
+  ],
+  "failures": [
+    {
+      "id": "h08",
+      "cause": "未召回维护与导出分片，未答出已有45秒事实；回答未捏造数值。"
+    },
+    {
+      "id": "long",
+      "cause": "宽泛多主题问题只召回接入分片，未覆盖任务与运维。",
+      "set": "diagnostic"
+    },
+    {
+      "id": "c4_4",
+      "cause": "供应商Throttling.RateQuota，文字完整、无音频；b加TTS并发上限后4/4收到音频。"
+    },
+    {
+      "id": "memory_False,memory_True",
+      "cause": "无正文TTS错误后重复等结束哨兵，110秒才超时；b复验2.36/2.98秒成功交付确认。"
+    }
+  ]
+}

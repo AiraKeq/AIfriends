@@ -195,7 +195,17 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    'DEFAULT_THROTTLE_CLASSES': ('web.throttling.EndpointThrottle',),
 }
+
+TRUSTED_PROXY_IPS = _env_list('TRUSTED_PROXY_IPS', default=['127.0.0.1', '::1'])
+API_THROTTLE_ENABLED = _env_bool('API_THROTTLE_ENABLED', default=True)
+API_THROTTLE_RATES = {
+    'anon': '120/min', 'user': '300/min', 'login_ip': '10/min', 'login_account': '30/hour',
+    'register_ip': '5/hour', 'captcha_ip': '20/min', 'chat_ip': '30/min', 'chat_user': '12/min',
+    'voice_ip': '30/min', 'voice_user': '12/min', 'upload_ip': '20/hour', 'upload_user': '10/hour',
+}
+REGISTRATION_CAPTCHA_REQUIRED = _env_bool('REGISTRATION_CAPTCHA_REQUIRED', default=True)
 
 #simpleJWT配置
 SIMPLE_JWT = {

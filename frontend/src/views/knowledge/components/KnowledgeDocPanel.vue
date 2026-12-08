@@ -7,6 +7,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  publishLogs: {
+    type: Array,
+    default: () => [],
+  },
   builtinDocuments: {
     type: Array,
     default: () => [],
@@ -111,6 +115,23 @@ async function handleDelete(docId) {
     }
   } catch (err) {
     errorMsg.value = err?.response?.data?.result || '删除失败';
+  }
+}
+
+async function handleRollback(docId) {
+  errorMsg.value = '';
+  statusMsg.value = '';
+  try {
+    const res = await api.post('/api/knowledge/documents/rollback/', { document_id: docId });
+    if (res.data.result === 'success') {
+      const doc = res.data.document;
+      statusMsg.value = `已回滚启用《${doc.source_name}》v${doc.version}（${doc.chunk_count} 个片段）`;
+      emit('refresh');
+    } else {
+      errorMsg.value = res.data.result || '回滚失败';
+    }
+  } catch (err) {
+    errorMsg.value = err?.response?.data?.result || '回滚失败';
   }
 }
 
@@ -264,6 +285,7 @@ function formatSize(bytes) {
               <tr>
                 <th>文档名称</th>
                 <th>归属角色</th>
+                <th>版本</th>
                 <th>格式</th>
                 <th>切片数</th>
                 <th>大小</th>
@@ -273,7 +295,7 @@ function formatSize(bytes) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="doc in filteredDocs" :key="doc.id">
+              <tr v-for="doc in filteredDocs" :key="doc.id" :class="{ 'opacity-65': !doc.is_active }">
                 <td>
                   <div class="font-medium max-w-52 truncate" :title="doc.source_name">{{ doc.title }}</div>
                   <div class="text-xs opacity-60 max-w-52 truncate">{{ doc.source_name }}</div>
@@ -283,16 +305,32 @@ function formatSize(bytes) {
                     {{ doc.character_name }}
                   </span>
                 </td>
+                <td>
+                  <span class="badge badge-xs" :class="doc.is_active ? 'badge-info badge-outline' : 'badge-ghost'">
+                    v{{ doc.version || 1 }}
+                  </span>
+                </td>
                 <td class="uppercase text-xs">{{ doc.file_type }}</td>
                 <td>{{ doc.chunk_count }}</td>
                 <td class="text-xs opacity-75">{{ formatSize(doc.file_size) }}</td>
                 <td>
-                  <span class="badge badge-xs badge-success badge-outline">
-                    {{ doc.status === 'indexed' ? '已入库' : doc.status }}
+                  <span
+                    class="badge badge-xs"
+                    :class="doc.is_active ? 'badge-success badge-outline' : 'badge-ghost'"
+                  >
+                    {{ doc.is_active ? '当前生效' : '历史快照' }}
                   </span>
                 </td>
                 <td class="text-xs opacity-70 whitespace-nowrap">{{ doc.update_time }}</td>
-                <td class="text-right">
+                <td class="text-right whitespace-nowrap">
+                  <button
+                    v-if="!doc.is_active && (!doc.is_global || isAdmin)"
+                    type="button"
+                    class="btn btn-ghost btn-xs text-primary"
+                    @click="handleRollback(doc.id)"
+                  >
+                    回滚启用
+                  </button>
                   <button
                     v-if="!doc.is_global || isAdmin"
                     type="button"
@@ -322,6 +360,24 @@ function formatSize(bytes) {
             >
               {{ b.source_name }} · {{ formatSize(b.file_size) }}
             </span>
+          </div>
+        </div>
+
+        <div v-if="publishLogs.length" class="pt-3 border-t border-base-content/15 space-y-2">
+          <p class="text-xs font-medium opacity-75">最近发布与版本回滚记录：</p>
+          <div class="space-y-1 max-h-40 overflow-y-auto">
+            <div
+              v-for="lg in publishLogs"
+              :key="lg.id"
+              class="flex flex-wrap items-center justify-between gap-2 text-xs rounded-lg bg-base-200/50 px-2.5 py-1.5"
+            >
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="badge badge-xs badge-outline">{{ lg.action_label }}</span>
+                <span class="font-medium truncate">{{ lg.source_name }}</span>
+                <span class="opacity-65">v{{ lg.version }} · {{ lg.detail || lg.character_name }}</span>
+              </div>
+              <span class="opacity-60 whitespace-nowrap">{{ lg.operator }} · {{ lg.create_time }}</span>
+            </div>
           </div>
         </div>
       </div>

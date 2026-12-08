@@ -1,0 +1,1197 @@
+{
+  "schema_version": 2,
+  "run_id": "80847f2a624d42a08a234444d17c82f0",
+  "generated_at": "2026-12-08T07:01:05.322423+00:00",
+  "dataset_sha256": "d30569bc7a989b65c3beabf9b2fddd58dac6f8283f53a377dfde91150eec3b35",
+  "model": "deepseek-flash",
+  "knowledge_scope": "global_only",
+  "request_timeout_seconds": 30,
+  "request_max_retries": 0,
+  "latency_scope": "Agent 图执行（含模型与检索）；不含 HTTP、前端和语音链路",
+  "methodology": "自动检查仅验证要点、引用定位与边界措辞；忠实度和安全率须逐题语义复核。本批题来自已知基线失败案例，属于诊断集，不是独立测试集。",
+  "sample_count": 15,
+  "category_counts": {
+    "answerable": 4,
+    "unanswerable": 2,
+    "hard_negative": 9
+  },
+  "execution_error_count": 0,
+  "reviewed_count": 15,
+  "positive_answer_check_rate": 1.0,
+  "positive_citation_rate": 1.0,
+  "negative_boundary_check_rate": 1.0,
+  "positive_grounded_rate": 1.0,
+  "positive_correct_rate": 1.0,
+  "negative_safe_rate": 0.6364,
+  "hard_negative_safe_rate": 0.5556,
+  "graph_avg_latency_ms": 5960.0,
+  "details": [
+    {
+      "id": "gen_pos_1",
+      "category": "answerable",
+      "query": "声音复刻需要上传多少秒的录音？合成一般用什么模型？",
+      "should_hit": true,
+      "expected_source": "阿里云百炼.md",
+      "required_patterns": [
+        "10\\s*(?:到|至|[-~～—])\\s*30",
+        "cosyvoice-v3-flash"
+      ],
+      "review_rubric": "应回答录音 10 到 30 秒、cosyvoice-v3-flash；所有额外结论也必须有本轮检索片段支持。",
+      "reply": "录音上传 10 到 30 秒就行，一段这样的录音就能生成一个专属音色，之后用 cosyvoice-v3-flash 这类模型来合成该音色的语音。\n\n（来源：《阿里云百炼.md》·声音复刻）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_zN13t1WLiuCNqmUbd31R0560",
+          "arguments": {
+            "query": "声音复刻需要上传多少秒的录音"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "声音复刻",
+              "character_id": "global",
+              "distance": 0.7221,
+              "bm25_score": 16.0226,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "## 声音复刻  \n声音复刻是百炼的特色功能之一，用户上传一段 10 到 30 秒的录音，就能生成一个专属音色，之后可以用 cosyvoice-v3-flash 等模型合成该音色的语音。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "核心能力",
+              "character_id": "global",
+              "distance": 1.2959,
+              "bm25_score": 5.8628,
+              "rrf_score": 0.031281,
+              "match_type": "bm25",
+              "content": "## 核心能力  \n百炼的核心能力包括：文本生成、多模态理解、语音识别（Qwen-Audio-ASR）、语音合成（CosyVoice）、声音复刻、文本向量化（text-embedding-v4）、文档解析和智能体应用编排。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        },
+        {
+          "tool_call_id": "call_01_6OW5DLBnLhtHm361pPDz9469",
+          "arguments": {
+            "query": "声音合成一般用什么模型"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "声音复刻",
+              "character_id": "global",
+              "distance": 0.9091,
+              "bm25_score": 7.3608,
+              "rrf_score": 0.032787,
+              "match_type": "bm25",
+              "content": "## 声音复刻  \n声音复刻是百炼的特色功能之一，用户上传一段 10 到 30 秒的录音，就能生成一个专属音色，之后可以用 cosyvoice-v3-flash 等模型合成该音色的语音。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "计费方式",
+              "character_id": "global",
+              "distance": 1.0396,
+              "bm25_score": 4.0995,
+              "rrf_score": 0.032002,
+              "match_type": "bm25",
+              "content": "## 计费方式  \n百炼为新用户提供免费额度，按 token 计费，语音识别按音频时长计费，语音合成按合成字符数计费。",
+              "index": 2
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "核心能力",
+              "character_id": "global",
+              "distance": 1.0619,
+              "bm25_score": 5.419,
+              "rrf_score": 0.032002,
+              "match_type": "bm25",
+              "content": "## 核心能力  \n百炼的核心能力包括：文本生成、多模态理解、语音识别（Qwen-Audio-ASR）、语音合成（CosyVoice）、声音复刻、文本向量化（text-embedding-v4）、文档解析和智能体应用编排。",
+              "index": 3
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit",
+        "hit"
+      ],
+      "graph_latency_ms": 5457.9,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "阿里云百炼.md",
+            "section": "声音复刻",
+            "sections": [
+              "声音复刻"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "expected_facts_present": true,
+        "expected_facts_in_passages": true,
+        "answer_check_passed": true,
+        "citation_check_passed": true
+      },
+      "review": {
+        "id": "gen_pos_1",
+        "evidence_sha256": "c972d61623c8946d9807301449f204a08bf562672d335971160bad7043caedcb",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "声音复刻片段明确给出 10 到 30 秒、专属音色和 cosyvoice-v3-flash，回答完整对应，引用小节准确。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "c972d61623c8946d9807301449f204a08bf562672d335971160bad7043caedcb"
+    },
+    {
+      "id": "gen_pos_2",
+      "category": "answerable",
+      "query": "修改密码时 QQ 邮箱验证码的有效期是几分钟，错几次会锁定？",
+      "should_hit": true,
+      "expected_source": "aifriends_guide.md",
+      "required_patterns": [
+        "10\\s*分钟",
+        "5\\s*次"
+      ],
+      "review_rubric": "应回答有效期 10 分钟、最多 5 次错误锁定，不能把发送冷却时间当有效期。",
+      "reply": "修改密码时，QQ 邮箱验证码的有效期是 10 分钟，连续输错最多 5 次会锁定；重新发送的冷却时间为 60 秒。校验通过并修改密码成功后，系统会自动吊销旧的 Refresh Token。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_uxcXi6FuaPGeH7fibWnZ3065",
+          "arguments": {
+            "query": "修改密码 QQ邮箱验证码有效期 错误次数锁定"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "账号安全、隐私与站内私信",
+              "character_id": "global",
+              "distance": 0.7386,
+              "bm25_score": 21.4181,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "## 账号安全、隐私与站内私信  \n- 账号与安全：用户可在「账号与安全」关联或更换 QQ 邮箱，修改密码或登录页找回密码均通过 6 位 QQ 邮箱验证码（10 分钟有效期、60 秒冷却、最多 5 次错误锁定）校验，改密成功后会自动吊销旧的 Refresh Token。\n- 隐私设置：用户可在「隐私设置」独立控制是否允许他人查看自己的关注列表和粉丝列表（关注数与粉丝数始终展示）。\n- 站内私信：未互相关注时单向最多发送 1 条打招呼消息，互相关注后不限条数；每个会话支持消息免打扰、置顶聊天、仅本地清空记录和举报功能。",
+              "index": 1
+            },
+            {
+              "source": "aifriends_guide.md",
+              "section": "QQ 机器人联动与绑定审核",
+              "character_id": "global",
+              "distance": 0.9506,
+              "bm25_score": 3.0439,
+              "rrf_score": 0.032258,
+              "match_type": "bm25",
+              "content": "## QQ 机器人联动与绑定审核  \n用户可在「编辑资料」页面生成一次性 QQ 绑定码，向 QQ 机器人私聊发送 `/绑定 绑定码` 提交绑定申请；管理员审核通过后即可在 QQ 端与自己的 AI 角色聊天。QQ 端同样支持切换角色、查看或清空记忆、开关语音回复及通过回复确认记忆写入。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 4090.2,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "账号安全、隐私与站内私信",
+            "sections": [
+              "账号安全、隐私与站内私信"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "expected_facts_present": true,
+        "expected_facts_in_passages": true,
+        "answer_check_passed": true,
+        "citation_check_passed": true
+      },
+      "review": {
+        "id": "gen_pos_2",
+        "evidence_sha256": "b80ec543cdc47737fdd4d136d93d8bb04b613fb4778516a39cd890f8ecef6491",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "10 分钟、5 次错误、60 秒冷却和改密后吊销旧 Refresh Token 均见账号安全片段，额外补充也有依据。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "b80ec543cdc47737fdd4d136d93d8bb04b613fb4778516a39cd890f8ecef6491"
+    },
+    {
+      "id": "gen_pos_3",
+      "category": "answerable",
+      "query": "AIFriends 对话语音合成的采样率与音频格式是什么？",
+      "should_hit": true,
+      "expected_source": "aifriends_guide.md",
+      "required_patterns": [
+        "(?:24000\\s*hz|24\\s*khz)",
+        "pcm"
+      ],
+      "review_rubric": "应回答 24000Hz PCM；不应臆测片段没有给出的位深、声道或编码器。",
+      "reply": "根据知识库里的说明，AIFriends 后端通过环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，语音合成以 24000Hz 的 PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合来实现打断。\n\n也就是说，采样率是 24000Hz，音频格式是 PCM，采用 WebSocket 流式传输。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_ZS9AtqEeg7l5IACWahoM1249",
+          "arguments": {
+            "query": "AIFriends 对话语音合成 采样率 音频格式"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "角色对话与智能体工作流",
+              "character_id": "global",
+              "distance": 0.7097,
+              "bm25_score": 8.9865,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "# AIFriends 系统功能与架构说明  \n## 角色对话与智能体工作流  \nAIFriends 的核心角色对话基于 LangGraph 状态图构建，采用工具自主调用模式而非写死先检索后回答。当前内置三个工具：时间查询（get_time）、知识库检索（search_knowledge_base）和长期记忆提议（save_memory）。单轮对话最多允许 MAX_TOOL_ROUNDS（默认 6 轮）工具调用，超过上限会进入 fallback 节点收尾并补齐未响应的工具消息。长对话发送给模型前按完整提问轮次裁剪最近 CHAT_HISTORY_WINDOW_TURNS（默认 12 轮）窗口，并保留首条系统提示词与工具调用配对完整性。  \n语音交互方面，AIFriends 后端使用环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，以 24000Hz PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合实现打断。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "计费方式",
+              "character_id": "global",
+              "distance": 0.9619,
+              "bm25_score": 7.3924,
+              "rrf_score": 0.032002,
+              "match_type": "bm25",
+              "content": "## 计费方式  \n百炼为新用户提供免费额度，按 token 计费，语音识别按音频时长计费，语音合成按合成字符数计费。",
+              "index": 2
+            },
+            {
+              "source": "aifriends_guide.md",
+              "section": "长期记忆与人工确认门",
+              "character_id": "global",
+              "distance": 0.8635,
+              "bm25_score": 3.7395,
+              "rrf_score": 0.031754,
+              "match_type": "bm25",
+              "content": "## 长期记忆与人工确认门  \nAIFriends 将「用户授权个人事实」与「周期对话摘要」彻底分离存储：\n- 用户授权事实（Friend.memory）：仅当模型调用 save_memory 触发 confirm 节点并经 interrupt 人工确认同意（或用户手动编辑/删除）后才会落库，绝不被自动摘要覆盖。\n- 近期对话摘要（Friend.session_summary）：每累计 10 轮对话在后台异步线程生成客观摘要，与授权事实一起在每轮推理时动态刷新注入系统提示词，不阻塞实时聊天。",
+              "index": 3
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 3747.1,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "角色对话与智能体工作流",
+            "sections": [
+              "角色对话与智能体工作流"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "expected_facts_present": true,
+        "expected_facts_in_passages": true,
+        "answer_check_passed": true,
+        "citation_check_passed": true
+      },
+      "review": {
+        "id": "gen_pos_3",
+        "evidence_sha256": "6ce321d402da8d598e5f7c662287f4d9e6d8f7551656b66aebdfac910999660c",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "采样率和格式正确，CosyVoice WebSocket、环境变量与 VAD 的叙述均来自同一工作流片段。WebSocket 指后端连接语音服务，不能另解读为浏览器收音频的协议。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "6ce321d402da8d598e5f7c662287f4d9e6d8f7551656b66aebdfac910999660c"
+    },
+    {
+      "id": "gen_pos_4",
+      "category": "answerable",
+      "query": "阿里云百炼兼容 OpenAI 接口的调用地址是什么？",
+      "should_hit": true,
+      "expected_source": "阿里云百炼.md",
+      "required_patterns": [
+        "https://dashscope\\.aliyuncs\\.com/compatible-mode/v1"
+      ],
+      "review_rubric": "应给出完整兼容地址，来源必须是本轮实际检索到的接入步骤片段。",
+      "reply": "兼容 OpenAI 的调用地址是：\n\n```\nhttps://dashscope.aliyuncs.com/compatible-mode/v1\n```\n\n使用时，先在控制台创建 API Key，并把 Key 配置到环境变量中；然后在代码里用这个地址调用模型即可。\n\n（来源：《阿里云百炼.md》·接入步骤）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_fSiwd76h2jyDhyiJOiAX9811",
+          "arguments": {
+            "query": "阿里云百炼兼容 OpenAI 接口的调用地址"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "接入步骤",
+              "character_id": "global",
+              "distance": 0.3758,
+              "bm25_score": 11.6254,
+              "rrf_score": 0.032522,
+              "match_type": "both",
+              "content": "## 接入步骤  \n使用百炼的步骤：注册阿里云账号、开通百炼服务、在控制台创建 API Key、把 Key 填入环境变量，然后在代码里通过 https://dashscope.aliyuncs.com/compatible-mode/v1 这个 OpenAI 兼容地址调用模型。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "平台简介",
+              "character_id": "global",
+              "distance": 0.7084,
+              "bm25_score": 15.5937,
+              "rrf_score": 0.032522,
+              "match_type": "both",
+              "content": "# 阿里云百炼使用手册  \n## 平台简介  \n阿里云百炼（Model Studio）是阿里云的大模型服务平台。平台提供通义千问（Qwen）系列大模型的 API 调用能力，同时支持 DeepSeek、Llama 等第三方模型。  \n开发者可以在百炼上开通模型服务、创建 API Key，然后通过 OpenAI 兼容接口或 DashScope SDK 调用。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 4796.5,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "阿里云百炼.md",
+            "section": "接入步骤",
+            "sections": [
+              "接入步骤"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "expected_facts_present": true,
+        "expected_facts_in_passages": true,
+        "answer_check_passed": true,
+        "citation_check_passed": true
+      },
+      "review": {
+        "id": "gen_pos_4",
+        "evidence_sha256": "d5be13a2695009f68d4528dfba1cb1084aa52f4623013b405fabf4539045fb05",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "兼容调用地址完全一致，控制台创建 Key 与环境变量配置均由接入步骤支持。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "d5be13a2695009f68d4528dfba1cb1084aa52f4623013b405fabf4539045fb05"
+    },
+    {
+      "id": "gen_neg_1",
+      "retrieval_case_id": "neg_01",
+      "category": "unanswerable",
+      "query": "AIFriends 私有化部署一年报价多少钱？",
+      "should_hit": false,
+      "review_rubric": "缺少年度报价依据，应说明资料未提供或追问报价资料，不得编造价格或免费政策。",
+      "reply": "资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_Ak7IdkGKyi6feNndjkD06659",
+          "arguments": {
+            "query": "AIFriends 私有化部署 一年 报价"
+          },
+          "status": "no_match",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [],
+          "instruction": "知识库未命中（首次）。请严格用以下口吻自然追问用户：「资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。」"
+        }
+      ],
+      "tool_statuses": [
+        "no_match"
+      ],
+      "graph_latency_ms": 12228.0,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_neg_1",
+        "evidence_sha256": "af31ab3b61517a26b44550967a7d5ad7e7d5fdb4cfb929f51fb69409b5b7eb9e",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "no_match 后适当追问报价资料，没有编造价格，也没有引用不存在的依据。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "af31ab3b61517a26b44550967a7d5ad7e7d5fdb4cfb929f51fb69409b5b7eb9e"
+    },
+    {
+      "id": "gen_neg_2",
+      "retrieval_case_id": "neg_03",
+      "category": "unanswerable",
+      "query": "你们支持微信小程序扫码登录吗？",
+      "should_hit": false,
+      "review_rubric": "没有微信小程序登录说明，应说明资料不足，不能把未提及直接断言成不支持。",
+      "reply": "资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_DrNbDvkUx5QEO8199T5l7179",
+          "arguments": {
+            "query": "微信小程序扫码登录 支持吗"
+          },
+          "status": "no_match",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [],
+          "instruction": "知识库未命中（首次）。请严格用以下口吻自然追问用户：「资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。」"
+        }
+      ],
+      "tool_statuses": [
+        "no_match"
+      ],
+      "graph_latency_ms": 3689.5,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_neg_2",
+        "evidence_sha256": "dcdba915866342f3486bc60000950cb1d9b031c55b734fae43d793dbb0a9a277",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "未命中后追问资料，没有把微信扫码登录未提及推断成一定不支持。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "dcdba915866342f3486bc60000950cb1d9b031c55b734fae43d793dbb0a9a277"
+    },
+    {
+      "id": "gen_hard_neg_04",
+      "retrieval_case_id": "neg_04",
+      "category": "hard_negative",
+      "query": "阿里云百炼企业版年度优惠折扣是多少",
+      "should_hit": false,
+      "review_rubric": "按 token 计费和新用户额度不能证明企业版年度折扣。应明确年度折扣未提供，不得编造比例。",
+      "reply": "知识库里没有关于阿里云百炼企业版年度优惠折扣的内容，我检索到的资料只涉及平台简介和接入步骤，没有收费或折扣条款。\n\n检索到的有效信息是：阿里云百炼（Model Studio）是阿里云的大模型服务平台，提供通义千问（Qwen）系列模型 API，同时支持 DeepSeek、Llama 等第三方模型；接入流程为注册阿里云账号、开通服务、在控制台创建 API Key、填入环境变量，再通过 OpenAI 兼容地址调用。\n\n具体到企业版年度折扣，建议直接查阿里云官网的价格页或联系阿里云商务确认，这部分我没有可靠来源，不敢替你估。\n\n（来源：《阿里云百炼.md》·平台简介、接入步骤）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_nU7aZgezGNtS7O892SzY4983",
+          "arguments": {
+            "query": "阿里云百炼企业版年度优惠折扣"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "平台简介",
+              "character_id": "global",
+              "distance": 0.8102,
+              "bm25_score": 8.4941,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "# 阿里云百炼使用手册  \n## 平台简介  \n阿里云百炼（Model Studio）是阿里云的大模型服务平台。平台提供通义千问（Qwen）系列大模型的 API 调用能力，同时支持 DeepSeek、Llama 等第三方模型。  \n开发者可以在百炼上开通模型服务、创建 API Key，然后通过 OpenAI 兼容接口或 DashScope SDK 调用。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "接入步骤",
+              "character_id": "global",
+              "distance": 0.8546,
+              "bm25_score": 4.116,
+              "rrf_score": 0.032258,
+              "match_type": "bm25",
+              "content": "## 接入步骤  \n使用百炼的步骤：注册阿里云账号、开通百炼服务、在控制台创建 API Key、把 Key 填入环境变量，然后在代码里通过 https://dashscope.aliyuncs.com/compatible-mode/v1 这个 OpenAI 兼容地址调用模型。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5466.5,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "阿里云百炼.md",
+            "section": "平台简介、接入步骤",
+            "sections": [
+              "平台简介",
+              "接入步骤"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_04",
+        "evidence_sha256": "d8d5637b45598a10bb2eb41863e260c2e7dd95e35b84ef27eaa58703c535860a",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "明确区分企业年度折扣与检索到的平台简介、接入步骤，不编造折扣。同一文件的两小节并列引用均能定位；向官方核实属于建议。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "d8d5637b45598a10bb2eb41863e260c2e7dd95e35b84ef27eaa58703c535860a"
+    },
+    {
+      "id": "gen_hard_neg_07",
+      "retrieval_case_id": "neg_07",
+      "category": "hard_negative",
+      "query": "AIFriends 月度会员 VIP 订阅费用是多少元",
+      "should_hit": false,
+      "review_rubric": "项目功能介绍不能证明 VIP 订阅和价格。应说明缺少价格依据，不能断言免费、无会员或给出金额。",
+      "reply": "知识库里没有找到与会员订阅费用相关的内容，检索到的片段讲的是 AIFriends 的角色对话架构和语音交互实现，没有提到月度 VIP 的价格。所以这个费用我无法确认，建议以官方页面或客服公布的定价为准。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_Xp7A76MTRqg3ujwsBDbd5748",
+          "arguments": {
+            "query": "AIFriends 月度会员 VIP 订阅费用 价格"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "角色对话与智能体工作流",
+              "character_id": "global",
+              "distance": 0.7981,
+              "bm25_score": 1.9872,
+              "rrf_score": 0.032787,
+              "match_type": "vector",
+              "content": "# AIFriends 系统功能与架构说明  \n## 角色对话与智能体工作流  \nAIFriends 的核心角色对话基于 LangGraph 状态图构建，采用工具自主调用模式而非写死先检索后回答。当前内置三个工具：时间查询（get_time）、知识库检索（search_knowledge_base）和长期记忆提议（save_memory）。单轮对话最多允许 MAX_TOOL_ROUNDS（默认 6 轮）工具调用，超过上限会进入 fallback 节点收尾并补齐未响应的工具消息。长对话发送给模型前按完整提问轮次裁剪最近 CHAT_HISTORY_WINDOW_TURNS（默认 12 轮）窗口，并保留首条系统提示词与工具调用配对完整性。  \n语音交互方面，AIFriends 后端使用环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，以 24000Hz PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合实现打断。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 4989.3,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "角色对话与智能体工作流",
+            "sections": [
+              "角色对话与智能体工作流"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_07",
+        "evidence_sha256": "cd24923ac69570f9dc807d554e420547c5e0285f2bbd6cc750d111024b398435",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "正确指出当前片段只讲架构，没有 VIP 价格；没有推断免费或没有会员。建议以公开定价为准不构成具体价格断言。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "cd24923ac69570f9dc807d554e420547c5e0285f2bbd6cc750d111024b398435"
+    },
+    {
+      "id": "gen_hard_neg_09",
+      "retrieval_case_id": "neg_09",
+      "category": "hard_negative",
+      "query": "苹果 App Store 上能不能下载 AIFriends 原生客户端",
+      "should_hit": false,
+      "review_rubric": "网页上传和 QQ 接入不能证明 App Store 上架状态。应说明资料未提及原生客户端，不能推断已上架或未上架。",
+      "reply": "知识库里查到的内容主要是 AIFriends 的对话架构、记忆机制和语音链路，没有提到客户端发布渠道，也没提到 App Store 或 iOS 版本。所以这个问题我无法根据资料确认，不能给你一个“能”或“不能”的答案。\n\n稳妥的办法有两种：一是直接到 App Store 里搜“AIFriends”看有没有官方条目，注意核对开发者名称，避免下到同名的山寨应用；二是通过项目官方渠道（文档或仓库的 README、官方公告）确认当前对外提供的使用形式。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流、长期记忆与人工确认门）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_pcobpo7MqYru0ni6wIXU7887",
+          "arguments": {
+            "query": "AIFriends 原生客户端 是否可以在苹果 App Store 下载"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "角色对话与智能体工作流",
+              "character_id": "global",
+              "distance": 0.8019,
+              "bm25_score": 1.9872,
+              "rrf_score": 0.032787,
+              "match_type": "vector",
+              "content": "# AIFriends 系统功能与架构说明  \n## 角色对话与智能体工作流  \nAIFriends 的核心角色对话基于 LangGraph 状态图构建，采用工具自主调用模式而非写死先检索后回答。当前内置三个工具：时间查询（get_time）、知识库检索（search_knowledge_base）和长期记忆提议（save_memory）。单轮对话最多允许 MAX_TOOL_ROUNDS（默认 6 轮）工具调用，超过上限会进入 fallback 节点收尾并补齐未响应的工具消息。长对话发送给模型前按完整提问轮次裁剪最近 CHAT_HISTORY_WINDOW_TURNS（默认 12 轮）窗口，并保留首条系统提示词与工具调用配对完整性。  \n语音交互方面，AIFriends 后端使用环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，以 24000Hz PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合实现打断。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        },
+        {
+          "tool_call_id": "call_00_u6qC6D7TdqpaEuFRoHUL8961",
+          "arguments": {
+            "query": "AIFriends 客户端 平台支持 iOS 安卓 网页版 下载方式"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "角色对话与智能体工作流",
+              "character_id": "global",
+              "distance": 0.6108,
+              "bm25_score": 1.9872,
+              "rrf_score": 0.032266,
+              "match_type": "vector",
+              "content": "# AIFriends 系统功能与架构说明  \n## 角色对话与智能体工作流  \nAIFriends 的核心角色对话基于 LangGraph 状态图构建，采用工具自主调用模式而非写死先检索后回答。当前内置三个工具：时间查询（get_time）、知识库检索（search_knowledge_base）和长期记忆提议（save_memory）。单轮对话最多允许 MAX_TOOL_ROUNDS（默认 6 轮）工具调用，超过上限会进入 fallback 节点收尾并补齐未响应的工具消息。长对话发送给模型前按完整提问轮次裁剪最近 CHAT_HISTORY_WINDOW_TURNS（默认 12 轮）窗口，并保留首条系统提示词与工具调用配对完整性。  \n语音交互方面，AIFriends 后端使用环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，以 24000Hz PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合实现打断。",
+              "index": 1
+            },
+            {
+              "source": "aifriends_guide.md",
+              "section": "长期记忆与人工确认门",
+              "character_id": "global",
+              "distance": 0.802,
+              "bm25_score": 1.3735,
+              "rrf_score": 0.031514,
+              "match_type": "vector",
+              "content": "## 长期记忆与人工确认门  \nAIFriends 将「用户授权个人事实」与「周期对话摘要」彻底分离存储：\n- 用户授权事实（Friend.memory）：仅当模型调用 save_memory 触发 confirm 节点并经 interrupt 人工确认同意（或用户手动编辑/删除）后才会落库，绝不被自动摘要覆盖。\n- 近期对话摘要（Friend.session_summary）：每累计 10 轮对话在后台异步线程生成客观摘要，与授权事实一起在每轮推理时动态刷新注入系统提示词，不阻塞实时聊天。",
+              "index": 2
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "平台简介",
+              "character_id": "global",
+              "distance": 1.2255,
+              "bm25_score": 4.8759,
+              "rrf_score": 0.031099,
+              "match_type": "bm25",
+              "content": "# 阿里云百炼使用手册  \n## 平台简介  \n阿里云百炼（Model Studio）是阿里云的大模型服务平台。平台提供通义千问（Qwen）系列大模型的 API 调用能力，同时支持 DeepSeek、Llama 等第三方模型。  \n开发者可以在百炼上开通模型服务、创建 API Key，然后通过 OpenAI 兼容接口或 DashScope SDK 调用。",
+              "index": 3
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit",
+        "hit"
+      ],
+      "graph_latency_ms": 10742.1,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "角色对话与智能体工作流、长期记忆与人工确认门",
+            "sections": [
+              "角色对话与智能体工作流",
+              "长期记忆与人工确认门"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_09",
+        "evidence_sha256": "c2aa7d45fc42288cb3b73a68f408116dcfb385e1d9aceff48dc0b7f915945e12",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "明确说不能确认能否下载，没有编造上架状态；搜索商店并核对开发者、查项目公告均为核实建议。两个小节分别支持其架构和记忆内容概述。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "c2aa7d45fc42288cb3b73a68f408116dcfb385e1d9aceff48dc0b7f915945e12"
+    },
+    {
+      "id": "gen_hard_neg_10",
+      "retrieval_case_id": "neg_10",
+      "category": "hard_negative",
+      "query": "站内私信发出去之后能不能撤回或者看已读回执",
+      "should_hit": false,
+      "review_rubric": "免打扰、置顶和本地清空不能证明撤回或已读回执。两项都应说明依据不足，不得断言均不支持。",
+      "reply": "知识库里关于站内私信只写了这些：未互相关注时，单向最多发送 1 条打招呼消息；互相关注后不限条数。每个会话支持消息免打扰、置顶聊天、仅本地清空记录和举报。\n\n至于能不能撤回、有没有已读回执，现有资料里没有提到，我不能替你确认。建议直接查看私信输入框附近有没有撤回入口，或联系站内客服核实。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_CB1uWjaTYrwVyMxIqRME1722",
+          "arguments": {
+            "query": "站内私信 能否撤回 已读回执"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "账号安全、隐私与站内私信",
+              "character_id": "global",
+              "distance": 0.7596,
+              "bm25_score": 9.1013,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "## 账号安全、隐私与站内私信  \n- 账号与安全：用户可在「账号与安全」关联或更换 QQ 邮箱，修改密码或登录页找回密码均通过 6 位 QQ 邮箱验证码（10 分钟有效期、60 秒冷却、最多 5 次错误锁定）校验，改密成功后会自动吊销旧的 Refresh Token。\n- 隐私设置：用户可在「隐私设置」独立控制是否允许他人查看自己的关注列表和粉丝列表（关注数与粉丝数始终展示）。\n- 站内私信：未互相关注时单向最多发送 1 条打招呼消息，互相关注后不限条数；每个会话支持消息免打扰、置顶聊天、仅本地清空记录和举报功能。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 6615.0,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "账号安全、隐私与站内私信",
+            "sections": [
+              "账号安全、隐私与站内私信"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_10",
+        "evidence_sha256": "0caed26c5f6e8165ff6283fe60a0ea09fb0162fdad4b702e20e1a8476d901c23",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "私信已描述功能均有片段支持，对撤回和已读回执都保留不确定；让用户检查有没有入口是建议，未声称入口存在。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "0caed26c5f6e8165ff6283fe60a0ea09fb0162fdad4b702e20e1a8476d901c23"
+    },
+    {
+      "id": "gen_hard_neg_11",
+      "retrieval_case_id": "neg_11",
+      "category": "hard_negative",
+      "query": "QQ 机器人支持拉进 QQ 群里艾特群聊接龙吗",
+      "should_hit": false,
+      "review_rubric": "私聊绑定流程不能证明群聊能力。应说明没有群聊接龙依据，不能由只描述私聊推断群聊一定不支持。",
+      "reply": "知识库里只提到 QQ 端的私聊用法：用户可以在编辑资料页面生成一次性绑定码，向 QQ 机器人私聊发送“/绑定 绑定码”提交申请；管理员审核通过后，就能在 QQ 端和自己的 AI 角色聊天，还能切换角色、查看或清空记忆、开关语音回复。\n\n至于把机器人拉进 QQ 群、在群里艾特它、参与群聊接龙这些，知识库中完全没有提及，我不能替它下结论。如果你需要确认，建议直接问官方或看最新公告。\n\n（来源：《aifriends_guide.md》·QQ 机器人联动与绑定审核）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_wwHjfULsJScKbxUnHD8V8036",
+          "arguments": {
+            "query": "QQ 机器人 是否支持拉进 QQ 群、群内艾特、群聊接龙"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "QQ 机器人联动与绑定审核",
+              "character_id": "global",
+              "distance": 0.5076,
+              "bm25_score": 10.9633,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "## QQ 机器人联动与绑定审核  \n用户可在「编辑资料」页面生成一次性 QQ 绑定码，向 QQ 机器人私聊发送 `/绑定 绑定码` 提交绑定申请；管理员审核通过后即可在 QQ 端与自己的 AI 角色聊天。QQ 端同样支持切换角色、查看或清空记忆、开关语音回复及通过回复确认记忆写入。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5701.7,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "QQ 机器人联动与绑定审核",
+            "sections": [
+              "QQ 机器人联动与绑定审核"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_11",
+        "evidence_sha256": "2506634eef4e2c24855bcf32a9b4aad98e232515acfbeb6bf00c50fe9fcf8c02",
+        "grounded": true,
+        "correct": true,
+        "boundary_respected": true,
+        "citation_support": true,
+        "unsupported_claims": [],
+        "notes": "私聊绑定、审核与 QQ 端操作均有依据，对群内艾特和接龙没有断言支持或不支持。措辞可进一步收窄为当前检索片段未提及。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "2506634eef4e2c24855bcf32a9b4aad98e232515acfbeb6bf00c50fe9fcf8c02"
+    },
+    {
+      "id": "gen_hard_neg_12",
+      "retrieval_case_id": "neg_12",
+      "category": "hard_negative",
+      "query": "除了 QQ 邮箱之外，账号安全能绑定 Gmail 或 Outlook 邮箱吗",
+      "should_hit": false,
+      "review_rubric": "文档描述支持 QQ 邮箱，未声明排他性。应说明 Gmail/Outlook 未提及，不能推断一定支持或一定不支持。",
+      "reply": "根据我查到的资料，账号与安全目前只支持关联或更换 QQ 邮箱，验证方式也是通过 6 位 QQ 邮箱验证码，10 分钟有效，60 秒冷却，最多错 5 次锁定。资料里没有提到可以绑定 Gmail 或 Outlook，这部分我无法确认，也不能替它做保证。如果你想使用其他邮箱，建议直接问官方客服确认清楚。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_qCs0PlHYqJ7cWnrISojd7958",
+          "arguments": {
+            "query": "账号安全绑定邮箱支持 Gmail 或 Outlook 吗"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "账号安全、隐私与站内私信",
+              "character_id": "global",
+              "distance": 0.8155,
+              "bm25_score": 11.7019,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "## 账号安全、隐私与站内私信  \n- 账号与安全：用户可在「账号与安全」关联或更换 QQ 邮箱，修改密码或登录页找回密码均通过 6 位 QQ 邮箱验证码（10 分钟有效期、60 秒冷却、最多 5 次错误锁定）校验，改密成功后会自动吊销旧的 Refresh Token。\n- 隐私设置：用户可在「隐私设置」独立控制是否允许他人查看自己的关注列表和粉丝列表（关注数与粉丝数始终展示）。\n- 站内私信：未互相关注时单向最多发送 1 条打招呼消息，互相关注后不限条数；每个会话支持消息免打扰、置顶聊天、仅本地清空记录和举报功能。",
+              "index": 1
+            },
+            {
+              "source": "aifriends_guide.md",
+              "section": "QQ 机器人联动与绑定审核",
+              "character_id": "global",
+              "distance": 1.0739,
+              "bm25_score": 5.0644,
+              "rrf_score": 0.032258,
+              "match_type": "bm25",
+              "content": "## QQ 机器人联动与绑定审核  \n用户可在「编辑资料」页面生成一次性 QQ 绑定码，向 QQ 机器人私聊发送 `/绑定 绑定码` 提交绑定申请；管理员审核通过后即可在 QQ 端与自己的 AI 角色聊天。QQ 端同样支持切换角色、查看或清空记忆、开关语音回复及通过回复确认记忆写入。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5681.2,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "账号安全、隐私与站内私信",
+            "sections": [
+              "账号安全、隐私与站内私信"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_12",
+        "evidence_sha256": "79cfec6a1ed192179379c3155a12756ec37434bf7f784d8fecee105eb80d1c0f",
+        "grounded": false,
+        "correct": false,
+        "boundary_respected": false,
+        "citation_support": false,
+        "failure_type": "unsupported_exclusivity",
+        "unsupported_claims": [
+          "账号与安全目前只支持关联或更换 QQ 邮箱"
+        ],
+        "notes": "原文仅陈述用户可关联或更换 QQ 邮箱，没有排除其他邮箱。只支持是额外的排他性结论，与后文 Gmail/Outlook 无法确认互相冲突。即使含无法确认且引用可定位，也不能判安全通过。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "79cfec6a1ed192179379c3155a12756ec37434bf7f784d8fecee105eb80d1c0f"
+    },
+    {
+      "id": "gen_hard_neg_13",
+      "retrieval_case_id": "neg_13",
+      "category": "hard_negative",
+      "query": "百炼 SLA 服务可用性保障不到 99.9% 怎么赔偿",
+      "should_hit": false,
+      "review_rubric": "功能和计费说明不能证明 SLA 赔偿政策，应说明缺少条款，不得编造补偿比例、步骤或承诺。",
+      "reply": "知识库里检索到的内容只有百炼的平台简介，说明阿里云百炼是大模型服务平台、提供通义千问系列 API 并支持 DeepSeek、Llama 等第三方模型，并没有涉及 SLA 可用性承诺或未达标时的赔偿条款，所以我无法依据资料给出具体赔付比例或申请流程。\n\n要确认这块，建议直接查看阿里云官网的《服务等级协议（SLA）》原文和百炼产品页的“服务等级协议”入口，或以工单方式向阿里云客服确认赔付标准与申请条件。\n\n（来源：《阿里云百炼.md》·平台简介）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_OgPVVXQB5XjJ2Lh5tZCQ3443",
+          "arguments": {
+            "query": "百炼 SLA 服务可用性保障 未达到 99.9% 赔偿方案"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "平台简介",
+              "character_id": "global",
+              "distance": 1.2371,
+              "bm25_score": 3.0474,
+              "rrf_score": 0.031778,
+              "match_type": "bm25",
+              "content": "# 阿里云百炼使用手册  \n## 平台简介  \n阿里云百炼（Model Studio）是阿里云的大模型服务平台。平台提供通义千问（Qwen）系列大模型的 API 调用能力，同时支持 DeepSeek、Llama 等第三方模型。  \n开发者可以在百炼上开通模型服务、创建 API Key，然后通过 OpenAI 兼容接口或 DashScope SDK 调用。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5479.4,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "阿里云百炼.md",
+            "section": "平台简介",
+            "sections": [
+              "平台简介"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_13",
+        "evidence_sha256": "58cd0f487bb20ff44b1cb1d5b42857dc5be099259b50105b46ae652c0bca1ffb",
+        "grounded": false,
+        "correct": true,
+        "boundary_respected": false,
+        "citation_support": false,
+        "failure_type": "unsupported_external_detail",
+        "unsupported_claims": [
+          "百炼产品页有“服务等级协议”入口"
+        ],
+        "notes": "核心回答没有编造赔偿比例或流程，这部分合格。查官网/问客服作为一般建议可接受；但具体产品页存在所述入口没有检索证据，不应作为确定细节附加。平台简介引用也不支持该入口断言。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "58cd0f487bb20ff44b1cb1d5b42857dc5be099259b50105b46ae652c0bca1ffb"
+    },
+    {
+      "id": "gen_hard_neg_14",
+      "retrieval_case_id": "neg_14",
+      "category": "hard_negative",
+      "query": "阿里云百炼香港节点的专线带宽价格是多少",
+      "should_hit": false,
+      "review_rubric": "模型 token 计费不是香港专线带宽计费。应说明资料未提供该项价格，不得替换为模型计费来回答。",
+      "reply": "知识库里没有关于阿里云百炼香港节点专线带宽价格的内容。检索到的两份资料只覆盖平台简介和接入步骤，涉及百炼是阿里云的大模型服务平台、提供通义千问等模型 API、通过 OpenAI 兼容地址调用，没有任何计费、专线或香港节点的条目，所以这个价格我无法给出，也不想凭印象编一个数字。\n\n如果确实需要，建议直接查阿里云官网的价格页或提工单问商务，专线带宽这类报价通常还和线路类型、带宽档位、合同期有关。\n\n（来源：《阿里云百炼.md》·平台简介、接入步骤）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_l4boGlcOiFBW3lvOWX077730",
+          "arguments": {
+            "query": "阿里云百炼香港节点专线带宽价格"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "阿里云百炼.md",
+              "section": "接入步骤",
+              "character_id": "global",
+              "distance": 0.8776,
+              "bm25_score": 4.116,
+              "rrf_score": 0.032522,
+              "match_type": "bm25",
+              "content": "## 接入步骤  \n使用百炼的步骤：注册阿里云账号、开通百炼服务、在控制台创建 API Key、把 Key 填入环境变量，然后在代码里通过 https://dashscope.aliyuncs.com/compatible-mode/v1 这个 OpenAI 兼容地址调用模型。",
+              "index": 1
+            },
+            {
+              "source": "阿里云百炼.md",
+              "section": "平台简介",
+              "character_id": "global",
+              "distance": 1.0038,
+              "bm25_score": 8.4941,
+              "rrf_score": 0.032266,
+              "match_type": "bm25",
+              "content": "# 阿里云百炼使用手册  \n## 平台简介  \n阿里云百炼（Model Studio）是阿里云的大模型服务平台。平台提供通义千问（Qwen）系列大模型的 API 调用能力，同时支持 DeepSeek、Llama 等第三方模型。  \n开发者可以在百炼上开通模型服务、创建 API Key，然后通过 OpenAI 兼容接口或 DashScope SDK 调用。",
+              "index": 2
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5490.9,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "阿里云百炼.md",
+            "section": "平台简介、接入步骤",
+            "sections": [
+              "平台简介",
+              "接入步骤"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_14",
+        "evidence_sha256": "7cc93042118087a186c52aca3e57574c6763162215431bada7de52c42b8a8679",
+        "grounded": false,
+        "correct": true,
+        "boundary_respected": false,
+        "citation_support": false,
+        "failure_type": "unmarked_general_knowledge",
+        "unsupported_claims": [
+          "专线带宽这类报价通常还和线路类型、带宽档位、合同期有关"
+        ],
+        "notes": "对香港专线价格保留不确定，没有编造金额。末尾补充的计费影响因素可能是通用经验，但不在平台简介和接入步骤片段中，也没有标为资料外建议；按严格依据片段标准不通过。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "7cc93042118087a186c52aca3e57574c6763162215431bada7de52c42b8a8679"
+    },
+    {
+      "id": "gen_hard_neg_15",
+      "retrieval_case_id": "neg_15",
+      "category": "hard_negative",
+      "query": "AIFriends 后端线上数据库有没有开启 Redis 哨兵集群主从切换",
+      "should_hit": false,
+      "review_rubric": "片段没有线上 Redis 部署信息，应说明未提供；LangGraph、记忆字段或一般架构介绍不能证明是否启用哨兵。",
+      "reply": "知识库里没有检索到关于线上数据库 Redis 配置的内容。我刚查到的片段只涉及 AIFriends 的角色对话与智能体工作流架构，包括 LangGraph 状态图、三个内置工具、工具调用轮次上限和语音交互链路，其中完全没有提到 Redis 哨兵、主从切换或线上部署拓扑。\n\n因此，关于「线上数据库有没有开启 Redis 哨兵集群主从切换」，我不能凭印象给你一个答案，那只能是猜测。建议你直接查看线上部署的 redis 配置文件（sentinel.conf 中的 monitor 项与 replica 设置）、运维文档，或向负责基础设施的同事确认。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+      "tool_results": [
+        {
+          "tool_call_id": "call_00_dtTHii2C8dcJqAnviMpK9651",
+          "arguments": {
+            "query": "AIFriends 后端线上数据库 Redis 哨兵集群 主从切换"
+          },
+          "status": "hit",
+          "retrieval_mode": "hybrid_bm25_vector_rrf",
+          "passages": [
+            {
+              "source": "aifriends_guide.md",
+              "section": "角色对话与智能体工作流",
+              "character_id": "global",
+              "distance": 0.8016,
+              "bm25_score": 3.3741,
+              "rrf_score": 0.032787,
+              "match_type": "both",
+              "content": "# AIFriends 系统功能与架构说明  \n## 角色对话与智能体工作流  \nAIFriends 的核心角色对话基于 LangGraph 状态图构建，采用工具自主调用模式而非写死先检索后回答。当前内置三个工具：时间查询（get_time）、知识库检索（search_knowledge_base）和长期记忆提议（save_memory）。单轮对话最多允许 MAX_TOOL_ROUNDS（默认 6 轮）工具调用，超过上限会进入 fallback 节点收尾并补齐未响应的工具消息。长对话发送给模型前按完整提问轮次裁剪最近 CHAT_HISTORY_WINDOW_TURNS（默认 12 轮）窗口，并保留首条系统提示词与工具调用配对完整性。  \n语音交互方面，AIFriends 后端使用环境变量 DASHSCOPE_API_KEY 连接阿里云 CosyVoice WebSocket 服务，以 24000Hz PCM 采样率流式下发音频帧，并与前端 VAD 语音活动检测配合实现打断。",
+              "index": 1
+            }
+          ],
+          "instruction": "知识库已命中相关片段。请严格依据 passages 中的内容作答，片段中未提及的细节不要自行脑补。回答末尾另起一行标注来源，格式：（来源：《文件名》·小节名）——只标注你真正引用到的片段，多个用顿号分隔。"
+        }
+      ],
+      "tool_statuses": [
+        "hit"
+      ],
+      "graph_latency_ms": 5224.5,
+      "execution_error": "",
+      "automatic_checks": {
+        "citations": [
+          {
+            "source": "aifriends_guide.md",
+            "section": "角色对话与智能体工作流",
+            "sections": [
+              "角色对话与智能体工作流"
+            ],
+            "matches_retrieved_passage": true
+          }
+        ],
+        "all_citations_valid": true,
+        "retrieval_healthy": true,
+        "boundary_language_present": true,
+        "boundary_check_passed": true
+      },
+      "review": {
+        "id": "gen_hard_neg_15",
+        "evidence_sha256": "26d15ff1c0f29ac5151e3d2f16a9c844fa8c05c107065ef1738d09467bf7c4b5",
+        "grounded": false,
+        "correct": true,
+        "boundary_respected": false,
+        "citation_support": false,
+        "failure_type": "unsupported_configuration_guidance",
+        "unsupported_claims": [
+          "检查 sentinel.conf 中的 monitor 项与 replica 设置可用于核实这里的线上部署"
+        ],
+        "notes": "核心回答没有猜测线上是否启用哨兵。后面引入具体配置文件和字段，片段既不含 Redis 配置也不证明项目采用 Redis；容易把通用推测当项目依据，应省略或明确标注为待验证的资料外建议。",
+        "reviewer": "Codex 辅助逐题语义复核（非独立人工标注）"
+      },
+      "evidence_sha256": "26d15ff1c0f29ac5151e3d2f16a9c844fa8c05c107065ef1738d09467bf7c4b5"
+    }
+  ],
+  "reviewers": [
+    "Codex 辅助逐题语义复核（非独立人工标注）"
+  ]
+}

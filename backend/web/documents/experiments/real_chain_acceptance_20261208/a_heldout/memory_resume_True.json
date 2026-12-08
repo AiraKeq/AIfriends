@@ -1,0 +1,13 @@
+{
+  "content": "好的，我记住了：你喜欢纸鸢蓝色。以后需要时我会按这个偏好来。",
+  "interrupt": null,
+  "usage": {
+    "model_responses": 2,
+    "responses_with_usage": 2,
+    "complete": true,
+    "input_tokens": 1568,
+    "output_tokens": 36,
+    "total_tokens": 1604
+  },
+  "turn_id": "63636fc6-dca8-4a34-9b12-e1ff67b92162"
+}

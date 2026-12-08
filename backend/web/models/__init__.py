@@ -3,7 +3,7 @@ from .character import Character
 from .direct_message import DirectMessage, DirectMessageConversationSetting, DirectMessageReport
 from .follow import UserFollow
 from .friend import Friend, FriendMessage
-from .knowledge import ChatTraceLog, KnowledgeDocument
+from .knowledge import ChatTraceLog, KnowledgeDocument, KnowledgePublishLog
 from .notification import Notification, SystemAnnouncement
 from .prompt import SystemPrompt
 from .qq import QQBindCode, QQBinding
@@ -20,6 +20,7 @@ __all__ = [
     'Friend',
     'FriendMessage',
     'KnowledgeDocument',
+    'KnowledgePublishLog',
     'ChatTraceLog',
     'Notification',
     'SystemAnnouncement',

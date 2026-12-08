@@ -1,0 +1,58 @@
+{
+  "created_at": "2026-12-08T13:17:06.300442+00:00",
+  "synthetic_data_only": true,
+  "isolated_database": true,
+  "scope": "production chat graph + LangChain callback; no ASR/TTS/resume/summary",
+  "sdk_version": "5.3.0",
+  "status": "passed",
+  "auth_check": true,
+  "model_calls": 2,
+  "elapsed_ms": 2192.17,
+  "answer": "云端链路验证完成",
+  "interrupted": false,
+  "local_trace": {
+    "id": 1,
+    "turn_id": "e3da8a06-9aec-4f8f-8a75-7d95e5f6640d",
+    "langfuse_trace_id": "76c9382f2ccccce2fda8e62299a91c6e",
+    "input_tokens": 1338,
+    "output_tokens": 21,
+    "total_tokens": 1359,
+    "usage_complete": true,
+    "model_responses": 2
+  },
+  "code_sha256": {
+    "web\\views\\friend\\message\\chat\\graph.py": "8620891b3108a2fc1706f12f860e3097942bcd7824c43bac0cb5b0777d0c2da3",
+    "web\\views\\friend\\message\\chat\\service.py": "fe395c20e084a3b284f38a83677ce3d3a291dec8a4db56d2895c7cc65db5a1f8"
+  },
+  "trace_url": "https://cloud.langfuse.com/project/cmxemw43b02hsad0khmt6eqrt/traces/76c9382f2ccccce2fda8e62299a91c6e",
+  "checks": {
+    "trace_id_matches": true,
+    "generation_count_matches": true,
+    "token_total_matches": true,
+    "user_matches": true,
+    "session_matches": true,
+    "turn_matches": true,
+    "tags_match": true,
+    "answer_returned": true
+  },
+  "polls": [
+    {
+      "attempt": 1,
+      "observations": 0,
+      "generations": 0
+    },
+    {
+      "attempt": 2,
+      "observations": 0,
+      "generations": 0
+    },
+    {
+      "attempt": 3,
+      "observations": 10,
+      "generations": 2
+    }
+  ],
+  "cloud_observation_count": 10,
+  "cloud_generation_count": 2,
+  "cloud_total_tokens": 1359
+}

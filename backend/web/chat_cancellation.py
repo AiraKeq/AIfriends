@@ -1,0 +1,189 @@
+"""当前单worker部署下的请求取消与期限；LLM等待可通过异步客户端取消。"""
+import asyncio
+import contextvars
+import threading
+import time
+from queue import Empty, Full, Queue
+
+
+class ChatRunCancelled(Exception):
+    pass
+
+
+class ChatRun:
+    def __init__(self, timeout=110):
+        self.cancelled = threading.Event()
+        self.deadline = time.monotonic() + timeout
+        self.tts_loop = None
+        self.tts_task = None
+        self.model_runner = None
+        self.graph_snapshot = None
+        self.pending_interrupt = None
+        self.generation_failed = False
+        self.started_at = time.perf_counter()
+        self.timings = {}
+        self.lock_released_at = None
+
+    def stopped(self):
+        return self.cancelled.is_set() or time.monotonic() >= self.deadline
+
+    def check(self):
+        if self.stopped():
+            raise ChatRunCancelled('对话已取消或超时')
+
+    def cancel(self):
+        self.cancelled.set()
+        if self.tts_loop is not None and self.tts_task is not None:
+            try:
+                self.tts_loop.call_soon_threadsafe(self.tts_task.cancel)
+            except RuntimeError:
+                pass
+
+    def close_model(self):
+        if self.model_runner is not None:
+            self.model_runner.close()
+            self.model_runner = None
+
+
+CURRENT_CHAT_RUN = contextvars.ContextVar('current_chat_run', default=None)
+_RUNS = {}
+_GUARD = threading.Lock()
+
+
+class CancellableQueue(Queue):
+    def __init__(self, run, maxsize=64):
+        super().__init__(maxsize=maxsize)
+        self.run = run
+        self.sentinel_received = False
+
+    def put(self, item, block=True, timeout=None):
+        end = time.monotonic() + timeout if timeout is not None else None
+        while True:
+            self.run.check()
+            try:
+                return super().put(item, block=block, timeout=0.1 if block else None)
+            except Full:
+                if not block or end is not None and time.monotonic() >= end:
+                    raise
+
+    def get(self, block=True, timeout=None):
+        end = time.monotonic() + timeout if timeout is not None else None
+        while True:
+            self.run.check()
+            try:
+                value = super().get(block=block, timeout=0.1 if block else None)
+                if value is None:
+                    self.sentinel_received = True
+                return value
+            except Empty:
+                if not block or end is not None and time.monotonic() >= end:
+                    raise
+
+    def peek(self):
+        """等待首个元素但不取走；TTS可区分没有正文的确认门与正常回答。"""
+        with self.not_empty:
+            while not self._qsize():
+                self.run.check()
+                self.not_empty.wait(0.1)
+            self.run.check()
+            return self.queue[0]
+
+
+def _prune():
+    for key, run in list(_RUNS.items()):
+        if time.monotonic() > run.deadline + 30:
+            _RUNS.pop(key, None)
+
+
+def register_run(friend_id, request_id):
+    with _GUARD:
+        _prune()
+        key = (friend_id, request_id)
+        existing = _RUNS.get(key)
+        if existing is not None and not existing.stopped():
+            raise ValueError('重复的请求标识')
+        # 提前到达的取消标记必须保留。
+        run = existing or ChatRun()
+        for (owner_friend_id, _), previous in _RUNS.items():
+            if owner_friend_id == friend_id:
+                previous.cancel()
+        _RUNS[key] = run
+        return run
+
+
+def cancel_run(friend_id, request_id):
+    with _GUARD:
+        _prune()
+        run = _RUNS.setdefault((friend_id, request_id), ChatRun())
+        run.cancel()
+
+
+def finish_run(friend_id, request_id, run):
+    with _GUARD:
+        if _RUNS.get((friend_id, request_id)) is run:
+            _RUNS.pop((friend_id, request_id), None)
+
+
+def check_chat_run():
+    run = CURRENT_CHAT_RUN.get()
+    if run is not None:
+        run.check()
+
+
+def invoke_chat_model(model, messages, *, writer=None):
+    """仅无工具的最终回答允许writer输出；规划调用始终完整收集。"""
+    from langchain_core.messages import message_chunk_to_message
+
+    def emit(chunk):
+        content = chunk.content
+        if not isinstance(content, str):
+            content = ''.join(b.get('text', '') for b in content
+                              if isinstance(b, dict) and b.get('type') == 'text')
+        if content:
+            active = CURRENT_CHAT_RUN.get()
+            if active is not None:
+                active.timings.setdefault('final_model_first_token_ms', int((time.perf_counter()-active.started_at)*1000))
+            writer({'content': content})
+
+    run = CURRENT_CHAT_RUN.get()
+    if run is None:
+        if writer is not None and hasattr(model, 'stream'):
+            result = None
+            for chunk in model.stream(messages):
+                emit(chunk)
+                result = chunk if result is None else result + chunk
+            if result is None:
+                raise RuntimeError('Empty model stream')
+            return message_chunk_to_message(result)
+        return model.invoke(messages)
+    run.check()
+
+    async def invoke():
+        async def request():
+            if writer is None or not hasattr(model, 'astream'):
+                return await model.ainvoke(messages)
+            result = None
+            async for chunk in model.astream(messages):
+                run.check()
+                emit(chunk)
+                result = chunk if result is None else result + chunk
+            if result is None:
+                raise RuntimeError('Empty model stream')
+            return message_chunk_to_message(result)
+
+        task = asyncio.create_task(request())
+        try:
+            while not task.done():
+                run.check()
+                await asyncio.wait({task}, timeout=0.05)
+            run.check()
+            return await task
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    # 同一轮工具循环复用事件循环，避免异步HTTP连接绑定到已关闭的循环。
+    if run.model_runner is None:
+        run.model_runner = asyncio.Runner()
+    return run.model_runner.run(invoke(), context=contextvars.copy_context())

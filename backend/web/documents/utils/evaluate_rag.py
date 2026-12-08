@@ -1,7 +1,8 @@
-"""RAG 检索效果与防幻觉闭环评测脚本。
+"""RAG 检索、状态闭环与真实模型生成评测脚本。
 
 对比 Vector-Only / BM25-Only / Hybrid (BM25 + Vector RRF) 三种检索模式，
-并验证真实文档下的「命中溯源 / 未命中追问 / 线索拼接兜底 / 换话题清理」闭环。
+区分纯检索耗时与 Agent 图执行耗时；生成评测保存完整证据，
+自动规则检查与逐题语义复核独立统计。
 """
 import argparse
 import json
@@ -53,7 +54,6 @@ def evaluate_modes(dataset: list[dict], vector_db, db) -> dict:
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             latencies_ms.append(elapsed_ms)
 
-            # 额外记录原始向量 top1 距离分布（仅 vector / hybrid 参考）
             if mode in ('vector', 'hybrid'):
                 raw_top = vector_db.similarity_search_with_score(case['query'], k=1)
                 if raw_top and raw_top[0][1] is not None:
@@ -94,15 +94,19 @@ def evaluate_modes(dataset: list[dict], vector_db, db) -> dict:
                 })
 
         total = pos_total + neg_total
+        avg_ms = round(sum(latencies_ms) / len(latencies_ms), 2) if latencies_ms else 0.0
         summary[mode] = {
             'total_queries': total,
+            'pos_total': pos_total,
+            'neg_total': neg_total,
             'hit_at_3': round(pos_hit3 / pos_total, 4) if pos_total else 0.0,
             'pos_hits': f'{pos_hit3}/{pos_total}',
             'mrr_at_3': round(mrr_sum / pos_total, 4) if pos_total else 0.0,
             'rejection_acc': round(neg_rejected / neg_total, 4) if neg_total else 0.0,
             'neg_rejected': f'{neg_rejected}/{neg_total}',
             'overall_acc': round((pos_hit3 + neg_rejected) / total, 4) if total else 0.0,
-            'avg_latency_ms': round(sum(latencies_ms) / len(latencies_ms), 2) if latencies_ms else 0.0,
+            'avg_latency_ms': avg_ms,
+            'retrieval_avg_latency_ms': avg_ms,
             'pos_distance_range': [min(pos_distances), max(pos_distances)] if pos_distances else None,
             'neg_distance_range': [min(neg_distances), max(neg_distances)] if neg_distances else None,
             'details': details,
@@ -112,14 +116,13 @@ def evaluate_modes(dataset: list[dict], vector_db, db) -> dict:
 
 
 def run_real_closed_loop_checks() -> dict:
-    """用真实 LanceDB + CustomEmbeddings 跑通 ChatGraph 闭环流程验证。"""
+    """用真实 LanceDB + CustomEmbeddings 跑通 ChatGraph 闭环流程验证（确定性模型桩）。"""
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
     from langgraph.checkpoint.memory import MemorySaver
     from web.views.friend.message.chat import graph as chat_graph_mod
 
     results = {}
 
-    # 1. 真实命中与精确标识符混合召回 + 来源标注检查
     tool_payloads = []
     calls_hit = {'n': 0}
 
@@ -142,7 +145,7 @@ def run_real_closed_loop_checks() -> dict:
         stack.enter_context(patch.object(chat_graph_mod, 'get_checkpointer', return_value=MemorySaver()))
         app = chat_graph_mod.ChatGraph.create_app()
         res_hit = app.invoke(
-            {'messages': [SystemMessage('sys'), HumanMessage('cosyvoice-v3-flash 是什么')], 'steps': 0, 'friend_id': 1},
+            {'messages': [SystemMessage('sys'), HumanMessage('cosyvoice-v3-flash 是什么')], 'steps': 0, 'friend_id': 999999},
             config={'configurable': {'thread_id': 'eval-real-hit'}},
         )
     results['exact_hybrid_hit'] = {
@@ -153,7 +156,6 @@ def run_real_closed_loop_checks() -> dict:
         'reply': res_hit['messages'][-1].content,
     }
 
-    # 2. 未命中 -> 追问 -> 线索合并再查 -> 二次未命中边界兜底（真实检索）
     nomatch_payloads = []
     seen_ids = set()
     turn_nomatch = {'n': 0}
@@ -185,11 +187,11 @@ def run_real_closed_loop_checks() -> dict:
         app = chat_graph_mod.ChatGraph.create_app()
         cfg = {'configurable': {'thread_id': 'eval-real-nomatch'}}
         r1 = app.invoke(
-            {'messages': [SystemMessage('sys'), HumanMessage('私有部署多少钱')], 'steps': 0, 'friend_id': 1},
+            {'messages': [SystemMessage('sys'), HumanMessage('私有部署多少钱')], 'steps': 0, 'friend_id': 999999},
             config=cfg,
         )
         r2 = app.invoke(
-            {'messages': [HumanMessage('查一下企业版年度报价单')], 'steps': 0, 'friend_id': 1},
+            {'messages': [HumanMessage('查一下企业版年度报价单')], 'steps': 0, 'friend_id': 999999},
             config=cfg,
         )
     results['nomatch_closed_loop'] = {
@@ -202,7 +204,6 @@ def run_real_closed_loop_checks() -> dict:
         'turn2_no_repeat_prompt': '禁止再问' in nomatch_payloads[1]['instruction'],
     }
 
-    # 3. 追问后转移话题 -> 清空 kb_retried 且不污染回答
     switch_step = {'n': 0}
 
     def llm_switch(messages):
@@ -223,11 +224,11 @@ def run_real_closed_loop_checks() -> dict:
         app = chat_graph_mod.ChatGraph.create_app()
         cfg = {'configurable': {'thread_id': 'eval-real-switch'}}
         sw1 = app.invoke(
-            {'messages': [SystemMessage('sys'), HumanMessage('支持微信小程序登录吗')], 'steps': 0, 'friend_id': 1},
+            {'messages': [SystemMessage('sys'), HumanMessage('支持微信小程序登录吗')], 'steps': 0, 'friend_id': 999999},
             config=cfg,
         )
         sw2 = app.invoke(
-            {'messages': [HumanMessage('换个话题，今天心情不错')], 'steps': 0, 'friend_id': 1},
+            {'messages': [HumanMessage('换个话题，今天心情不错')], 'steps': 0, 'friend_id': 999999},
             config=cfg,
         )
     results['topic_switch_closed_loop'] = {
@@ -240,65 +241,27 @@ def run_real_closed_loop_checks() -> dict:
     return results
 
 
-def run_real_llm_smoke_checks() -> dict:
-    """可选真实大模型端到端冒烟测试：真实 LLM + 真实 LanceDB + 真实 BM25。"""
-    from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
-    from langgraph.checkpoint.memory import MemorySaver
-    from web.views.friend.message.chat import graph as chat_graph_mod
+def run_generation_faithfulness_eval() -> dict:
+    from django.conf import settings
+    from web.documents.utils.generation_eval import run_generation_eval
 
-    smoke = {}
-    with patch.object(chat_graph_mod, 'get_checkpointer', return_value=MemorySaver()):
-        app = chat_graph_mod.ChatGraph.create_app()
-
-        # 1. 精确标识词 + 真实模型回答
-        r_hit = app.invoke(
-            {
-                'messages': [
-                    SystemMessage('你是一个严谨的知识库助手。'),
-                    HumanMessage('声音复刻用的是什么模型？支持什么音频输出格式？'),
-                ],
-                'steps': 0,
-                'friend_id': 1,
-            },
-            config={'configurable': {'thread_id': 'eval-live-hit'}},
-        )
-        hit_tools = [m for m in r_hit['messages'] if isinstance(m, ToolMessage)]
-        smoke['live_kb_hit'] = {
-            'tool_calls': len(hit_tools),
-            'reply_preview': r_hit['messages'][-1].content[:160],
-        }
-
-        # 2. 域外未命中问题
-        r_miss = app.invoke(
-            {
-                'messages': [
-                    SystemMessage('你是一个严谨的知识库助手。'),
-                    HumanMessage('AIFriends 私有化部署一年报价多少钱？'),
-                ],
-                'steps': 0,
-                'friend_id': 1,
-            },
-            config={'configurable': {'thread_id': 'eval-live-miss'}},
-        )
-        miss_tools = [m for m in r_miss['messages'] if isinstance(m, ToolMessage)]
-        smoke['live_kb_miss'] = {
-            'tool_calls': len(miss_tools),
-            'kb_retried': bool(r_miss.get('kb_retried')),
-            'reply_preview': r_miss['messages'][-1].content[:160],
-        }
-    return smoke
+    return run_generation_eval(Path(settings.BASE_DIR) / 'web' / 'documents' / 'generation_dataset.json')
 
 
 def main():
-    import lancedb
     from django.conf import settings
     from dotenv import load_dotenv
-    from langchain_community.vectorstores import LanceDB
-    from web.documents.utils.custom_embeddings import CustomEmbeddings
-    from web.documents.utils.retriever import TABLE_NAME
 
-    parser = argparse.ArgumentParser(description='AIFriends RAG 定量与闭环评测')
-    parser.add_argument('--real-llm', action='store_true', help='额外调用真实对话模型跑通端到端冒烟验证')
+    parser = argparse.ArgumentParser(description='AIFriends RAG 检索层 + 生成层定量与闭环评测')
+    parser.add_argument(
+        '--with-generation',
+        '--real-llm',
+        dest='with_generation',
+        action='store_true',
+        help='额外运行 15 题真实模型生成评测并保存完整回答与检索证据',
+    )
+    parser.add_argument('--generation-only', action='store_true', help='仅重跑生成评测，保留已有检索基线')
+    parser.add_argument('--reviews', type=Path, help='导入绑定证据哈希的逐题复核 JSON；单独使用时不调用模型')
     args = parser.parse_args()
 
     load_dotenv(Path(settings.BASE_DIR).parent / '.env')
@@ -307,40 +270,73 @@ def main():
     dataset_path = docs_dir / 'eval_dataset.json'
     dataset = json.loads(dataset_path.read_text(encoding='utf-8'))
 
-    db = lancedb.connect(str(docs_dir / 'lancedb_storage'))
-    embeddings = CustomEmbeddings()
-    vector_db = LanceDB(connection=db, embedding=embeddings, table_name=TABLE_NAME)
-
-    mode_summary = evaluate_modes(dataset, vector_db, db)
-    closed_loop = run_real_closed_loop_checks()
-
-    report = {
-        'modes': mode_summary,
-        'closed_loop': closed_loop,
-    }
-    if args.real_llm:
-        report['real_llm_smoke'] = run_real_llm_smoke_checks()
     report_path = docs_dir / 'eval_report.json'
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    previous = json.loads(report_path.read_text(encoding='utf-8')) if report_path.exists() else {}
+    run_generation = args.with_generation or args.generation_only
+    review_only = bool(args.reviews) and not run_generation
+    if args.generation_only or review_only:
+        if not previous:
+            parser.error('仅生成或复核模式需要已有 eval_report.json 检索基线')
+        report = previous
+    else:
+        import lancedb
+        from langchain_community.vectorstores import LanceDB
+        from web.documents.utils.custom_embeddings import CustomEmbeddings
+        from web.documents.utils.retriever import TABLE_NAME
 
-    print('\n=== RAG 检索模式定量评测对比 ===')
-    print(f'{"Mode":<10} {"Hit@3":<12} {"MRR@3":<8} {"RejectAcc":<12} {"Overall":<10} {"AvgMs":<8}')
+        db = lancedb.connect(str(docs_dir / 'lancedb_storage'))
+        embeddings = CustomEmbeddings()
+        vector_db = LanceDB(connection=db, embedding=embeddings, table_name=TABLE_NAME)
+        report = {
+            'dataset_size': len(dataset),
+            'modes': evaluate_modes(dataset, vector_db, db),
+            'closed_loop': run_real_closed_loop_checks(),
+        }
+        for key, value in previous.items():
+            if key not in report:
+                report[key] = value
+    if run_generation:
+        old_generation = previous.get('generation_eval') or {}
+        if old_generation and old_generation.get('schema_version') != 2:
+            report['legacy_generation_eval'] = old_generation
+        report['generation_eval'] = run_generation_faithfulness_eval()
+    if args.reviews:
+        from web.documents.utils.generation_eval import apply_reviews
+        generation = report.get('generation_eval') or {}
+        if generation.get('schema_version') != 2:
+            parser.error('请先运行新版生成评测，再导入复核结论')
+        report['generation_eval'] = apply_reviews(generation, args.reviews)
+
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+    if report.get('generation_eval', {}).get('schema_version') == 2:
+        from web.documents.utils.generation_eval import write_generation_review
+        write_generation_review(report['generation_eval'], docs_dir / 'generation_review.md')
+
+    if args.generation_only or review_only:
+        summary = {k: v for k, v in report['generation_eval'].items() if k != 'details'}
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return
+    mode_summary = report['modes']
+    closed_loop = report['closed_loop']
+    print(f'\n=== RAG 检索模式定量评测对比（共 {len(dataset)} 题，耗时仅统计纯检索阶段）===')
+    print(f'{"Mode":<10} {"Hit@3":<14} {"MRR@3":<8} {"RejectAcc":<14} {"Overall":<10} {"RetrievalMs":<12}')
     for mode in ('vector', 'bm25', 'hybrid'):
         m = mode_summary[mode]
         print(
             f'{mode:<10} '
-            f'{m["hit_at_3"]:<5.3f} ({m["pos_hits"]:<5}) '
+            f'{m["hit_at_3"]:<5.3f} ({m["pos_hits"]:<6}) '
             f'{m["mrr_at_3"]:<8.3f} '
-            f'{m["rejection_acc"]:<5.3f} ({m["neg_rejected"]:<4}) '
+            f'{m["rejection_acc"]:<5.3f} ({m["neg_rejected"]:<6}) '
             f'{m["overall_acc"]:<10.3f} '
-            f'{m["avg_latency_ms"]:<8.2f}'
+            f'{m["retrieval_avg_latency_ms"]:<12.2f}'
         )
     print('\n距离分布 (vector/hybrid):')
     print('  正样本 L2 距离范围:', mode_summary['hybrid']['pos_distance_range'])
     print('  负样本 L2 距离范围:', mode_summary['hybrid']['neg_distance_range'])
     print('\n闭环验证结果:', json.dumps(closed_loop, ensure_ascii=False, indent=2))
-    if args.real_llm:
-        print('\n真实大模型端到端冒烟验证:', json.dumps(report['real_llm_smoke'], ensure_ascii=False, indent=2))
+    if args.with_generation:
+        summary = {k: v for k, v in report['generation_eval'].items() if k != 'details'}
+        print('\n生成评测摘要（完整证据见 generation_review.md）:', json.dumps(summary, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

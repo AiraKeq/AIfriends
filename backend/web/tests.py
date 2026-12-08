@@ -893,7 +893,7 @@ class ChatGraphRAGTests(TestCase):
         from web.views.friend.message.chat import graph as chat_graph_mod
 
         fake_llm = SimpleNamespace(invoke=llm_side_effect)
-        fake_llm.bind_tools = lambda tools: fake_llm
+        fake_llm.bind_tools = lambda tools, **kwargs: fake_llm
 
         if isinstance(search_results_or_exc, Exception):
             def failing_search(*args, **kwargs):
@@ -1429,3 +1429,120 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         saved_msg = FriendMessage.objects.filter(friend=friend).order_by('-id').first()
         self.assertGreater(len(saved_msg.output), 500)
         self.assertEqual(saved_msg.output, long_reply)
+
+    def test_document_versioning_and_rollback(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from web.models.knowledge import KnowledgeDocument, KnowledgePublishLog
+
+        self.client.force_authenticate(user=self.owner_user)
+        with patch('web.views.knowledge.views.upsert_document_chunks', side_effect=[2, 4, 2]) as mock_upsert, \
+             patch('web.views.knowledge.views.delete_document_chunks') as mock_del:
+            r1 = self.client.post(
+                '/api/knowledge/documents/upload/',
+                {
+                    'character_id': str(self.char.id),
+                    'file': SimpleUploadedFile('guide.md', '# v1\nhello'.encode('utf-8'), content_type='text/markdown'),
+                },
+                format='multipart',
+            )
+            self.assertEqual(r1.status_code, 201)
+            v1_id = r1.data['document']['id']
+            self.assertEqual(r1.data['document']['version'], 1)
+            self.assertTrue(r1.data['document']['is_active'])
+
+            r2 = self.client.post(
+                '/api/knowledge/documents/upload/',
+                {
+                    'character_id': str(self.char.id),
+                    'file': SimpleUploadedFile('guide.md', '# v2\nupdated content'.encode('utf-8'), content_type='text/markdown'),
+                },
+                format='multipart',
+            )
+            self.assertEqual(r2.status_code, 201)
+            v2_id = r2.data['document']['id']
+            self.assertEqual(r2.data['document']['version'], 2)
+            self.assertTrue(r2.data['document']['is_active'])
+
+            v1_obj = KnowledgeDocument.objects.get(pk=v1_id)
+            self.assertFalse(v1_obj.is_active)
+            mock_del.assert_any_call(str(v1_id))
+
+            # 回滚启用 v1
+            rb = self.client.post('/api/knowledge/documents/rollback/', {'document_id': v1_id}, format='json')
+            self.assertEqual(rb.status_code, 200)
+            self.assertTrue(rb.data['document']['is_active'])
+            self.assertEqual(rb.data['document']['version'], 1)
+            self.assertFalse(KnowledgeDocument.objects.get(pk=v2_id).is_active)
+            self.assertEqual(mock_upsert.call_count, 3)
+
+            logs = list(KnowledgePublishLog.objects.filter(source_name='guide.md').values_list('action', flat=True))
+            self.assertIn('upload', logs)
+            self.assertIn('rollback', logs)
+
+    def test_memory_summary_split_dynamic_refresh_and_turn_window_trim(self):
+        from types import SimpleNamespace
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+        from web.models.friend import Friend, FriendMessage
+        from web.views.friend.message.chat.graph import (
+            refresh_system_memory_sections,
+            trim_messages_for_inference,
+        )
+        from web.views.friend.message.memory import update as mem_update_mod
+
+        friend = Friend.objects.create(
+            me=self.owner_profile,
+            character=self.char,
+            memory='用户喜欢喝拿铁（已授权）',
+            session_summary='旧摘要：讨论了六级单词',
+        )
+
+        # 1. 自动摘要更新只能写 session_summary，绝不能覆盖 Friend.memory
+        FriendMessage.objects.create(friend=friend, user_message='抽查词汇', input='', output='开始抽查')
+        fake_mem_app = SimpleNamespace(invoke=lambda inputs: {'messages': [AIMessage(content='新摘要：第10轮完成词汇抽查')]})
+        with patch.object(mem_update_mod.MemoryGraph, 'create_app', return_value=fake_mem_app):
+            mem_update_mod.update_memory(friend)
+        friend.refresh_from_db()
+        self.assertEqual(friend.memory, '用户喜欢喝拿铁（已授权）')
+        self.assertEqual(friend.session_summary, '新摘要：第10轮完成词汇抽查')
+
+        # 2. 动态刷新 SystemMessage，同时保留后续提示块
+        base_sys = (
+            '角色设定\n【角色性格】\n英语老师\n【用户授权记忆（已确认事实）】\n暂无\n'
+            '【近期对话摘要】\n暂无\n【记忆规则】\n规则正文'
+        )
+        refreshed = refresh_system_memory_sections(base_sys, friend.memory, friend.session_summary)
+        self.assertIn('用户喜欢喝拿铁（已授权）', refreshed)
+        self.assertIn('新摘要：第10轮完成词汇抽查', refreshed)
+        self.assertIn('【记忆规则】\n规则正文', refreshed)
+
+        # 3. 滑动窗口按完整轮次裁剪，不拆散 tool_calls 与 ToolMessage 配对
+        history = [
+            SystemMessage(content='sys'),
+            HumanMessage(content='第1轮'),
+            AIMessage(content='回1'),
+            HumanMessage(content='第2轮'),
+            AIMessage(content='', tool_calls=[{'id': 't2', 'name': 'search_knowledge_base', 'args': {'query': 'q2'}}]),
+            ToolMessage(content='res2', tool_call_id='t2'),
+            AIMessage(content='回2'),
+            HumanMessage(content='第3轮'),
+            AIMessage(content='', tool_calls=[{'id': 't3', 'name': 'get_time', 'args': {}}]),
+            ToolMessage(content='12:00', tool_call_id='t3'),
+            AIMessage(content='回3'),
+        ]
+        trimmed = trim_messages_for_inference(history, max_turns=2)
+        self.assertIsInstance(trimmed[0], SystemMessage)
+        self.assertEqual(trimmed[1].content, '第2轮')
+        self.assertEqual(len(trimmed), 9)  # sys(1) + turn2(4 msgs) + turn3(4 msgs)
+
+        # 4. FriendMemoryView Web API：查看、单条编辑、清空摘要与事实互不干扰
+        self.client.force_authenticate(user=self.owner_user)
+        get_res = self.client.get(f'/api/friend/memory/?friend_id={friend.id}')
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data['facts'], ['用户喜欢喝拿铁（已授权）'])
+        self.assertEqual(get_res.data['session_summary'], '新摘要：第10轮完成词汇抽查')
+
+        clr_sum = self.client.post('/api/friend/memory/', {'friend_id': friend.id, 'action': 'clear_summary'}, format='json')
+        self.assertEqual(clr_sum.status_code, 200)
+        friend.refresh_from_db()
+        self.assertEqual(friend.session_summary, '')
+        self.assertEqual(friend.memory, '用户喜欢喝拿铁（已授权）')

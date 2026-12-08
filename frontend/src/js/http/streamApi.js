@@ -22,6 +22,7 @@ const BASE_URL = import.meta.env.DEV
 export default async function streamApi(url, options = {}) {
     const userStore = useUserStore();
 
+    let refreshed = false;
     const startFetch = async () => {
         return await fetchEventSource(BASE_URL + url, {
             method: options.method || 'POST',
@@ -31,6 +32,7 @@ export default async function streamApi(url, options = {}) {
                 ...options.headers,
             },
             body: JSON.stringify(options.body || {}),
+            signal: options.signal,
 
             openWhenHidden: true,  // 允许后台运行，防止浏览器因隐藏页面而强制关闭它
             async onopen(response) {
@@ -40,6 +42,8 @@ export default async function streamApi(url, options = {}) {
                         // 触发 api.js 中的 Axios 拦截器进行静默刷新
                         await api.post('/api/user/account/refresh_token/', {});
                         // 抛出特定错误触发下面的 onerror 重试逻辑
+                        if (refreshed) throw new Error('登录已失效，请重新登录');
+                        refreshed = true;
                         throw new Error("TOKEN_REFRESHED");
                     } catch (err) {
                         // 如果刷新失败（refresh_token也过期），直接报错由上层处理
@@ -69,7 +73,7 @@ export default async function streamApi(url, options = {}) {
             onerror(err) {
                 // 2. 捕获重试信号并递归
                 if (err.message === "TOKEN_REFRESHED") {
-                    return startFetch();
+                    throw err;
                 }
 
                 // 其他错误则按用户定义的 onerror 处理
@@ -83,5 +87,10 @@ export default async function streamApi(url, options = {}) {
         });
     };
 
-    return await startFetch();
+    try {
+        return await startFetch();
+    } catch (error) {
+        if (error.message === 'TOKEN_REFRESHED' && !options.signal?.aborted) return await startFetch();
+        throw error;
+    }
 }

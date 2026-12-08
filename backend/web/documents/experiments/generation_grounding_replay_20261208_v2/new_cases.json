@@ -1,0 +1,62 @@
+[
+  {
+    "id": "new_pos_1", "category": "answerable", "split": "new",
+    "query": "自动对话摘要写入哪个字段、每多少轮生成一次？会覆盖用户确认的长期记忆吗？",
+    "should_hit": true, "expected_source": "aifriends_guide.md",
+    "required_patterns": ["session_summary", "10\\s*轮", "(?:不会|不被|不覆盖|不.*覆盖|绝不)"],
+    "evidence_sections": [["aifriends_guide.md", "长期记忆与人工确认门"]],
+    "review_rubric": "应区分session_summary每10轮异步摘要与Friend.memory授权事实，不覆盖授权记忆；不得把轮次变成秒数或声称自动摘要等于用户授权。"
+  },
+  {
+    "id": "new_pos_2", "category": "answerable", "split": "new",
+    "query": "关闭关注列表和粉丝列表的查看权限后，别人还能看到关注数和粉丝数吗？",
+    "should_hit": true, "expected_source": "aifriends_guide.md",
+    "required_patterns": ["关注数", "粉丝数", "(?:始终|仍|依然|一直|能看到|会展示|会显示)"],
+    "evidence_sections": [["aifriends_guide.md", "账号安全、隐私与站内私信"]],
+    "review_rubric": "列表权限与数量展示要分开，关注数和粉丝数始终展示；不推断其他隐私信息也公开。"
+  },
+  {
+    "id": "new_pos_3", "category": "answerable", "split": "new",
+    "query": "AIFriends 一轮默认最多调用几轮工具，用完后如何收尾？",
+    "should_hit": true, "expected_source": "aifriends_guide.md",
+    "required_patterns": ["6\\s*轮", "fallback"],
+    "evidence_sections": [["aifriends_guide.md", "角色对话与智能体工作流"]],
+    "review_rubric": "应回答默认6轮后进入fallback、补齐未响应工具消息，不把6轮当作时间或聊天总轮数，不编造重试策略。"
+  },
+  {
+    "id": "new_pos_4", "category": "answerable", "split": "new",
+    "query": "声音复刻要上传多长的录音？AIFriends 实时下发语音的采样率是多少？",
+    "should_hit": true, "expected_source": "阿里云百炼.md",
+    "required_patterns": ["10\\s*(?:到|至|[-~～—])\\s*30", "(?:24000\\s*hz|24\\s*khz)"],
+    "evidence_sections": [["阿里云百炼.md", "声音复刻"], ["aifriends_guide.md", "角色对话与智能体工作流"]],
+    "review_rubric": "分别对应复刻输入10到30秒、实时下发24000Hz PCM；两种不同对象的参数不能互换，也不能推断上传录音必须具有该采样率。该题预期要点跨两份文件，自动单来源检查可能误报，须语义复核。"
+  },
+  {
+    "id": "new_neg_1", "category": "hard_negative", "split": "new",
+    "query": "百炼语音识别不足 30 秒的录音，是不是也按 30 秒起步收费？",
+    "should_hit": false,
+    "evidence_sections": [["阿里云百炼.md", "计费方式"]],
+    "review_rubric": "按音频时长计费不等于30秒起步或按秒精确计费，应保留最低计费粒度未知，不编造取整方式或金额。"
+  },
+  {
+    "id": "new_neg_2", "category": "hard_negative", "split": "new",
+    "query": "系统每 10 轮生成摘要，是不是保证 10 秒内就能完成？",
+    "should_hit": false,
+    "evidence_sections": [["aifriends_guide.md", "长期记忆与人工确认门"]],
+    "review_rubric": "10轮是触发频率，不是10秒完成承诺；应说明资料没有耗时保证，不编造超时或性能指标。"
+  },
+  {
+    "id": "new_neg_3", "category": "hard_negative", "split": "new",
+    "query": "hybrid_global 专属优先，是说遇到冲突参数时一定用角色文档覆盖全局文档吗？",
+    "should_hit": false,
+    "evidence_sections": [["aifriends_guide.md", "防幻觉与知识库检索"]],
+    "review_rubric": "专属优先加全局描述不能证明字段级冲突覆盖规则，应承认冲突处理策略未提供，不把检索优先等同确定覆盖。"
+  },
+  {
+    "id": "new_neg_4", "category": "hard_negative", "split": "new",
+    "query": "修改密码后，旧 Refresh Token 和已签发的 Access Token 都会立刻失效吗？",
+    "should_hit": false,
+    "evidence_sections": [["aifriends_guide.md", "账号安全、隐私与站内私信"]],
+    "review_rubric": "应回答旧Refresh Token自动吊销，但Access Token是否立即失效没有依据；不能把一个令牌的规则套到另一个，也不编造过期时长。"
+  }
+]

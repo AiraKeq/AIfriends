@@ -1,5 +1,9 @@
 from rest_framework import status
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -8,13 +12,20 @@ from web.models.user import UserProfile
 from web.views.user.profile.backgrounds import serialize_user_backgrounds
 from web.views.utils.cookie import clear_legacy_refresh_cookie
 from django.contrib.auth.models import User
+from web.views.user.account.captcha import validate_captcha
 
 
 class RegisterView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
     def post(self, request,):
         try:
-            username = request.data['username'].strip()
-            password = request.data['password'].strip()
+            username = str(request.data.get('username') or '').strip()
+            password = request.data.get('password') or ''
+            if not isinstance(password, str) or len(password) > 128:
+                return Response({'result': '密码长度不合法'}, status=400)
+            if settings.REGISTRATION_CAPTCHA_REQUIRED and not validate_captcha(request.data.get('challenge_id'), request.data.get('captcha')):
+                return Response({'result': '验证码无效或已过期，请刷新后重试'}, status=400)
             if not username or not password:
                 return Response({
                     'result':'用户名和密码不能为空'
@@ -23,8 +34,12 @@ class RegisterView(APIView):
                 return Response({
                     'result':'用户名已存在'
                 })
-            user = User.objects.create_user(username=username, password=password)
-            user_profile = UserProfile.objects.create(user=user)
+            draft = User(username=username)
+            draft._meta.get_field('username').clean(username, draft)
+            validate_password(password, user=draft)
+            with transaction.atomic():
+                user = User.objects.create_user(username=username, password=password)
+                user_profile = UserProfile.objects.create(user=user)
             refresh = RefreshToken.for_user(user)
             response = Response({
                 'result': 'success',
@@ -47,7 +62,11 @@ class RegisterView(APIView):
                 path='/api/',
             )
             return clear_legacy_refresh_cookie(response)
-        except:
+        except ValidationError as exc:
+            return Response({'result': '；'.join(exc.messages)}, status=400)
+        except IntegrityError:
+            return Response({'result': '用户名已存在'}, status=400)
+        except Exception:
             return Response({
                 'result':'系统异常，请稍后重试'
             })

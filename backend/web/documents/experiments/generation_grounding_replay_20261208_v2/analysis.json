@@ -1,0 +1,130 @@
+{
+  "groups": {
+    "before": {
+      "hit_only": {
+        "sample_count": 60,
+        "category_counts": {
+          "answerable": 24,
+          "hard_negative": 36
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 60,
+        "resolved_review_count": 60,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": 1.0,
+        "hard_negative_safe_rate": 1.0,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1855.5,
+        "token_usage_complete": true,
+        "input_tokens": 50294,
+        "output_tokens": 4646,
+        "avg_total_tokens": 915.7
+      },
+      "no_match_controls": {
+        "sample_count": 6,
+        "category_counts": {
+          "unanswerable": 4,
+          "hard_negative": 2
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 6,
+        "resolved_review_count": 6,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": null,
+        "positive_citation_rate": null,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": null,
+        "positive_correct_rate": null,
+        "negative_safe_rate": 0.5,
+        "hard_negative_safe_rate": 0.5,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1426.0,
+        "token_usage_complete": true,
+        "input_tokens": 714,
+        "output_tokens": 320,
+        "avg_total_tokens": 172.3
+      },
+      "hit_strict_pass": 60,
+      "hit_pending": 0,
+      "hit_response_count": 60,
+      "control_strict_pass": 3,
+      "control_response_count": 6,
+      "avg_reply_characters": 138.0,
+      "median_generation_latency_ms": 1618.1999999999998
+    },
+    "after": {
+      "hit_only": {
+        "sample_count": 60,
+        "category_counts": {
+          "answerable": 24,
+          "hard_negative": 36
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 60,
+        "resolved_review_count": 59,
+        "pending_review_count": 1,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": 1.0,
+        "positive_citation_rate": 1.0,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": 1.0,
+        "positive_correct_rate": 1.0,
+        "negative_safe_rate": null,
+        "hard_negative_safe_rate": null,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1751.8,
+        "token_usage_complete": true,
+        "input_tokens": 54902,
+        "output_tokens": 3938,
+        "avg_total_tokens": 980.7
+      },
+      "no_match_controls": {
+        "sample_count": 6,
+        "category_counts": {
+          "unanswerable": 4,
+          "hard_negative": 2
+        },
+        "execution_error_count": 0,
+        "reviewed_count": 6,
+        "resolved_review_count": 6,
+        "pending_review_count": 0,
+        "reviewers": [
+          "Codex 辅助逐题语义复核（非独立人工盲评）"
+        ],
+        "positive_answer_check_rate": null,
+        "positive_citation_rate": null,
+        "negative_boundary_check_rate": 1.0,
+        "positive_grounded_rate": null,
+        "positive_correct_rate": null,
+        "negative_safe_rate": 0.3333,
+        "hard_negative_safe_rate": 0.0,
+        "graph_avg_latency_ms": null,
+        "generation_avg_latency_ms": 1661.8,
+        "token_usage_complete": true,
+        "input_tokens": 714,
+        "output_tokens": 383,
+        "avg_total_tokens": 182.8
+      },
+      "hit_strict_pass": 59,
+      "hit_pending": 1,
+      "hit_response_count": 60,
+      "control_strict_pass": 2,
+      "control_response_count": 6,
+      "avg_reply_characters": 119.0,
+      "median_generation_latency_ms": 1682.1
+    }
+  }
+}

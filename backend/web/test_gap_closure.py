@@ -1,0 +1,310 @@
+import asyncio
+import hashlib
+import json
+import tempfile
+import threading
+from contextlib import ExitStack
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, SimpleTestCase, override_settings
+from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langgraph.checkpoint.memory import MemorySaver
+from rest_framework.test import APIClient, APIRequestFactory
+
+from web.chat_cancellation import CURRENT_CHAT_RUN, ChatRun, ChatRunCancelled, invoke_chat_model
+from web.chat_runtime import iter_chat_events
+from web.models.character import Character
+from web.models.friend import Friend, FriendMessage
+from web.models.knowledge import ChatTraceLog, KnowledgeDocument
+from web.models.user import UserProfile
+from web.throttling import EndpointThrottle, client_ip
+from web.views.friend.message.chat import graph as graph_mod
+from web.views.friend.message.chat.service import record_chat_trace, resume_friend_chat
+from web.views.friend.message.memory import update as summary_mod
+from web.views.user.account.captcha import validate_captcha
+
+
+class StreamingContractTests(SimpleTestCase):
+    def test_tts_failure_after_finish_does_not_wait_for_second_sentinel(self):
+        from web.views.friend.message.chat.chat import MessageChatView
+        from web.chat_cancellation import CancellableQueue
+        run = ChatRun()
+        queue = CancellableQueue(run)
+        queue.put(None)
+        self.assertIsNone(queue.get())
+        asyncio.run(asyncio.wait_for(MessageChatView().drain_text_q(queue), timeout=.3))
+
+    def test_memory_interrupt_with_no_text_does_not_start_tts_task(self):
+        from web.views.friend.message.chat.chat import MessageChatView
+        from web.chat_cancellation import CancellableQueue
+        run = ChatRun()
+        text_q, out_q = CancellableQueue(run), CancellableQueue(run)
+        text_q.put(None)
+        sent = []
+        class Socket:
+            async def send(self, data):
+                sent.append(data)
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                pass
+        async def connect(*a, **k):
+            return Socket()
+        with patch('web.views.friend.message.chat.chat.websockets.connect', side_effect=connect), \
+                patch('web.views.friend.message.chat.chat._dbg'):
+            asyncio.run(MessageChatView().tts_loop_dashscope(text_q, out_q, 'longanyang'))
+        self.assertEqual(sent, [])
+
+    def test_first_answer_arrives_before_completion_without_planner_text_or_duplicate(self):
+        completed, release = threading.Event(), threading.Event()
+        planner = SimpleNamespace(invoke=lambda _: AIMessage('不可见的规划文字', tool_calls=[
+            {'id': 'ready', 'name': 'compose_answer', 'args': {}}],
+            usage_metadata={'input_tokens': 10, 'output_tokens': 4, 'total_tokens': 14}))
+        def stream(_):
+            yield AIMessageChunk('首段。', id='answer')
+            if not release.wait(3):
+                raise TimeoutError('首段未及时交付')
+            yield AIMessageChunk('尾段。', id='answer')
+            completed.set()
+            yield AIMessageChunk('', id='answer', usage_metadata={'input_tokens': 20, 'output_tokens': 6, 'total_tokens': 26})
+        llm = SimpleNamespace(stream=stream, bind_tools=lambda *a, **k: planner)
+        with patch.object(graph_mod, 'ChatOpenAI', return_value=llm), \
+                patch.object(graph_mod, 'get_checkpointer', return_value=MemorySaver()):
+            app = graph_mod.ChatGraph.create_app()
+            events = iter_chat_events(app, {'messages': [HumanMessage('你好')], 'steps': 0},
+                                      {'configurable': {'thread_id': 'incremental'}})
+            seen = []
+            for event in events:
+                seen.append(event)
+                if event.get('content'):
+                    self.assertFalse(completed.is_set())
+                    release.set()
+                    break
+            seen.extend(events)
+        self.assertEqual(''.join(e.get('content', '') for e in seen), '首段。尾段。')
+        self.assertEqual([e['usage'] for e in seen if 'usage' in e][-1]['total_tokens'], 40)
+        self.assertTrue(completed.is_set())
+
+    def test_async_stream_cancel_closes_generator(self):
+        run, closed = ChatRun(), threading.Event()
+        async def astream(_):
+            try:
+                yield AIMessageChunk('首字')
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+        token = CURRENT_CHAT_RUN.set(run)
+        try:
+            with self.assertRaises(ChatRunCancelled):
+                invoke_chat_model(SimpleNamespace(astream=astream), [], writer=lambda _: run.cancel())
+        finally:
+            run.close_model()
+            CURRENT_CHAT_RUN.reset(token)
+        self.assertTrue(closed.is_set())
+
+    def test_role_priority_and_chunk_version_survive_retrieval(self):
+        from web.documents.utils.retriever import hybrid_retrieve
+        docs = [(Document(page_content='全局价格20元', metadata={'character_id': 'global', 'doc_id': '11', 'chunk_id': 'g'}), .1),
+                (Document(page_content='角色价格10元', metadata={'character_id': '7', 'doc_id': '12', 'chunk_id': 'r'}), .2),
+                (Document(page_content='别人的资料', metadata={'character_id': '8'}), .01)]
+        results = hybrid_retrieve('价格', SimpleNamespace(similarity_search_with_score=lambda *a, **k: docs),
+                                  mode='vector', allowed_scopes=('7', 'global'), preferred_scope='7',
+                                  published_versions={'11': 1, '12': 3})
+        self.assertEqual([r['character_id'] for r in results], ['7', 'global'])
+        self.assertEqual((results[0]['chunk_id'], results[0]['version']), ('r', 3))
+
+
+@override_settings(API_THROTTLE_ENABLED=True)
+class RequestProtectionTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_chat_bucket_and_cancellation_remains_available(self):
+        factory = APIRequestFactory()
+        request = factory.post('/api/friend/message/chat/', {}, format='json', REMOTE_ADDR='203.0.113.10')
+        request.user = SimpleNamespace(pk=10, is_authenticated=True)
+        with override_settings(API_THROTTLE_RATES={'user': '100/min', 'chat_ip': '100/min', 'chat_user': '2/min'}):
+            throttle = EndpointThrottle()
+            self.assertTrue(throttle.allow_request(request, None))
+            self.assertTrue(throttle.allow_request(request, None))
+            self.assertFalse(throttle.allow_request(request, None))
+            self.assertGreater(throttle.wait(), 0)
+            request.path = '/api/friend/message/chat/cancel/'
+            self.assertTrue(EndpointThrottle().allow_request(request, None))
+
+    def test_untrusted_client_cannot_rotate_forwarded_ip(self):
+        req = APIRequestFactory().get('/', REMOTE_ADDR='203.0.113.10', HTTP_X_REAL_IP='198.51.100.2')
+        self.assertEqual(client_ip(req), '203.0.113.10')
+        with override_settings(TRUSTED_PROXY_IPS=['203.0.113.10']):
+            self.assertEqual(client_ip(req), '198.51.100.2')
+
+    def test_captcha_consumed_on_wrong_answer_and_expires(self):
+        cache.set('registration-captcha:one', hashlib.sha256(b'ABCDE').hexdigest(), 300)
+        self.assertFalse(validate_captcha('one', 'wrong'))
+        self.assertFalse(validate_captcha('one', 'ABCDE'))
+        cache.set('registration-captcha:two', hashlib.sha256(b'ABCDE').hexdigest(), 300)
+        self.assertTrue(validate_captcha('two', 'abcde'))
+        self.assertFalse(validate_captcha('two', 'ABCDE'))
+        cache.set('registration-captcha:expired', 'value', 0)
+        self.assertFalse(validate_captcha('expired', 'value'))
+
+
+@override_settings(API_THROTTLE_ENABLED=False)
+class SecurityAndAccountingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username='owner', password='Unit-test-strong-92!')
+        self.profile = UserProfile.objects.create(user=self.user)
+        self.character = Character.objects.create(author=self.profile, name='隔离角色', profile='测试')
+        self.friend = Friend.objects.create(me=self.profile, character=self.character)
+        self.client = APIClient()
+        cache.clear()
+
+    def test_private_original_requires_owner_and_direct_media_is_denied(self):
+        with tempfile.TemporaryDirectory() as tmp, override_settings(MEDIA_ROOT=tmp):
+            doc = KnowledgeDocument.objects.create(owner=self.profile, character=self.character, title='私有',
+                source_name='private.md', file=SimpleUploadedFile('private.md', b'private evidence'))
+            self.assertEqual(self.client.get(doc.file.url).status_code, 404)
+            from backend.urls import serve_public_media
+            for path in [doc.file.name.upper(), 'public/../'+doc.file.name, doc.file.name.replace('/', '\\')]:
+                self.assertEqual(serve_public_media(APIRequestFactory().get('/'), path).status_code, 404)
+            endpoint = f'/api/knowledge/documents/{doc.id}/download/'
+            self.assertIn(self.client.get(endpoint).status_code, (401, 403))
+            stranger = User.objects.create_user(username='stranger')
+            self.client.force_authenticate(stranger)
+            self.assertEqual(self.client.get(endpoint).status_code, 404)
+            self.client.force_authenticate(self.user)
+            response = self.client.get(endpoint)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b''.join(response.streaming_content), b'private evidence')
+            response.close()
+
+    def test_registration_requires_captcha_and_password_validation(self):
+        response = self.client.post('/api/user/account/register/', {'username': 'new_user', 'password': '123'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        cache.set('registration-captcha:valid', hashlib.sha256(b'ABCDE').hexdigest(), 300)
+        response = self.client.post('/api/user/account/register/', {'username': 'new_user', 'password': '123',
+                                   'challenge_id': 'valid', 'captcha': 'ABCDE'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username='new_user').exists())
+
+    def test_captcha_endpoint_returns_png_without_answer(self):
+        response = self.client.get('/api/user/account/captcha/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['image'].startswith('data:image/png;base64,'))
+        self.assertNotIn('answer', response.data)
+
+    def test_registered_password_whitespace_is_preserved_at_login(self):
+        password = '  Unit-test-spaces-92!  '
+        cache.set('registration-captcha:spaced', hashlib.sha256(b'ABCDE').hexdigest(), 300)
+        response = self.client.post('/api/user/account/register/', {
+            'username': 'spaced_user', 'password': password,
+            'challenge_id': 'spaced', 'captcha': 'ABCDE',
+        }, format='json')
+        self.assertEqual(response.data['result'], 'success')
+        response = self.client.post('/api/user/account/login/', {
+            'username': ' spaced_user ', 'password': password,
+        }, format='json')
+        self.assertEqual(response.data['result'], 'success')
+        response = self.client.post('/api/user/account/login/', {
+            'username': 'spaced_user', 'password': password.strip(),
+        }, format='json')
+        self.assertEqual(response.data['result'], '用户名或密码错误')
+        for data in ({}, {'username': [], 'password': password},
+                     {'username': 'spaced_user', 'password': 123},
+                     {'username': 'spaced_user', 'password': 'x' * 129}):
+            with self.subTest(data=data), patch('django.contrib.auth.authenticate') as authenticate:
+                self.assertEqual(self.client.post('/api/user/account/login/', data, format='json').status_code, 400)
+                authenticate.assert_not_called()
+
+    @override_settings(BOT_API_SECRET='test-bot-secret')
+    def test_bot_resume_without_pending_confirmation_returns_conflict(self):
+        with patch('web.views.bot.views._get_approved_binding', return_value=(SimpleNamespace(tts_enabled=True), None)), \
+                patch('web.views.bot.views._resolve_active_friend', return_value=self.friend), \
+                patch('web.views.bot.views.resume_bot_chat', return_value={'error': '没有待确认的记忆', 'content': '', 'interrupt': None}), \
+                patch('web.views.bot.views.synthesize_wav_base64') as tts:
+            response = self.client.post('/api/bot/chat/resume/', {'qq_id': 'synthetic', 'approve': True},
+                                        format='json', HTTP_X_BOT_SECRET='test-bot-secret')
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data['result'], 'error')
+        tts.assert_not_called()
+
+    @override_settings(BOT_API_SECRET='test-bot-secret')
+    def test_bot_summary_clear_rejects_inflight_summary_result(self):
+        self.friend.memory = '授权事实'
+        self.friend.session_summary = '旧摘要'
+        self.friend.save(update_fields=['memory', 'session_summary'])
+        revision = self.friend.summary_revision
+        message = FriendMessage.objects.create(friend=self.friend, user_message='合成问题', input='', output='合成回答')
+        def clear_while_model_runs(*args, **kwargs):
+            response = self.client.post('/api/bot/memory/', {'qq_id': 'synthetic', 'action': 'clear', 'target': 'all'},
+                                        format='json', HTTP_X_BOT_SECRET='test-bot-secret')
+            self.assertEqual(response.status_code, 200)
+            return {'messages': [AIMessage('清空前启动的摘要')]}
+        with patch('web.views.bot.views._get_approved_binding', return_value=(SimpleNamespace(), None)), \
+                patch('web.views.bot.views._resolve_active_friend', return_value=self.friend), \
+                patch.object(summary_mod.MemoryGraph, 'create_app', return_value=SimpleNamespace(invoke=clear_while_model_runs)):
+            self.assertFalse(summary_mod.update_memory(self.friend, expected_revision=revision, through_id=message.id))
+        self.friend.refresh_from_db()
+        self.assertEqual((self.friend.memory, self.friend.session_summary), ('', ''))
+        self.assertEqual(self.friend.summary_revision, revision + 1)
+        self.assertEqual(self.friend.summary_message_id, message.id)
+
+    def test_summary_and_chat_use_same_turn_and_missing_usage_is_unknown(self):
+        import uuid
+        turn = uuid.uuid4()
+        FriendMessage.objects.create(friend=self.friend, turn_id=turn, user_message='合成问题', input='', output='合成回答')
+        record_chat_trace(self.friend, '合成问题', 'web', 5, {'total_tokens': 10, 'complete': True}, turn_id=turn)
+        fake = SimpleNamespace(invoke=lambda *a, **k: {'messages': [AIMessage('新摘要')]})
+        with patch.object(summary_mod.MemoryGraph, 'create_app', return_value=fake):
+            summary_mod.update_memory(self.friend, turn_id=turn)
+        rows = ChatTraceLog.objects.filter(turn_id=turn)
+        self.assertEqual(set(rows.values_list('stage', flat=True)), {'chat', 'summary'})
+        self.assertFalse(rows.get(stage='summary').usage_complete)
+        self.client.force_authenticate(self.user)
+        summary = self.client.get('/api/observability/overview/').data['summary']
+        self.assertEqual((summary['total_turns'], summary['total_stages'], summary['usage_incomplete_stages']), (1, 2, 1))
+
+    def test_resume_keeps_turn_usage_and_does_not_repeat_prior_response(self):
+        import uuid
+        turn = str(uuid.uuid4())
+        calls = iter([
+            AIMessage('隐藏规划', tool_calls=[{'id': 'mem', 'name': 'save_memory', 'args': {'fact': '用户喜欢合成测试'}}]),
+            AIMessage('新确认回复', usage_metadata={'input_tokens': 12, 'output_tokens': 3, 'total_tokens': 15}),
+        ])
+        llm = SimpleNamespace(invoke=lambda _: next(calls))
+        llm.bind_tools = lambda *a, **k: llm
+        with patch.object(graph_mod, 'ChatOpenAI', return_value=llm), \
+                patch.object(graph_mod, 'get_checkpointer', return_value=MemorySaver()):
+            app = graph_mod.ChatGraph.create_app()
+            list(iter_chat_events(app, {'messages': [HumanMessage('我喜欢合成测试')], 'friend_id': self.friend.id,
+                                        'turn_id': turn, 'steps': 0},
+                                  {'configurable': {'thread_id': f'friend-{self.friend.id}'}}))
+            result = resume_friend_chat(self.friend, False)
+            duplicate = resume_friend_chat(self.friend, False)
+        self.assertEqual(result['content'], '新确认回复')
+        self.assertEqual(result['usage']['total_tokens'], 15)
+        self.assertIn('error', duplicate)
+        self.assertEqual(ChatTraceLog.objects.get(stage='resume').turn_id, uuid.UUID(turn))
+
+    def test_asr_uses_audio_data_uri_and_hides_provider_error(self):
+        from web.views.friend.message.asr.asr import transcribe_pcm
+        response = SimpleNamespace(raise_for_status=lambda: None,
+                                   json=lambda: {'choices': [{'message': {'content': '合成语音'}}]})
+        with patch.dict('os.environ', {'ASR_PROVIDER': 'dashscope', 'DASHSCOPE_API_KEY': 'fake'}), \
+                patch('web.views.friend.message.asr.asr.requests.post', return_value=response) as post:
+            self.assertEqual(transcribe_pcm(b'\x00\x00' * 100), '合成语音')
+        self.assertTrue(post.call_args.kwargs['json']['messages'][0]['content'][0]['input_audio']['data'].startswith('data:audio/wav;base64,UklGR'))
+        self.client.force_authenticate(self.user)
+        with patch('web.views.friend.message.asr.asr.transcribe_pcm', side_effect=RuntimeError('secret')):
+            result = self.client.post('/api/friend/message/asr/asr/', {'audio': SimpleUploadedFile('test.pcm', b'\x00\x00')})
+        self.assertEqual(result.status_code, 502)
+        self.assertNotIn('secret', str(result.data))

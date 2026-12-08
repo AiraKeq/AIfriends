@@ -1,0 +1,4 @@
+{
+  "error_type": "OpenAIInvalidRequestError",
+  "message": "Error code: 400 - {'error': {'message': 'The `reasoning_content` in the thinking mode must be passed back to the API. (request_id: 8bffd9f1-40ce-48a1-927a-0b6b567f8ba6)', 'type': 'invalid_request_error', 'param': None, 'code': 'invalid_request_error'}}"
+}
