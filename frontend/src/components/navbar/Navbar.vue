@@ -262,6 +262,19 @@ function handleSearch(){
           <main class="min-h-0 flex-1 overflow-y-auto">
             <slot></slot>
           </main>
+          <footer
+            class="shrink-0 px-4 py-1.5 text-center text-xs text-base-content/60 transition-colors"
+            :class="activeBg ? 'bg-base-100/70 backdrop-blur-xs border-t border-base-content/15' : 'bg-base-100 border-t border-base-content/15'"
+          >
+            <a
+              href="https://beian.miit.gov.cn/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hover:text-base-content hover:underline"
+            >
+              蜀ICP备2026079163号
+            </a>
+          </footer>
         </div>
         <div class="drawer-side z-30 max-lg:top-16 max-lg:h-[calc(100dvh-4rem)] lg:h-full is-drawer-close:overflow-visible">
           <label for="my-drawer-4" aria-label="收起侧边栏" class="drawer-overlay"></label>
