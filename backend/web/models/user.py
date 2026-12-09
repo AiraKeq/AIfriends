@@ -34,6 +34,7 @@ class UserProfile(models.Model):
     qq_email = models.EmailField(max_length=254, blank=True, default='')
     show_following = models.BooleanField(default=True)
     show_followers = models.BooleanField(default=True)
+    is_guest = models.BooleanField(default=False, db_index=True)
     create_time = models.DateTimeField(default=now)
     update_time = models.DateTimeField(default=now)
 

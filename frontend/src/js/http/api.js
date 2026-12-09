@@ -10,6 +10,7 @@
 
 import axios from "axios"
 import {useUserStore} from "@/stores/user.js";
+import {useDemoStore} from "@/stores/demo.js";
 
 // 开发时沿用页面主机名，避免 localhost 与 127.0.0.1 跨站；构建后与 Django 同源。
 const BASE_URL = import.meta.env.DEV
@@ -23,8 +24,17 @@ const api = axios.create({
 
 api.interceptors.request.use(config => {
     const user = useUserStore()
+    const demo = useDemoStore()
     if (user.accessToken) {
         config.headers.Authorization = `Bearer ${user.accessToken}`
+    } else if (
+        !config.headers.Authorization &&
+        demo.guestToken &&
+        typeof config.url === 'string' &&
+        config.url.startsWith('/api/friend/')
+    ) {
+        config.headers.Authorization = `Bearer ${demo.guestToken}`
+        config._isGuestDemo = true
     }
     return config
 })
@@ -55,7 +65,7 @@ api.interceptors.response.use(
             return Promise.reject(error)
         }
 
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        if (error.response?.status === 401 && !originalRequest._retry && !originalRequest._isGuestDemo) {
             originalRequest._retry = true
 
             return new Promise((resolve, reject) => {

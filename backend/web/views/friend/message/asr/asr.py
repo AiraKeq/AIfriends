@@ -3,9 +3,13 @@ import struct
 import base64
 
 import requests
+from django.conf import settings
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from web.auth import is_guest_user
+from web.models.friend import FriendMessage
 
 
 def pcm_to_wav(pcm_data, sample_rate=16000):
@@ -32,6 +36,10 @@ class ASRView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        if is_guest_user(request.user):
+            max_total_turns = getattr(settings, 'DEMO_MAX_TURNS', 5) * 3
+            if FriendMessage.objects.filter(friend__me__user=request.user).count() >= max_total_turns:
+                return Response({'result': '游客语音试玩次数已达上限，欢迎登录后继续使用'}, status=429)
         audio = request.FILES.get('audio')
         if not audio:
             return Response({'result': '音频不存在'})

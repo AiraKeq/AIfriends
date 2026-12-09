@@ -1,13 +1,13 @@
 <script setup>
 import Message from "@/components/character/chat_field/chat_history/message/Message.vue";
-import {nextTick, onBeforeUnmount, onMounted, useTemplateRef} from "vue";
+import {nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef} from "vue";
 import api from "@/js/http/api.js";
 
 const props = defineProps(['history', 'friendId', 'character'])
-const emit = defineEmits(['pushFrontMessage'])
+const emit = defineEmits(['pushFrontMessage', 'selectPrompt'])
 const scrollRef = useTemplateRef('scroll-ref')
 const sentinelRef = useTemplateRef('sentinel-ref')
-let isLoading = false
+const isLoading = ref(false)
 let hasMessages = true
 let lastMessageId = 0
 
@@ -20,8 +20,8 @@ function checkSentinelVisible() {  // 判断哨兵能否被看到（以聊天滚
 }
 
 async function loadMore() {
-  if (isLoading || !hasMessages) return
-  isLoading = true
+  if (isLoading.value || !hasMessages) return
+  isLoading.value = true
 
   let newMessages = []
   try {
@@ -38,7 +38,7 @@ async function loadMore() {
   } catch (err) {
     console.log(err)
   } finally {
-    isLoading = false
+    isLoading.value = false
 
     if (newMessages.length === 0) {
       hasMessages = false
@@ -51,6 +51,9 @@ async function loadMore() {
         emit('pushFrontMessage', {
           role: 'ai',
           content: m.output,
+          trace: m.trace || null,
+          statusText: '',
+          memoryStatus: '',
           id: crypto.randomUUID(),
         })
         emit('pushFrontMessage', {
@@ -88,7 +91,9 @@ onMounted(async () => {
       {root: null, rootMargin: '2px', threshold: 0}
   )
 
-  observer.observe(sentinelRef.value)
+  if (sentinelRef.value) {
+    observer.observe(sentinelRef.value)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -108,8 +113,29 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="scroll-ref" class="absolute top-18 left-0 w-90 h-112 overflow-y-scroll no-scrollbar">
+  <div ref="scroll-ref" class="h-full overflow-y-auto no-scrollbar pr-1">
     <div ref="sentinel-ref" class="h-2"></div>
+    <div
+      v-if="history.length === 0 && !isLoading && character"
+      class="mx-1 mt-2 rounded-2xl border border-white/15 bg-black/45 p-3.5 text-white/90 backdrop-blur-xs"
+    >
+      <div class="text-xs font-semibold text-white/75">角色设定</div>
+      <p class="mt-1 text-xs leading-relaxed text-white/90">{{ character.profile }}</p>
+      <div v-if="character.demo_prompts?.length" class="mt-3 space-y-1.5">
+        <div class="text-[11px] font-medium text-white/70">试试一键提问（可查看检索依据与耗时）：</div>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="(prompt, idx) in character.demo_prompts"
+            :key="idx"
+            type="button"
+            class="rounded-xl border border-white/25 bg-white/10 px-2.5 py-1 text-left text-xs text-white transition hover:bg-white/20 cursor-pointer"
+            @click="emit('selectPrompt', prompt)"
+          >
+            {{ prompt }}
+          </button>
+        </div>
+      </div>
+    </div>
     <Message
         v-for="message in history"
         :key="message.id"

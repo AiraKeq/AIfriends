@@ -1,8 +1,9 @@
-from django.db.models import Q
+from django.db.models import Count, Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from web.models.character import Character
+from web.models.knowledge import KnowledgeDocument
 
 
 class HomepageIndexView(APIView):
@@ -16,7 +17,15 @@ class HomepageIndexView(APIView):
                 )
             else:
                 queryset = Character.objects.all()
-            characters_raw = queryset.order_by('-id')[items_count: items_count + 20]
+            characters_raw = list(queryset.select_related('author__user').order_by('-is_demo', '-id')[items_count: items_count + 20])
+            char_ids = [c.id for c in characters_raw]
+            doc_counts = dict(
+                KnowledgeDocument.objects.filter(
+                    character_id__in=char_ids,
+                    is_active=True,
+                    status='indexed',
+                ).values('character_id').annotate(cnt=Count('id')).values_list('character_id', 'cnt')
+            ) if char_ids else {}
             characters = []
             for character in characters_raw:
                 author = character.author
@@ -26,6 +35,11 @@ class HomepageIndexView(APIView):
                     'profile': character.profile,
                     'photo': character.photo.url,
                     'background_image': character.background_image.url,
+                    'is_demo': bool(character.is_demo),
+                    'demo_summary': character.demo_summary or '',
+                    'demo_prompts': list(character.demo_prompts or []),
+                    'knowledge_scope': character.knowledge_scope,
+                    'kb_doc_count': int(doc_counts.get(character.id, 0)),
                     'author': {
                         'user_id': author.user_id,
                         'username': author.user.username,

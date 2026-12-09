@@ -3,8 +3,10 @@ import {nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch} from '
 import api from "@/js/http/api.js";
 
 import Character from "@/components/character/Character.vue";
-import {useRoute} from "vue-router";
+import {useRoute, RouterLink} from "vue-router";
+import {useUserStore} from "@/stores/user.js";
 
+const user = useUserStore()
 const characters = ref([])
 const isLoading = ref(false)
 const hasCharacters = ref(true)
@@ -89,7 +91,26 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col items-center mb-12">
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-9 mt-12 justify-items-center w-full px-9">
+    <div
+      v-if="user.hasPulledUserInfo && !user.isLogin()"
+      class="mt-6 w-full max-w-6xl px-9"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-base-100/85 px-5 py-3.5 shadow-xs backdrop-blur-xs">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-2 text-sm font-semibold text-base-content">
+            <span class="badge badge-primary badge-sm">免注册体验</span>
+            <span>点击带有「免登录试玩」标记的角色，可直接语音/文字体验并查看检索来源与耗时</span>
+          </div>
+          <p class="text-xs text-base-content/65">
+            每个演示角色可免登录体验 5 轮（含知识库问答、长期记忆确认与语音交互），登录后解锁无限对话与自建知识库。
+          </p>
+        </div>
+        <RouterLink :to="{ name: 'user-account-login-index' }" class="btn btn-primary btn-sm">
+          登录 / 注册完整版
+        </RouterLink>
+      </div>
+    </div>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-9 mt-8 justify-items-center w-full px-9">
       <Character
           v-for="character in characters"
           :key="character.id"

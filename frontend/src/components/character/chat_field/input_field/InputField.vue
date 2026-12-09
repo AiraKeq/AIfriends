@@ -6,8 +6,17 @@ import streamApi from "@/js/http/streamApi.js";
 import api from "@/js/http/api.js";
 import Microphone from "@/components/character/chat_field/input_field/Microphone.vue";
 
-const props = defineProps(['friendId'])
-const emit = defineEmits(['pushBackMessage', 'addToLastMessage'])
+import {useDemoStore} from "@/stores/demo.js";
+
+const props = defineProps(['friendId', 'demoPrompts', 'hasHistory'])
+const emit = defineEmits([
+  'pushBackMessage',
+  'addToLastMessage',
+  'setLastMessageStatus',
+  'setLastMessageTrace',
+  'setLastMessageMemory',
+])
+const demoStore = useDemoStore()
 const inputRef = useTemplateRef('input-ref')
 const confirmRef = useTemplateRef('confirm-ref')
 const message = ref('')
@@ -139,6 +148,7 @@ async function handleDecision(approve) {
       friend_id: props.friendId,
       approve,
     })
+    emit('setLastMessageMemory', approve ? '已确认写入长期记忆' : '已跳过记忆写入')
     if (res.data.result === 'success' && res.data.content) {
       emit('addToLastMessage', res.data.content)
     }
@@ -179,7 +189,14 @@ async function handleSend(event, audio_msg) {
   message.value = ''
 
   emit('pushBackMessage', {role: 'user', content: content, id: crypto.randomUUID()})
-  emit('pushBackMessage', {role: 'ai', content: '', id: crypto.randomUUID()})
+  emit('pushBackMessage', {
+    role: 'ai',
+    content: '',
+    statusText: '正在规划回复…',
+    trace: null,
+    memoryStatus: '',
+    id: crypto.randomUUID(),
+  })
 
   try {
     await streamApi('/api/friend/message/chat/', {
@@ -191,25 +208,45 @@ async function handleSend(event, audio_msg) {
       },
       onmessage(data, isDone) {
         if (curId !== processId) return
+        if (isDone) {
+          emit('setLastMessageStatus', '')
+          return
+        }
 
         // 调试用：把收到的帧结构打出来，确认 audio 字段到底有没有
         if (audioFrameCount < 3 && data && typeof data === 'object') {
           console.log('[sse] 帧字段:', Object.keys(data).join(','))
         }
 
+        if (data && data.status) {
+          emit('setLastMessageStatus', data.label || '')
+          return
+        }
+
+        if (data && data.event === 'trace') {
+          emit('setLastMessageTrace', data.trace)
+          if (typeof data.trace?.remaining_turns === 'number') {
+            demoStore.setRemainingTurns(props.friendId, data.trace.remaining_turns)
+          }
+          return
+        }
+
         // ★ 确认门事件：不是正文，不能追加到消息里 ★
         if (data && data.event === 'interrupt') {
+          emit('setLastMessageMemory', '待确认写入长期记忆')
           openConfirm(data.payload)
           return
         }
 
         if (data && data.content) {
+          emit('setLastMessageStatus', '')
           emit('addToLastMessage', data.content)
         }
         if (data && data.audio) {
           handleAudioChunk(data.audio)
         }
         if (data && data.error) {
+          emit('setLastMessageStatus', '')
           emit('addToLastMessage', `（${data.error}）`)
         }
       },
@@ -219,10 +256,19 @@ async function handleSend(event, audio_msg) {
       },
     })
   } catch (err) {
-    if (!request.controller.signal.aborted) console.error(err)
+    if (!request.controller.signal.aborted) {
+      console.error(err)
+      emit('setLastMessageStatus', '')
+      emit('addToLastMessage', err?.message ? `（${err.message}）` : '（请求失败，请稍后重试）')
+    }
   } finally {
     if (activeRequest === request) activeRequest = null
   }
+}
+
+function sendPrompt(text) {
+  if (!text) return
+  handleSend(null, text)
 }
 
 function close() {
@@ -242,11 +288,12 @@ function handleStop() {
 defineExpose({
   focus,
   close,
+  sendPrompt,
 })
 </script>
 
 <template>
-  <form v-if="!showMic" @submit.prevent="handleSend" class="absolute bottom-4 left-2 h-12 w-86 flex items-center">
+  <form v-if="!showMic" @submit.prevent="handleSend" class="relative flex h-11 w-full items-center">
     <input
         ref="input-ref"
         v-model="message"

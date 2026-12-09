@@ -36,6 +36,8 @@ class EndpointThrottle(BaseThrottle):
             scopes += [('register_ip', ip)]
         elif path.endswith('/captcha/'):
             scopes += [('captcha_ip', ip)]
+        elif path == '/api/demo/start/':
+            scopes += [('demo_start_ip', ip)]
         elif (path.startswith('/api/friend/message/chat/') and not path.endswith('/cancel/')) or path == '/api/bot/chat/' or (
             path.startswith('/api/conversations/') and request.method == 'POST'
         ) or path == '/api/bot/chat/resume/':

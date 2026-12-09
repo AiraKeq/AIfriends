@@ -76,6 +76,8 @@ def iter_chat_events(app, inputs, config):
             if update.get('content'):
                 streamed = True
                 yield update
+            elif update.get('status'):
+                yield update
             continue
         for node, values in update.items():
             if node.startswith('__') or not isinstance(values, dict):

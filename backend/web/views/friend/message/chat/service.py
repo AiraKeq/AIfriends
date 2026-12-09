@@ -104,6 +104,7 @@ def prepare_chat_run(friend: Friend, message: str):
         'turn_id': turn_id,
         'answer_ready': False,
         'kb_references': [],
+        'kb_snippets': [],
         'steps': 0,
         'friend_id': friend.id,
         'character_id': friend.character_id,

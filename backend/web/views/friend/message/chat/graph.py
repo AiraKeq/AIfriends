@@ -18,6 +18,7 @@ import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Annotated, Sequence, TypedDict
 
@@ -375,6 +376,7 @@ class ChatGraph:
             answer_ready: bool
             turn_id: str
             kb_references: list[dict]
+            kb_snippets: list[dict]
 
         _TOOL_PRIORITY_TOP = (
             '【最高优先级规则：工具调用优先于角色扮演】\n'
@@ -470,11 +472,22 @@ class ChatGraph:
                     res = res.model_copy(update={'content': f'{res.content.rstrip()}\n\n{note}'})
             return {'messages': [res]}
 
+        def _emit_status(status: str, label: str, **extra):
+            try:
+                writer = get_stream_writer()
+                if writer:
+                    payload = {'status': status, 'label': label}
+                    payload.update(extra)
+                    writer(payload)
+            except Exception:
+                pass
+
         def answer(state: AgentState) -> dict:
             try:
                 messages = inference_view(state, instruction='工具规划已经结束。请直接回答用户，遵守已有资料与记忆确认结果。')
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()], 'answer_ready': False}
+            _emit_status('answering', '正在生成回答…')
             writer = get_stream_writer()
             res = invoke_chat_model(llm, messages, writer=writer)
             if state.get('kb_status') == 'partial_error':
@@ -526,6 +539,7 @@ class ChatGraph:
             kb_sources = list(state.get('kb_sources') or [])
             tool_history = list(state.get('tool_history') or [])
             kb_references = list(state.get('kb_references') or [])
+            kb_snippets = list(state.get('kb_snippets') or [])
             answer_ready = False
             allowed_scopes, resolved_scope = _resolve_kb_scopes(state)
 
@@ -537,6 +551,7 @@ class ChatGraph:
                 succeeded = False
                 raw_query = ''
                 invoke_args = args
+                tool_t0 = time.perf_counter()
                 if name and name != 'compose_answer':
                     tool_history.append(name)
 
@@ -550,6 +565,7 @@ class ChatGraph:
                         if not isinstance(query, str) or not query.strip():
                             raise InvalidToolArguments('invalid_arguments')
                         raw_query = query.strip()
+                        _emit_status('searching_kb', f'正在检索知识库：{raw_query[:40]}', query=raw_query)
                         if retry_from_previous_turn and kb_pending_query and kb_pending_query not in raw_query:
                             invoke_args = {**args, 'query': f'{kb_pending_query} {raw_query}'.strip()}
                         scope_token = _KB_ALLOWED_SCOPES.set(allowed_scopes)
@@ -558,6 +574,10 @@ class ChatGraph:
                         finally:
                             _KB_ALLOWED_SCOPES.reset(scope_token)
                     else:
+                        if name == 'get_time':
+                            _emit_status('tool_call', '正在查询当前时间')
+                        elif name == 'save_memory':
+                            _emit_status('tool_call', '准备发起长期记忆确认')
                         content = tool.invoke(args)
                     succeeded = True
                     if name == 'compose_answer':
@@ -595,20 +615,40 @@ class ChatGraph:
                     if status == 'hit' and (not isinstance(passages, list) or not passages
                                             or any(not isinstance(p, dict) or not p.get('content') for p in passages)):
                         status = 'error'
+                    tool_ms = int((time.perf_counter() - tool_t0) * 1000)
                     payload['status'] = status
                     payload['query'] = invoke_args.get('query', raw_query) if isinstance(invoke_args, dict) else raw_query
-                    kb_results[raw_query] = {'query': raw_query, 'status': status}
+                    kb_results[raw_query] = {'query': raw_query, 'status': status, 'latency_ms': tool_ms}
                     if status == 'hit':
+                        hit_labels = []
                         for p in payload.get('passages') or []:
                             src = p.get('source') or ''
                             sec = p.get('section') or ''
                             label = f'{src}·{sec}' if sec else src
                             if label and label not in kb_sources:
                                 kb_sources.append(label)
+                            if label and label not in hit_labels:
+                                hit_labels.append(label)
                             reference = {key: p.get(key) for key in ('source', 'section', 'doc_id', 'version', 'chunk_id', 'character_id')}
                             if reference not in kb_references:
                                 kb_references.append(reference)
+                            snippet = {
+                                'source': src,
+                                'section': sec,
+                                'version': p.get('version'),
+                                'doc_id': p.get('doc_id'),
+                                'excerpt': str(p.get('content') or '')[:220],
+                            }
+                            if snippet not in kb_snippets:
+                                kb_snippets.append(snippet)
+                        _emit_status(
+                            'kb_hit',
+                            f'命中 {len(payload.get("passages") or [])} 个片段（{", ".join(hit_labels[:2]) or "知识库"}）',
+                            kb_sources=hit_labels[:5],
+                            latency_ms=tool_ms,
+                        )
                     elif status == 'no_match':
+                        _emit_status('kb_no_match', '知识库未直接命中', latency_ms=tool_ms)
                         if not retry_from_previous_turn:
                             payload['instruction'] = (
                                 '本次查询未命中（首次），仅对这个问项追问；其他已命中问项照常回答。请用以下口吻：'
@@ -621,6 +661,7 @@ class ChatGraph:
                                 '「按你给的关键词又翻了一遍，还是没找到能直接回答的。要不你把手头的资料直接贴给我？或者我们换个话题。」'
                             )
                     elif status == 'error':
+                        _emit_status('kb_error', '知识库检索暂不可用', latency_ms=tool_ms)
                         payload['instruction'] = '此问项检索故障，不能说成资料没有。其他命中问项可回答；明确说明故障部分无法确认。'
 
                     content = json.dumps(payload, ensure_ascii=False)
@@ -651,6 +692,7 @@ class ChatGraph:
                 'kb_scope': resolved_scope or state.get('kb_scope'),
                 'kb_sources': kb_sources,
                 'kb_references': kb_references,
+                'kb_snippets': kb_snippets,
                 'tool_history': tool_history,
                 'answer_ready': answer_ready,
             }
@@ -760,6 +802,7 @@ class ChatGraph:
                 'kb_sources': list(state.get('kb_sources') or []),
                 'kb_results': list(state.get('kb_results') or []),
                 'kb_references': list(state.get('kb_references') or []),
+                'kb_snippets': list(state.get('kb_snippets') or []),
             }
 
         def fallback(state: AgentState) -> dict:
@@ -815,6 +858,7 @@ class ChatGraph:
                 'kb_results': [],
                 'kb_retry_turn': False,
                 'kb_sources': [],
+                'kb_snippets': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state),
             }
@@ -830,6 +874,7 @@ class ChatGraph:
                 'kb_results': [],
                 'kb_retry_turn': False,
                 'kb_sources': [],
+                'kb_snippets': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state, override_status='error'),
             }
@@ -845,6 +890,7 @@ class ChatGraph:
                 'kb_results': [],
                 'kb_retry_turn': False,
                 'kb_sources': [],
+                'kb_snippets': [],
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state),
             }

@@ -6,6 +6,7 @@ import api from "@/js/http/api.js";
 
 const emit = defineEmits(['close', 'send', 'stop'])
 const isSpeaking = ref(false)
+const micError = ref('')
 
 let vadInstance = null
 
@@ -48,6 +49,9 @@ const startRecording = async () => {
     await vadInstance.start()
   } catch (e) {
     console.error("VAD 初始化失败:", e)
+    micError.value = window.isSecureContext
+      ? '麦克风初始化失败，请检查浏览器权限'
+      : '浏览器麦克风需要 HTTPS 安全上下文，请改用文字输入'
   }
 }
 
@@ -70,10 +74,14 @@ const sendToBackend = async (arrayBuffer) => {
     const res = await api.post('/api/friend/message/asr/asr/', formData)
     const data = res.data
     if (data.result === 'success') {
+      micError.value = ''
       emit('send', null, data.text)
+    } else if (data.result) {
+      micError.value = data.result
     }
   } catch (err) {
     console.error(err)
+    micError.value = err?.response?.data?.result || '语音识别暂不可用'
   }
 }
 
@@ -90,7 +98,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="absolute bottom-4 left-2 h-12 w-86 flex items-center bg-black/30 backdrop-blur-sm rounded-2xl">
+  <div class="relative flex h-11 w-full items-center rounded-2xl bg-black/30 backdrop-blur-sm">
     <div v-if="isSpeaking" class="flex items-center justify-center gap-1 h-6 flex-1">
       <div
         v-for="i in 32" :key="i"
@@ -98,8 +106,8 @@ onBeforeUnmount(() => {
         :style="{ animationDelay: `${i * 0.1}s` }"
       ></div>
     </div>
-    <div v-else class="text-white/50 text-base w-full text-center">
-      语音输入
+    <div v-else class="w-full px-10 text-center text-xs sm:text-sm" :class="micError ? 'text-warning' : 'text-white/60'">
+      {{ micError || '语音输入（请点击键盘图标切回文字）' }}
     </div>
     <div @click="emit('close')" class="absolute right-2 w-8 h-8 flex justify-center items-center cursor-pointer">
       <KeyboardIcon />

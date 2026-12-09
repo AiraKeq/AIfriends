@@ -1,9 +1,11 @@
 <script setup>
 import {computed, nextTick, ref, useTemplateRef} from "vue";
 import InputField from "@/components/character/chat_field/input_field/InputField.vue";
-import CharacterPhotoField from "@/components/character/chat_field/character_photo_field/CharacterPhotoField.vue";
 import ChatHistory from "@/components/character/chat_field/chat_history/ChatHistory.vue";
 import MemoryModal from "@/components/character/chat_field/MemoryModal.vue";
+import {useUserStore} from "@/stores/user.js";
+import {useDemoStore} from "@/stores/demo.js";
+import {useRouter} from "vue-router";
 
 const props = defineProps(['friend'])
 const modalRef = useTemplateRef('modal-ref')
@@ -11,13 +13,23 @@ const inputRef = useTemplateRef('input-ref')
 const chatHistoryRef = useTemplateRef('chat-history-ref')
 const memoryModalRef = useTemplateRef('memory-modal-ref')
 const history = ref([])
+const user = useUserStore()
+const demoStore = useDemoStore()
+const router = useRouter()
+
+const isGuestDemo = computed(() => !user.isLogin() && !!demoStore.guestToken)
+const remainingTurns = computed(() => {
+  if (!isGuestDemo.value || !props.friend?.id) return null
+  const val = demoStore.remainingTurnsByFriend[props.friend.id]
+  return typeof val === 'number' ? val : demoStore.maxTurns
+})
 
 async function showModal() {
   modalRef.value.showModal()
 
   // 打开后让输入框拿到焦点，用户可以直接打字
   await nextTick()
-  inputRef.value.focus()
+  inputRef.value?.focus()
 }
 
 const modalStyle = computed(() => {
@@ -28,27 +40,67 @@ const modalStyle = computed(() => {
       backgroundPosition: 'center',
       backgroundRepeat: 'no-repeat',
     }
-  } else {
-    return {}
   }
+  return {}
 })
 
 function handlePushBackMessage(msg) {
   history.value.push(msg)
-  chatHistoryRef.value.scrollToBottom()
+  chatHistoryRef.value?.scrollToBottom()
 }
 
 function handleAddToLastMessage(delta) {
-  history.value.at(-1).content += delta
-  chatHistoryRef.value.scrollToBottom()
+  const last = history.value.at(-1)
+  if (last) {
+    last.content += delta
+    chatHistoryRef.value?.scrollToBottom()
+  }
+}
+
+function handleSetLastMessageStatus(label) {
+  const last = history.value.at(-1)
+  if (last) {
+    last.statusText = label || ''
+    chatHistoryRef.value?.scrollToBottom()
+  }
+}
+
+function handleSetLastMessageTrace(trace) {
+  const last = history.value.at(-1)
+  if (last) {
+    last.statusText = ''
+    last.trace = trace || null
+    chatHistoryRef.value?.scrollToBottom()
+  }
+}
+
+function handleSetLastMessageMemory(memoryStatus) {
+  const last = history.value.at(-1)
+  if (last) {
+    last.memoryStatus = memoryStatus || ''
+    chatHistoryRef.value?.scrollToBottom()
+  }
 }
 
 function handlePushFrontMessage(msg) {
   history.value.unshift(msg)
 }
 
+function handleSelectPrompt(promptText) {
+  if (!promptText) return
+  inputRef.value?.sendPrompt(promptText)
+}
+
+function handleGoLogin() {
+  modalRef.value?.close()
+  router.push({
+    name: 'user-account-login-index',
+    query: { redirect: router.currentRoute.value.fullPath },
+  })
+}
+
 function handleClose() {
-  inputRef.value.close()
+  inputRef.value?.close()
 }
 
 defineExpose({
@@ -58,34 +110,75 @@ defineExpose({
 
 <template>
   <dialog ref="modal-ref" class="modal" @close="handleClose">
-    <div class="modal-box w-90 h-150" :style="modalStyle">
-      <div class="absolute right-2 top-1.5 z-10 flex items-center gap-1">
-        <button
-          v-if="friend"
-          type="button"
-          class="btn btn-xs btn-ghost bg-base-100/75 backdrop-blur-xs border border-base-content/20"
-          @click="memoryModalRef?.openModal()"
-        >
-          记忆
-        </button>
-        <button @click="modalRef.close()" class="btn btn-sm btn-circle btn-ghost bg-transparent">✕</button>
+    <div class="modal-box relative flex h-[640px] max-h-[88dvh] w-[440px] max-w-[95vw] flex-col overflow-hidden p-3" :style="modalStyle">
+      <!-- 暗色蒙版提升气泡与来源卡片可读性 -->
+      <div class="pointer-events-none absolute inset-0 bg-black/35"></div>
+
+      <!-- 顶部栏 -->
+      <div class="relative z-10 flex shrink-0 items-center justify-between gap-2 pb-2">
+        <div v-if="friend" class="flex min-w-0 items-center gap-2 rounded-full bg-black/50 px-2 py-1">
+          <div class="avatar shrink-0">
+            <div class="w-8 rounded-full">
+              <img :src="friend.character.photo" alt="">
+            </div>
+          </div>
+          <span class="truncate text-sm font-medium text-white">
+            {{ friend.character.name }}
+          </span>
+          <span v-if="isGuestDemo" class="badge badge-primary badge-xs shrink-0">
+            试玩 剩 {{ remainingTurns }} 轮
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <button
+            v-if="friend"
+            type="button"
+            class="btn btn-xs btn-ghost border border-white/25 bg-black/45 text-white hover:bg-black/65"
+            @click="memoryModalRef?.openModal()"
+          >
+            记忆
+          </button>
+          <button @click="modalRef.close()" class="btn btn-sm btn-circle btn-ghost text-white hover:bg-black/45">✕</button>
+        </div>
       </div>
-      <ChatHistory
+
+      <!-- 中部对话与过程区 -->
+      <div class="relative z-10 min-h-0 flex-1">
+        <ChatHistory
           ref="chat-history-ref"
           v-if="friend"
           :history="history"
           :friendId="friend.id"
           :character="friend.character"
           @pushFrontMessage="handlePushFrontMessage"
-      />
-      <InputField
-          v-if="friend"
+          @selectPrompt="handleSelectPrompt"
+        />
+      </div>
+
+      <!-- 底部输入 / 游客上限提示 -->
+      <div class="relative z-10 shrink-0 pt-2">
+        <div
+          v-if="isGuestDemo && remainingTurns === 0"
+          class="flex items-center justify-between gap-2 rounded-2xl border border-warning/40 bg-black/75 px-3 py-2.5 text-xs text-white backdrop-blur-sm"
+        >
+          <span>当前角色 {{ demoStore.maxTurns }} 轮游客试玩已结束，登录即可无限畅聊与上传文档</span>
+          <button type="button" class="btn btn-primary btn-xs shrink-0" @click="handleGoLogin">
+            去登录
+          </button>
+        </div>
+        <InputField
+          v-else-if="friend"
           ref="input-ref"
           :friendId="friend.id"
+          :demoPrompts="friend.character.demo_prompts"
+          :hasHistory="history.length > 0"
           @pushBackMessage="handlePushBackMessage"
           @addToLastMessage="handleAddToLastMessage"
-      />
-      <CharacterPhotoField v-if="friend" :character="friend.character" />
+          @setLastMessageStatus="handleSetLastMessageStatus"
+          @setLastMessageTrace="handleSetLastMessageTrace"
+          @setLastMessageMemory="handleSetLastMessageMemory"
+        />
+      </div>
     </div>
   </dialog>
   <MemoryModal v-if="friend" ref="memory-modal-ref" :friendId="friend.id" />

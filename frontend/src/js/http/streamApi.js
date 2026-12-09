@@ -7,6 +7,7 @@
 
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useUserStore } from "@/stores/user.js";
+import { useDemoStore } from "@/stores/demo.js";
 import api from "./api.js";
 
 // 和 api.js 保持一致：开发时沿用页面主机名，构建后与 Django 同源
@@ -21,6 +22,9 @@ const BASE_URL = import.meta.env.DEV
  */
 export default async function streamApi(url, options = {}) {
     const userStore = useUserStore();
+    const demoStore = useDemoStore();
+    const isGuestDemo = !userStore.accessToken && !!demoStore.guestToken;
+    const authToken = userStore.accessToken || demoStore.guestToken;
 
     let refreshed = false;
     const startFetch = async () => {
@@ -28,7 +32,7 @@ export default async function streamApi(url, options = {}) {
             method: options.method || 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${userStore.accessToken}`,
+                ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {}),
                 ...options.headers,
             },
             body: JSON.stringify(options.body || {}),
@@ -37,7 +41,7 @@ export default async function streamApi(url, options = {}) {
             openWhenHidden: true,  // 允许后台运行，防止浏览器因隐藏页面而强制关闭它
             async onopen(response) {
                 // 1. 处理 401 Token 过期
-                if (response.status === 401) {
+                if (response.status === 401 && !isGuestDemo) {
                     try {
                         // 触发 api.js 中的 Axios 拦截器进行静默刷新
                         await api.post('/api/user/account/refresh_token/', {});
@@ -53,7 +57,7 @@ export default async function streamApi(url, options = {}) {
 
                 if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {
                     const errorData = await response.json().catch(() => ({}));
-                    throw new Error(errorData.detail || `请求失败: ${response.status}`);
+                    throw new Error(errorData.result || errorData.detail || `请求失败: ${response.status}`);
                 }
             },
 

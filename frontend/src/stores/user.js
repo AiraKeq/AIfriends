@@ -1,6 +1,7 @@
 import {ref} from 'vue'
 import { defineStore } from 'pinia'
 import { useSpaceBgStore } from '@/stores/spaceBg.js'
+import { useDemoStore } from '@/stores/demo.js'
 
 export const useUserStore = defineStore('user', () => {
     const id = ref()
@@ -18,6 +19,9 @@ export const useUserStore = defineStore('user', () => {
 
     function setAccessToken(token){
         accessToken.value = token
+        if (token) {
+            useDemoStore().clear()
+        }
     }
 
     function setUserInfo(data){

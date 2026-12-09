@@ -10,13 +10,15 @@ from queue import Empty
 
 import websockets
 from django.conf import settings
-from django.http import StreamingHttpResponse
+from django.http import JsonResponse, StreamingHttpResponse
 from langchain_core.messages import AIMessage, BaseMessageChunk, HumanMessage, SystemMessage
 from langgraph.types import Command
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import BaseRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from web.auth import is_guest_user
 
 from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
@@ -116,10 +118,19 @@ class MessageChatView(APIView):
         if not message:
             return Response({'result': '消息不能为空'})
 
-        friends = Friend.objects.filter(pk=friend_id, me__user=request.user)
+        friends = Friend.objects.select_related('character', 'me__user').filter(pk=friend_id, me__user=request.user)
         if not friends.exists():
-            return Response({'result': '好友不存在'})
+            return JsonResponse({'result': '好友不存在'}, status=404)
         friend = friends.first()
+        if is_guest_user(request.user):
+            if not friend.character.is_demo:
+                return JsonResponse({'result': '游客模式仅支持官方演示角色，请登录后使用'}, status=403)
+            max_turns = getattr(settings, 'DEMO_MAX_TURNS', 5)
+            if FriendMessage.objects.filter(friend=friend).count() >= max_turns:
+                return JsonResponse(
+                    {'result': f'游客体验已达 {max_turns} 轮上限，注册登录后即可无限畅聊与上传私有知识库'},
+                    status=429,
+                )
 
         request_id = str(request.data.get('request_id') or uuid.uuid4())
         try:
@@ -185,7 +196,7 @@ class MessageChatView(APIView):
                     'steps': 0, 'pending_fact': None, 'memory_decision': None,
                     'kb_retried': False, 'kb_pending_query': None, 'kb_status': None,
                     'kb_searched_this_turn': False, 'kb_results': [], 'kb_retry_turn': False,
-                    'kb_sources': [], 'tool_history': [],
+                    'kb_sources': [], 'kb_snippets': [], 'tool_history': [],
                 }, as_node='finish_turn')
                 raise
             finally:
@@ -466,7 +477,7 @@ class MessageChatView(APIView):
                     timings.setdefault('first_audio_ms', int((time.perf_counter() - t0) * 1000))
                 if item.get('usage'):
                     full_usage = item['usage']
-                if any(key in item for key in ('content', 'audio', 'error', 'warning')):
+                if any(key in item for key in ('content', 'audio', 'error', 'warning', 'status')):
                     yield f'data: {json.dumps(item, ensure_ascii=False)}\n\n'
             completed = True
         except ChatRunCancelled:
@@ -508,6 +519,27 @@ class MessageChatView(APIView):
             turn_id=inputs.get('turn_id'), timings={**timings, **run.timings},
             status='error' if run.generation_failed else 'completed',
         )
+        snap = trace_snapshot or {}
+        remaining_turns = None
+        me_obj = getattr(friend, 'me', None)
+        if is_guest_user(getattr(me_obj, 'user', None)):
+            max_turns = getattr(settings, 'DEMO_MAX_TURNS', 5)
+            remaining_turns = max(0, max_turns - FriendMessage.objects.filter(friend=friend).count())
+        trace_payload = {
+            'tool_calls': list(snap.get('tool_calls') or []),
+            'kb_status': snap.get('kb_status') or '',
+            'kb_scope': snap.get('kb_scope') or '',
+            'kb_sources': list(snap.get('kb_sources') or []),
+            'kb_results': list(snap.get('kb_results') or []),
+            'kb_snippets': list(snap.get('kb_snippets') or []),
+            'latency_ms': latency_ms,
+            'first_text_ms': timings.get('first_text_ms'),
+            'first_audio_ms': timings.get('first_audio_ms'),
+            'interrupted': bool(pending),
+            'total_tokens': int(full_usage.get('total_tokens') or 0),
+            'remaining_turns': remaining_turns,
+        }
+        yield f'data: {json.dumps({"event": "trace", "trace": trace_payload}, ensure_ascii=False)}\n\n'
         if pending:
             yield f'data: {json.dumps({"event": "interrupt", "payload": pending}, ensure_ascii=False)}\n\n'
         yield 'data: [DONE]\n\n'
@@ -545,10 +577,19 @@ class MessageResumeView(APIView):
         approve = request.data.get('approve')
         approve = approve if isinstance(approve, bool) else str(approve).lower() in ('1', 'true', 'yes')
 
-        friends = Friend.objects.filter(pk=friend_id, me__user=request.user)
+        friends = Friend.objects.select_related('character', 'me__user').filter(pk=friend_id, me__user=request.user)
         if not friends.exists():
-            return Response({'result': '好友不存在'})
+            return JsonResponse({'result': '好友不存在'}, status=404)
         friend = friends.first()
+        if is_guest_user(request.user):
+            if not friend.character.is_demo:
+                return JsonResponse({'result': '游客模式仅支持官方演示角色，请登录后使用'}, status=403)
+            max_turns = getattr(settings, 'DEMO_MAX_TURNS', 5)
+            if FriendMessage.objects.filter(friend=friend).count() >= max_turns:
+                return JsonResponse(
+                    {'result': f'游客体验已达 {max_turns} 轮上限，注册登录后即可无限畅聊与上传私有知识库'},
+                    status=429,
+                )
 
         from .service import resume_friend_chat
         try:

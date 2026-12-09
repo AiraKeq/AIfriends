@@ -71,6 +71,9 @@ class Character(models.Model):
         choices=KNOWLEDGE_SCOPE_CHOICES,
         default='hybrid_global',
     )
+    is_demo = models.BooleanField(default=False, db_index=True)
+    demo_summary = models.CharField(max_length=120, blank=True, default='')
+    demo_prompts = models.JSONField(default=list, blank=True)
     create_time = models.DateTimeField(default=now)
 
     def __str__(self):
