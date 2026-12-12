@@ -74,6 +74,9 @@ class Character(models.Model):
     is_demo = models.BooleanField(default=False, db_index=True)
     demo_summary = models.CharField(max_length=120, blank=True, default='')
     demo_prompts = models.JSONField(default=list, blank=True)
+    # 结构化人设（五层提示词的 L2）：称呼/关系/语气/口头禅/情绪表达/禁区/示例对话。
+    # 留空时退回用 profile 自由文本，见 web/persona.py。
+    persona_spec = models.JSONField(default=dict, blank=True)
     create_time = models.DateTimeField(default=now)
 
     def __str__(self):

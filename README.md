@@ -2,6 +2,81 @@
 
 支持Web聊天与QQ机器人的AI角色陪伴应用。后端使用Django、LangGraph和SQLite；知识库使用本地BGE向量、LanceDB与BM25/RRF；前端使用Vue 3，支持文字、语音和记忆确认。
 
+## 项目速览
+
+- 在线体验：<https://lorrie.ltd>（免注册试玩，3 个演示角色；登录后可创建自己的角色）
+- 代码仓库：<https://github.com/AiraKeq/AIfriends>
+- 技术栈：Django 5 + DRF · LangGraph · BGE(ONNX) + LanceDB + BM25/RRF · Vue 3 · SSE · 百炼 ASR / CosyVoice · Langfuse · Nginx + Gunicorn
+
+### 指标汇总
+
+| 指标 | 结果 | 口径 |
+| --- | --- | --- |
+| 检索 Hit@3（54 题） | 向量 18/36 · BM25 34/36 · 混合 35/36 | 36 道正例，固定评测集 |
+| MRR@3（54 题） | 0.486 · 0.907 · 0.912 | 同上 |
+| 近域负例拒答（54 题） | 11/18 · 11/18 · **9/18** | 18 道近域负例；混合检索召回更高，但拒答率反而下降 |
+| 本地回归 | 98 项（CI 全量） | 模型/语音打桩 + 真实临时 LanceDB 读写 |
+| 生成对照（25 题诊断集） | 无答案严格安全 9/17 → 15/17；有答案核心正确 8/8 | 诊断集，非独立测试集 |
+| 单机并发 | 4 并发首音频 p95 13.329 s；TTS 并发上限 2 | 4 核 4G、单 worker，含排队时间 |
+
+> 数字均来自固定集或诊断集，不代表线上总体准确率；完整口径、失败记录与复验命令见下方「评测与项目材料」。
+
+## 架构与请求链路
+
+```mermaid
+flowchart LR
+    subgraph client["客户端"]
+        W["Vue 3 Web"]
+        Q["QQ Bot / NapCat"]
+    end
+    W -->|"JWT · SSE"| N["Nginx · TLS · 静态资源"]
+    Q -->|"内部密钥"| N
+    N --> A["Django REST · ScopedJWT · 限流"]
+    A --> S["ChatService · 会话锁 · 取消注册表"]
+    S --> G["LangGraph Agent"]
+    G --> P["规划节点：工具调用"]
+    P --> T1["get_time"]
+    P --> T2["search_knowledge_base"]
+    P --> T3["save_memory → 确认门 interrupt"]
+    G --> ANS["回答节点：逐 Token SSE"]
+    ANS --> B["TTS 聚合：句末标点 / 48 字符"]
+    T2 --> R["混合检索：BGE 向量 + BM25 → RRF"]
+    R --> V[("LanceDB")]
+    R --> D[("SQLite：文档 / 版本")]
+    A --> TR[("ChatTraceLog / Langfuse")]
+```
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant F as Vue 3
+    participant API as Django / DRF
+    participant G as LangGraph
+    participant KB as 混合检索
+    participant M as 模型
+    participant T as TTS
+
+    U->>F: 输入文字或语音
+    F->>API: POST /api/friend/message/chat/（request_id）
+    API->>G: prepare_chat_run（检查点 / 记忆预注入）
+    G->>M: 规划节点
+    alt 需要知识
+        G->>KB: search_knowledge_base
+        KB-->>G: 片段 + 来源 / 版本
+    end
+    G->>M: 回答节点（流式）
+    M-->>G: token 增量
+    G-->>API: 事件流（content / status）
+    API-->>F: SSE data:
+    F-->>U: 逐字渲染
+    API->>T: 句段聚合合成
+    T-->>API: PCM 音频
+    API-->>F: SSE audio
+    API->>API: ChatTraceLog + Langfuse
+    API-->>F: SSE trace + [DONE]
+```
+
 ## 本地启动
 
 建议Python 3.13+、Node.js 22+。在仓库根目录执行：
@@ -12,7 +87,7 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-按`.env.example`填写模型配置。知识检索需要在`backend/models/bge-base-zh-v1.5/`放置`tokenizer.json`和`model.onnx`，或用`EMBED_MODEL_DIR`指定目录。模型权重、密钥与用户数据不随仓库分发。没有语音服务时，聊天可降级为文字。
+按`.env.example`填写模型配置。音色默认走阿里云 CosyVoice；想用「肥鱼」声线，需要在本机起 CosyVoice3 声音服务，见[肥鱼音色接入指南](deploy/FEIYU_VOICE.md)。知识检索需要在`backend/models/bge-base-zh-v1.5/`放置`tokenizer.json`和`model.onnx`，或用`EMBED_MODEL_DIR`指定目录。模型权重、密钥与用户数据不随仓库分发。没有语音服务时，聊天可降级为文字。
 
 后端终端：
 
@@ -38,6 +113,7 @@ Linux/macOS将上述Python路径替换为`.venv/bin/python`。QQ接入和Nginx/s
 ## 主链路与运行边界
 
 - Web和QQ通过聊天Service进入LangGraph，模型自主决定时间、知识检索和记忆工具；写入授权事实前经过确认门。
+- 系统提示词是五层结构（核心契约/全局风格/角色人格/场景规则/动态状态）：结构化人设在 Character.persona_spec，CHAT_PROMPT_LAYERS=v1 可回退旧版单块 prompt，CHAT_INCLUDE_LEGACY_STYLE=1 才把旧「回复」prompt 附在最后。
 - 推理视图保留完整近期轮次，并按保守文本预算移除旧轮次；普通生成与fallback共用规则。超长当前轮次返回提示，完整历史仍保存在checkpointer。
 - 授权事实与自动摘要分字段保存。摘要用清空修订号和已覆盖消息水位控制写回，后台任务仍是进程内线程。
 - 上传资料先完成向量准备，再在数据库事务中切换激活版本；查询按激活快照过滤旧版本。向量清理失败会留告警，可重建清理。
@@ -55,7 +131,7 @@ Linux/macOS将上述Python路径替换为`.venv/bin/python`。QQ接入和Nginx/s
 ```powershell
 # 工作目录：backend
 $env:API_THROTTLE_ENABLED='False' # 无关回归共享IP；限流专项检查会显式重新开启。
-../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_native_knowledge_publication web.test_gap_closure web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
+../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_native_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_feiyu_tts web.test_persona_prompt web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
 # 工作目录：frontend
 npm run build

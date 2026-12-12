@@ -19,7 +19,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from web.auth import is_guest_user
-
 from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt

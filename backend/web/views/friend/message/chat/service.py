@@ -21,6 +21,8 @@ from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
 from web.models.knowledge import ChatTraceLog
 from web.models.prompt import SystemPrompt
+from web.persona import build_system_prompt as build_layered_prompt
+from web.persona import prompt_layers_version
 from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
     ChatGraph,
@@ -64,7 +66,17 @@ def model_for_voice(voice_id: str) -> str:
 
 
 def build_system_prompt(friend: Friend) -> str:
-    """拼系统提示词：数据库里的『回复』提示词 + 角色性格 + 用户授权记忆 + 近期对话摘要 + 记忆规则。"""
+    """拼系统提示词（v2 五层：契约/风格/人格/场景/动态）。
+
+    CHAT_PROMPT_LAYERS=v1 可回退到旧的单块 prompt，方便对比和线上回滚。
+    """
+    if prompt_layers_version() == 'v1':
+        return _build_system_prompt_legacy(friend)
+    return build_layered_prompt(friend)
+
+
+def _build_system_prompt_legacy(friend: Friend) -> str:
+    """旧版单块 prompt：数据库『回复』提示词 + 角色性格 + 记忆 + 摘要 + 记忆规则。"""
     system_prompts = SystemPrompt.objects.filter(title='回复').order_by('order_number')
     prompt = ''.join(sp.prompt for sp in system_prompts)
     prompt += f'\n【角色性格】\n{friend.character.profile}\n'
@@ -463,14 +475,15 @@ def synthesize_wav_base64(text: str, friend: Friend) -> str | None:
     if not clean_text:
         return None
 
+    voice_obj = getattr(friend.character, 'voice', None)
+    voice_id = voice_obj.voice_id if voice_obj else DEFAULT_VOICE_ID
+
     try:
         if settings.GPT_SOVITS_API_URL and (os.getenv('GPT_SOVITS_REF_AUDIO') or '').strip():
             wav_bytes = _gptsovits_tts_wav(clean_text)
             if wav_bytes:
                 return base64.b64encode(wav_bytes).decode('ascii')
 
-        voice_obj = getattr(friend.character, 'voice', None)
-        voice_id = voice_obj.voice_id if voice_obj else DEFAULT_VOICE_ID
         if voice_id not in DEEPSEEK_VOICES and os.getenv('DASHSCOPE_API_KEY'):
             pcm = asyncio.run(_dashscope_tts_pcm(clean_text, voice_id))
             if pcm:

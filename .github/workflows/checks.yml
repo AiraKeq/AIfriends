@@ -32,7 +32,7 @@ jobs:
         run: >-
           python manage.py test web.tests web.test_chat_reliability
           web.test_chat_cancellation web.test_knowledge_publication
-          web.test_gap_closure web.test_demo_and_trace
+          web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt
           web.test_native_knowledge_publication web.documents.utils.test_grounding
           web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation
           --noinput
