@@ -69,6 +69,12 @@ COOKIE_SECURE = _env_bool('DJANGO_COOKIE_SECURE', default=not DEBUG)
 
 ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
 
+# ★ Nginx 终止 TLS 时，让 request.is_secure() 认 X-Forwarded-Proto ★
+# 不开这一项，Django 会把 https 请求当成 http：安全 cookie、绝对 URL、CSRF 判断都可能偏。
+# 仅当请求确实经过可信反代（X-Forwarded-Proto 由 Nginx 覆写）时开启。
+if _env_bool('DJANGO_BEHIND_HTTPS_PROXY', default=False):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 # QQ Bot 内部接口鉴权与管理员配置
 BOT_API_SECRET = (os.getenv('BOT_API_SECRET') or '').strip()
 ADMIN_QQ_IDS = set(_env_list('ADMIN_QQ_IDS', default=[]))

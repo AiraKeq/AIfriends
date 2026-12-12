@@ -1243,9 +1243,9 @@ class HybridRetrieverTests(TestCase):
                 character_id='global',
             ),
             ChunkRecord(
-                source='cet6_vocab.pdf',
+                source='sample_notes.pdf',
                 section='第 1 页',
-                content='abandon 表示放弃、遗弃，是英语六级高频词汇。',
+                content='示例段落：本段用于验证角色作用域内的检索结果。',
                 character_id='101',
             ),
             ChunkRecord(
@@ -1265,14 +1265,14 @@ class HybridRetrieverTests(TestCase):
         )
 
         # 严格隔离（101）：不能命中 global 与 202
-        only_101 = hybrid_retrieve('DeepSeek abandon 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101',))
+        only_101 = hybrid_retrieve('DeepSeek 示例 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101',))
         self.assertEqual(len(only_101), 1)
-        self.assertEqual(only_101[0]['source'], 'cet6_vocab.pdf')
+        self.assertEqual(only_101[0]['source'], 'sample_notes.pdf')
 
         # 专属 + 全局（101 + global）：不能串出 202
-        hybrid_101 = hybrid_retrieve('DeepSeek abandon 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101', 'global'))
+        hybrid_101 = hybrid_retrieve('DeepSeek 示例 弹性打卡', vector_db=fake_vdb, k=3, bm25_index=bm25, allowed_scopes=('101', 'global'))
         sources = {item['source'] for item in hybrid_101}
-        self.assertIn('cet6_vocab.pdf', sources)
+        self.assertIn('sample_notes.pdf', sources)
         self.assertIn('global_guide.md', sources)
         self.assertNotIn('hr_policy.md', sources)
 
@@ -1289,8 +1289,8 @@ class KnowledgeAndObservabilityAPITests(TestCase):
 
         self.char = Character.objects.create(
             author=self.owner_profile,
-            name='六级私教',
-            profile='严厉但耐心的英语老师',
+            name='示例检索助手',
+            profile='用于接口与检索测试的示例角色',
             photo='character/photos/default.png',
             background_image='character/background_image/default.png',
             knowledge_scope='exclusive',
@@ -1315,7 +1315,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
                 '/api/knowledge/documents/upload/',
                 {
                     'character_id': str(self.char.id),
-                    'file': SimpleUploadedFile('vocab.md', '## Unit 1\nabandon 放弃'.encode('utf-8'), content_type='text/markdown'),
+                    'file': SimpleUploadedFile('sample.md', '## 示例\n示例段落内容'.encode('utf-8'), content_type='text/markdown'),
                 },
                 format='multipart',
             )
@@ -1354,16 +1354,16 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         from web.views.friend.message.chat.service import record_chat_trace
 
         # 测试真实 PDF 解析分支（如果工作区存在示例 PDF 也顺带可验证，否则 mock PdfReader 验证页码切分）
-        fake_page = type('Page', (), {'extract_text': lambda self: 'abandon v. 放弃；遗弃\nabstract adj. 抽象的'})()
+        fake_page = type('Page', (), {'extract_text': lambda self: '示例内容第一段。\n示例内容第二段。'})()
         fake_reader = type('Reader', (), {'pages': [fake_page]})()
         with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp:
             tmp.write(b'%PDF-1.4\n')
             tmp_path = Path(tmp.name)
         try:
             with patch('web.documents.utils.insert_documents.PdfReader', return_value=fake_reader):
-                chunks = parse_document_to_chunks(tmp_path, 'cet6.pdf', character_id=str(self.char.id), doc_id='99')
+                chunks = parse_document_to_chunks(tmp_path, 'sample.pdf', character_id=str(self.char.id), doc_id='99')
             self.assertEqual(len(chunks), 1)
-            self.assertEqual(chunks[0].metadata['source'], 'cet6.pdf')
+            self.assertEqual(chunks[0].metadata['source'], 'sample.pdf')
             self.assertEqual(chunks[0].metadata['section'], '第 1 页')
             self.assertEqual(chunks[0].metadata['character_id'], str(self.char.id))
             self.assertEqual(chunks[0].metadata['doc_id'], '99')
@@ -1374,7 +1374,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         friend = Friend.objects.create(me=self.owner_profile, character=self.char)
         record_chat_trace(
             friend=friend,
-            message='abandon 是什么意思',
+            message='示例问题',
             channel='web',
             latency_ms=420,
             usage={'input_tokens': 120, 'output_tokens': 45, 'total_tokens': 165},
@@ -1382,7 +1382,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
                 'tool_calls': ['search_knowledge_base'],
                 'kb_status': 'hit',
                 'kb_scope': 'exclusive',
-                'kb_sources': ['cet6.pdf·第 1 页'],
+                'kb_sources': ['sample.pdf·第 1 页'],
             },
             interrupted=False,
         )
@@ -1393,7 +1393,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         self.assertEqual(obs.data['summary']['total_turns'], 1)
         self.assertEqual(obs.data['summary']['kb_hits'], 1)
         self.assertEqual(obs.data['summary']['total_tokens'], 165)
-        self.assertEqual(obs.data['recent_traces'][0]['kb_sources'], ['cet6.pdf·第 1 页'])
+        self.assertEqual(obs.data['recent_traces'][0]['kb_sources'], ['sample.pdf·第 1 页'])
         self.assertEqual(obs.data['scope'], 'mine')
 
         # 测试普通用户即使传 scope=all 仍隔离于自己的数据，管理员可看全站汇总
@@ -1493,17 +1493,17 @@ class KnowledgeAndObservabilityAPITests(TestCase):
             me=self.owner_profile,
             character=self.char,
             memory='用户喜欢喝拿铁（已授权）',
-            session_summary='旧摘要：讨论了六级单词',
+            session_summary='旧摘要：讨论了示例话题',
         )
 
         # 1. 自动摘要更新只能写 session_summary，绝不能覆盖 Friend.memory
-        FriendMessage.objects.create(friend=friend, user_message='抽查词汇', input='', output='开始抽查')
-        fake_mem_app = SimpleNamespace(invoke=lambda inputs: {'messages': [AIMessage(content='新摘要：第10轮完成词汇抽查')]})
+        FriendMessage.objects.create(friend=friend, user_message='抽查示例', input='', output='开始抽查')
+        fake_mem_app = SimpleNamespace(invoke=lambda inputs: {'messages': [AIMessage(content='新摘要：第10轮完成示例抽查')]})
         with patch.object(mem_update_mod.MemoryGraph, 'create_app', return_value=fake_mem_app):
             mem_update_mod.update_memory(friend)
         friend.refresh_from_db()
         self.assertEqual(friend.memory, '用户喜欢喝拿铁（已授权）')
-        self.assertEqual(friend.session_summary, '新摘要：第10轮完成词汇抽查')
+        self.assertEqual(friend.session_summary, '新摘要：第10轮完成示例抽查')
 
         # 2. 动态刷新 SystemMessage，同时保留后续提示块
         base_sys = (
@@ -1512,7 +1512,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         )
         refreshed = refresh_system_memory_sections(base_sys, friend.memory, friend.session_summary)
         self.assertIn('用户喜欢喝拿铁（已授权）', refreshed)
-        self.assertIn('新摘要：第10轮完成词汇抽查', refreshed)
+        self.assertIn('新摘要：第10轮完成示例抽查', refreshed)
         self.assertIn('【记忆规则】\n规则正文', refreshed)
 
         # 3. 滑动窗口按完整轮次裁剪，不拆散 tool_calls 与 ToolMessage 配对
@@ -1539,7 +1539,7 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         get_res = self.client.get(f'/api/friend/memory/?friend_id={friend.id}')
         self.assertEqual(get_res.status_code, 200)
         self.assertEqual(get_res.data['facts'], ['用户喜欢喝拿铁（已授权）'])
-        self.assertEqual(get_res.data['session_summary'], '新摘要：第10轮完成词汇抽查')
+        self.assertEqual(get_res.data['session_summary'], '新摘要：第10轮完成示例抽查')
 
         clr_sum = self.client.post('/api/friend/memory/', {'friend_id': friend.id, 'action': 'clear_summary'}, format='json')
         self.assertEqual(clr_sum.status_code, 200)

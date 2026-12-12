@@ -11,6 +11,8 @@ sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 ```
 
+同时在腾讯云控制台放行入站端口：轻量应用服务器在「防火墙」，云服务器 CVM 在「安全组」，各添加一条 **TCP 80** 和 **TCP 443**（来源 `0.0.0.0/0`）。不先放行，后面 HTTPS 会一直卡在握手阶段。
+
 ## 2. 上传项目并准备环境
 
 将本地项目同步到服务器 `/opt/AIFriends`（务必包含 `backend/models/bge-base-zh-v1.5`、`backend/static/frontend`、`backend/media` 及数据库文件（如需保留现有数据））：
@@ -63,7 +65,52 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-## 5. 日常运维常用命令
+首次部署且证书还没就绪时，`nginx -t` 会因为 443 引用的证书文件不存在而失败：先按第 5 节签发证书，或暂时注释掉配置里 443 的 server 块。
+
+## 5. 配置 HTTPS（Let's Encrypt）
+
+首次部署时，`deploy/nginx.conf` 里引用的证书还不存在，`nginx -t` 会直接报错。正确顺序是先拿证书、再套完整配置。
+
+1）签发证书（已有证书可跳过）：
+
+```bash
+sudo apt install -y certbot
+sudo mkdir -p /var/www/certbot
+# 需要 80 的 server 块里已有 ACME 校验 location；先用只含 80 的临时配置起 nginx
+sudo certbot certonly --webroot -w /var/www/certbot -d lorrie.ltd --agree-tos -m 你的邮箱 --no-eff-email
+```
+
+证书产物在 `/etc/letsencrypt/live/lorrie.ltd/`。
+
+2）套用带 443 的完整配置：
+
+```bash
+sudo cp /opt/AIFriends/deploy/nginx.conf /etc/nginx/sites-available/aifriends
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+3）Django 侧同步改 `.env`（不改会 403 或刷新掉登录）：
+
+```bash
+DJANGO_ALLOWED_HOSTS=lorrie.ltd
+DJANGO_CORS_ORIGINS=https://lorrie.ltd
+DJANGO_CSRF_TRUSTED_ORIGINS=https://lorrie.ltd
+DJANGO_COOKIE_SECURE=True
+DJANGO_BEHIND_HTTPS_PROXY=True
+```
+
+改完 `sudo systemctl restart aifriends-backend`。
+
+4）续期与验证：
+
+```bash
+sudo certbot renew --dry-run           # 先演练一次
+sudo systemctl status certbot.timer    # Ubuntu 的 certbot 包自带自动续期 timer
+curl -I http://lorrie.ltd              # 期望 301 跳 https
+curl -I https://lorrie.ltd             # 期望 200，证书链正常
+```
+
+## 6. 日常运维常用命令
 
 ```bash
 # 查看后端与 QQ Bot 运行日志
