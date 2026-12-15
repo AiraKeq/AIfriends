@@ -70,6 +70,9 @@ COOKIE_SECURE = _env_bool('DJANGO_COOKIE_SECURE', default=not DEBUG)
 
 ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
 
+# 当前部署版本：发布脚本写入 .env，/api/health/ 与首页 X-App-Version 头都会带上它
+APP_VERSION = (os.getenv('APP_VERSION') or 'dev').strip()
+
 # ★ Nginx 终止 TLS 时，让 request.is_secure() 认 X-Forwarded-Proto ★
 # 不开这一项，Django 会把 https 请求当成 http：安全 cookie、绝对 URL、CSRF 判断都可能偏。
 # 仅当请求确实经过可信反代（X-Forwarded-Proto 由 Nginx 覆写）时开启。

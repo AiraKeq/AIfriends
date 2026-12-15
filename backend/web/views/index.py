@@ -13,4 +13,8 @@ def index(request):
             status=503,
             content_type='text/plain; charset=utf-8',
         )
-    return HttpResponse(built.read_text(encoding='utf-8'))
+    response = HttpResponse(built.read_text(encoding='utf-8'))
+    # index.html 绝不能缓存：它引用带 hash 的 JS/CSS，换版后必须让浏览器拿到新入口
+    response['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    response['X-App-Version'] = settings.APP_VERSION
+    return response

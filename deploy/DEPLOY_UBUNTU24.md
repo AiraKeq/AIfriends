@@ -15,10 +15,10 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
 ## 2. 上传项目并准备环境
 
-将本地项目同步到服务器 `/opt/AIFriends`（务必包含 `backend/models/bge-base-zh-v1.5`、`backend/static/frontend`、`backend/media` 及数据库文件（如需保留现有数据））：
+将本地项目同步到服务器 `/opt/aifriends`（务必包含 `backend/models/bge-base-zh-v1.5`、`backend/static/frontend`、`backend/media` 及数据库文件（如需保留现有数据））：
 
 ```bash
-cd /opt/AIFriends
+cd /opt/aifriends
 python3 -m venv .venv
 .venv/bin/pip install --upgrade pip
 .venv/bin/pip install -r backend/requirements.txt -r qqbot/requirements.txt
@@ -30,7 +30,7 @@ nano .env
 执行数据库迁移与静态文件收集：
 
 ```bash
-cd /opt/AIFriends/backend
+cd /opt/aifriends/backend
 ../.venv/bin/python manage.py migrate
 ../.venv/bin/python manage.py collectstatic --noinput
 # 如无管理员账号，创建一个用于登录 /admin/
@@ -40,7 +40,7 @@ cd /opt/AIFriends/backend
 ## 3. 启动 NapCatQQ 并扫码登录
 
 ```bash
-cd /opt/AIFriends/deploy
+cd /opt/aifriends/deploy
 sudo docker compose up -d
 ```
 
@@ -54,12 +54,12 @@ sudo docker compose up -d
 ## 4. 启动 AIFriends 后端、QQ Bot 与 Nginx
 
 ```bash
-sudo cp /opt/AIFriends/deploy/aifriends-backend.service /etc/systemd/system/
-sudo cp /opt/AIFriends/deploy/aifriends-qqbot.service /etc/systemd/system/
+sudo cp /opt/aifriends/deploy/aifriends-backend.service /etc/systemd/system/
+sudo cp /opt/aifriends/deploy/aifriends-qqbot.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now aifriends-backend aifriends-qqbot
 
-sudo cp /opt/AIFriends/deploy/nginx.conf /etc/nginx/sites-available/aifriends
+sudo cp /opt/aifriends/deploy/nginx.conf /etc/nginx/sites-available/aifriends
 sudo ln -sf /etc/nginx/sites-available/aifriends /etc/nginx/sites-enabled/aifriends
 sudo rm -f /etc/nginx/sites-enabled/default
 sudo nginx -t && sudo systemctl reload nginx
@@ -85,7 +85,7 @@ sudo certbot certonly --webroot -w /var/www/certbot -d lorrie.ltd --agree-tos -m
 2）套用带 443 的完整配置：
 
 ```bash
-sudo cp /opt/AIFriends/deploy/nginx.conf /etc/nginx/sites-available/aifriends
+sudo cp /opt/aifriends/deploy/nginx.conf /etc/nginx/sites-available/aifriends
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
@@ -120,3 +120,49 @@ sudo journalctl -u aifriends-qqbot -f
 # 查看内存占用
 free -h
 ```
+
+## 7. 发布、健康检查与回滚
+
+### 7.1 本地打包
+
+```powershell
+# 1) 构建前端产物（写入 backend/static/frontend）
+npm --prefix frontend run build
+
+# 2) 打包源码 + 构建产物（不含数据库、media、模型权重、.env 与运行时文件）
+tar -czf aifriends-<版本>.tar.gz -C . `
+  backend/backend backend/web backend/static/frontend `
+  backend/check_repo_guardrails.py backend/manage.py backend/requirements.txt `
+  deploy docs AGENTS.md GLOSSARY.md README.md
+```
+
+### 7.2 服务器发布
+
+```bash
+scp aifriends-<版本>.tar.gz ubuntu@<服务器IP>:/tmp/
+ssh ubuntu@<服务器IP>
+
+# --with-tests 可选：解包后跑完整后端测试（约 1 分钟）
+sudo bash /opt/aifriends/deploy/deploy.sh /tmp/aifriends-<版本>.tar.gz <版本> --with-tests
+```
+
+`deploy.sh` 会依次：备份（`/opt/aifriends_backups/<时间戳>/before.tar.gz`，含 `backend/web`、`backend/backend`、`backend/static/frontend`、`db.sqlite3`、`.env`）→ 解包 → 把版本号写入 `.env` 的 `APP_VERSION` → `migrate` → 静态守门 → 重启服务 → 轮询 `/api/health/` 直到返回 200。
+
+其它可选开关：
+
+- `--seed-demo`：更新官方演示角色与示例知识库（`seed_demo_data`，幂等）；
+- `--backfill`：给 `persona_spec` 为空的角色调用模型补全（`backfill_persona_specs`，耗时且会产生模型费用）。
+
+### 7.3 健康检查与缓存头
+
+- `GET /api/health/` 返回 `{"status":"ok","version":"…","db":true}`；数据库不可用时返回 503 与 `"status":"degraded"`。
+- 首页 `index.html` 由 Django 返回并带 `Cache-Control: no-cache, no-store, must-revalidate` 与 `X-App-Version` 头；`/static/frontend/assets/*` 带内容 hash，Nginx 侧配 `immutable` 长缓存（见 `deploy/nginx.conf`）。更新 Nginx 配置后执行 `sudo nginx -t && sudo systemctl reload nginx`。
+
+### 7.4 回滚
+
+```bash
+sudo tar -xzf /opt/aifriends_backups/<时间戳>/before.tar.gz -C /opt/aifriends
+sudo systemctl restart aifriends-backend aifriends-qqbot
+```
+
+回滚包同样包含 `.env`（版本号会一并回退）。

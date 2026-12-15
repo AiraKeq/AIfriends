@@ -5,9 +5,9 @@ After=network.target aifriends-backend.service
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/AIFriends
-EnvironmentFile=/opt/AIFriends/.env
-ExecStart=/opt/AIFriends/.venv/bin/python /opt/AIFriends/qqbot/bot.py
+WorkingDirectory=/opt/aifriends
+EnvironmentFile=/opt/aifriends/.env
+ExecStart=/opt/aifriends/.venv/bin/python /opt/aifriends/qqbot/bot.py
 Restart=always
 RestartSec=5
 

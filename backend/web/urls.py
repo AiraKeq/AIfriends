@@ -35,6 +35,7 @@ from web.views.create.character.voice.custom.create_voice import CreateVoiceView
 from web.views.create.character.voice.custom.list_voice import ListVoiceView
 from web.views.create.character.voice.custom.delete_voice import DeleteVoiceView
 
+from web.views.health import health
 from web.views.index import index
 from web.views.demo import DemoStartView
 from web.views.user.account.get_user_info import GetUserInfoView
@@ -127,6 +128,7 @@ urlpatterns = [
     path('api/create/character/voice/custom/delete/', DeleteVoiceView.as_view()),
 
     path('api/homepage/index/',HomepageIndexView.as_view()),
+    path('api/health/', health),
     path('api/demo/start/', DemoStartView.as_view()),
 
     path('api/friend/get_or_create/',GetOrCreateFriendView.as_view()),
