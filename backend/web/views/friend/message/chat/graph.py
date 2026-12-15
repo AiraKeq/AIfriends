@@ -39,10 +39,72 @@ from web.documents.utils.custom_embeddings import CustomEmbeddings
 from web.documents.utils.retriever import TABLE_NAME, get_cached_knowledge_stores, hybrid_retrieve
 from web.documents.utils.publication import published_document_versions, serialize_knowledge_write
 from web.models.friend import Friend
-from web.views.friend.message.chat.grounding import KB_HIT_INSTRUCTION, with_grounding_rules
-from web.chat_runtime import provider_request_options
+from web.persona import build_system_prompt as build_layered_prompt, normalize_persona_spec, prompt_layers_version, resolve_style_mode
+from web.views.friend.message.chat.grounding import KB_GROUNDING_RULES, KB_HIT_INSTRUCTION, with_grounding_rules
+from web.views.friend.message.chat.voice_emotion import (
+    MIND_MONOLOGUE_PROMPT_INSTRUCTION,
+    VOICE_EMOTION_PROMPT_INSTRUCTION,
+    strip_mind_prefix,
+)
+from web.chat_runtime import provider_request_options, visible_answer
 from web.chat_context import ContextBudgetExceeded, trim_messages_for_inference
 from web.chat_cancellation import check_chat_run, invoke_chat_model
+
+
+def _single_pass_tools_enabled(base_url: str) -> bool:
+    raw = (os.getenv('CHAT_SINGLE_PASS_TOOLS') or '').strip().lower()
+    if raw in ('0', 'false', 'no', 'off'):
+        return False
+    if raw in ('1', 'true', 'yes', 'on'):
+        return True
+    return '11434' not in (base_url or '')
+
+
+def _dedupe_current_turn_kb_messages(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """同轮多次检索知识库时去重已返回过的片段，避免重复证据把推理上下文撑爆。"""
+    last_human = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1)
+    if last_human < 0:
+        return messages
+    turn_msgs = messages[last_human + 1:]
+    calls = {
+        call['id']: call.get('name')
+        for m in turn_msgs if isinstance(m, AIMessage)
+        for call in (m.tool_calls or [])
+    }
+    kb_indices = [
+        last_human + 1 + idx
+        for idx, m in enumerate(turn_msgs)
+        if isinstance(m, ToolMessage) and (calls.get(m.tool_call_id) or m.name) == 'search_knowledge_base'
+    ]
+    if len(kb_indices) <= 1:
+        return messages
+
+    result = list(messages)
+    seen_passages: set[tuple[str, str, str]] = set()
+    for idx in kb_indices:
+        msg = result[idx]
+        try:
+            payload = json.loads(msg.content)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict) or payload.get('status') != 'hit':
+            continue
+        passages = payload.get('passages') or []
+        unique = []
+        for p in passages:
+            if not isinstance(p, dict):
+                continue
+            key = (str(p.get('source') or ''), str(p.get('section') or ''), str(p.get('content') or ''))
+            if key in seen_passages:
+                continue
+            seen_passages.add(key)
+            unique.append(p)
+        if len(unique) < len(passages):
+            patched = {**payload, 'passages': unique, 'deduplicated': True}
+            if not unique:
+                patched['note'] = '该次检索片段均已在同轮前次检索中出现，请直接参考前次片段。'
+            result[idx] = msg.model_copy(update={'content': json.dumps(patched, ensure_ascii=False)})
+    return result
 
 # 知识库落在 backend/web/documents/ 下，用绝对路径免得 cwd 一变就找不到
 DOCS_DIR = Path(settings.BASE_DIR) / 'web' / 'documents'
@@ -314,7 +376,18 @@ class ChatGraph:
             + len(t.description.encode('utf-8')) + 128 for t in tools
         ))
 
-        def _build_llm():
+        def _casual_sampling_options() -> tuple[float, float]:
+            try:
+                temp = float(os.getenv('CHAT_CASUAL_TEMPERATURE') or '0.75')
+            except (TypeError, ValueError):
+                temp = 0.75
+            try:
+                penalty = float(os.getenv('CHAT_CASUAL_FREQUENCY_PENALTY') or '0.35')
+            except (TypeError, ValueError):
+                penalty = 0.35
+            return temp, penalty
+
+        def _build_llm(*, temperature: float | None = None, frequency_penalty: float | None = None):
             """按 base_url 选模型客户端。
 
             ★ 本地 Ollama 必须走原生接口 ★
@@ -334,6 +407,11 @@ class ChatGraph:
                     streaming=True,
                     num_predict=CHAT_OUTPUT_TOKEN_LIMIT,
                 )
+            extra = {}
+            if temperature is not None:
+                extra['temperature'] = temperature
+            if frequency_penalty is not None:
+                extra['frequency_penalty'] = frequency_penalty
             return ChatOpenAI(
                 model=model,
                 openai_api_key=_env('API_KEY', 'DEEPSEEK_API_KEY'),
@@ -342,6 +420,7 @@ class ChatGraph:
                 max_tokens=CHAT_OUTPUT_TOKEN_LIMIT,
                 timeout=30,
                 max_retries=1,
+                **extra,
                 **provider_request_options(base, model),
                 model_kwargs={
                     'stream_options': {
@@ -350,8 +429,25 @@ class ChatGraph:
                 },
             )
 
+        base_url = _env('API_BASE', 'DEEPSEEK_BASE_URL', default='https://api.deepseek.com/v1')
+        single_pass_tools = _single_pass_tools_enabled(base_url)
         llm = _build_llm()
-        llm_with_tools = llm.bind_tools(tools, tool_choice='required')
+        planner_tools = [get_time, search_knowledge_base, save_memory] if single_pass_tools else tools
+        llm_with_tools = llm.bind_tools(
+            planner_tools,
+            tool_choice='auto' if single_pass_tools else 'required',
+        )
+        if '11434' in (base_url or ''):
+            casual_llm_with_tools = llm_with_tools
+        else:
+            casual_temp, casual_penalty = _casual_sampling_options()
+            casual_llm_with_tools = _build_llm(
+                temperature=casual_temp,
+                frequency_penalty=casual_penalty,
+            ).bind_tools(
+                planner_tools,
+                tool_choice='auto' if single_pass_tools else 'required',
+            )
 
         class AgentState(TypedDict):
             messages: Annotated[Sequence[BaseMessage], add_messages]
@@ -377,6 +473,10 @@ class ChatGraph:
             turn_id: str
             kb_references: list[dict]
             kb_snippets: list[dict]
+            voice_emotion_enabled: bool | None
+            mind_monologue_enabled: bool | None
+            temporal_hint: str | None
+            affective_state: dict | None
 
         _TOOL_PRIORITY_TOP = (
             '【最高优先级规则：工具调用优先于角色扮演】\n'
@@ -386,7 +486,7 @@ class ChatGraph:
             '必须先触发 search_knowledge_base 工具调用，不要凭印象回答。\n'
             '2. 角色人设里“禁止使用括号、符号或像客服”的要求仅针对最终给用户的口语回复；'
             '触发工具调用时必须正常输出结构化工具请求，严禁只用文字说“搜索中”“我查一下”假装检索。\n'
-            '3. 日常寒暄、纯闲聊、心情问候不要调用知识库工具。'
+            '3. 日常寒暄、纯闲聊、心情倾诉或吐槽（即使带有报错/工作名词，只要不是向你查询资料文档）不要调用知识库工具。'
         )
         _TOOL_PRIORITY_TAIL = (
             '【再次强调：工具调用格式】用户问资料性、事实性问题'
@@ -396,39 +496,50 @@ class ChatGraph:
 
         def inference_view(state: AgentState, messages=None, *, allow_retry_hint=True, instruction=None):
             invoke_messages = list(state['messages'] if messages is None else messages)
-            latest_memory = None
-            latest_summary = None
-            has_friend_record = False
+            friend_obj = None
+            char_name = ''
+            char_spec = {}
             if state.get('friend_id'):
                 try:
-                    row = (
-                        Friend.objects.filter(pk=state.get('friend_id'))
-                        .values('memory', 'session_summary')
+                    friend_obj = (
+                        Friend.objects.select_related('character')
+                        .filter(pk=state.get('friend_id'))
                         .first()
                     )
-                    if row is not None:
-                        has_friend_record = True
-                        latest_memory = row.get('memory')
-                        latest_summary = row.get('session_summary')
+                    if friend_obj is not None and friend_obj.character is not None:
+                        char_name = friend_obj.character.name or ''
+                        char_spec = friend_obj.character.persona_spec or {}
                 except Exception:
                     pass
 
-            # ★ 把最新记忆快照与工具规则包在首条 SystemMessage 的头尾（只用于本次调用、不写回 state）★
-            if invoke_messages and isinstance(invoke_messages[0], SystemMessage):
+            # ★ 推理视图实时热同步五层最新提示词（含角色编辑后的 persona_spec）与记忆快照，不改存档消息历史 ★
+            use_layered = friend_obj is not None and prompt_layers_version() != 'v1'
+            if use_layered:
+                fresh_prompt = build_layered_prompt(friend_obj)
+                wrapped = f'{_TOOL_PRIORITY_TOP}\n\n{fresh_prompt}\n\n{_TOOL_PRIORITY_TAIL}'
+                if invoke_messages and isinstance(invoke_messages[0], SystemMessage):
+                    invoke_messages[0] = SystemMessage(content=wrapped)
+                else:
+                    invoke_messages.insert(0, SystemMessage(content=wrapped))
+            elif invoke_messages and isinstance(invoke_messages[0], SystemMessage):
                 first_content = invoke_messages[0].content or ''
-                if has_friend_record:
+                if friend_obj is not None:
                     first_content = refresh_system_memory_sections(
                         first_content,
-                        latest_memory,
-                        latest_summary,
+                        friend_obj.memory,
+                        friend_obj.session_summary,
                     )
                 if '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
                     first_content = f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
                 invoke_messages[0] = SystemMessage(content=first_content)
             else:
                 base_sys = f'{_TOOL_PRIORITY_TOP}\n\n{_TOOL_PRIORITY_TAIL}'
-                if has_friend_record:
-                    base_sys = refresh_system_memory_sections(base_sys, latest_memory, latest_summary)
+                if friend_obj is not None:
+                    base_sys = refresh_system_memory_sections(
+                        base_sys,
+                        friend_obj.memory,
+                        friend_obj.session_summary,
+                    )
                 invoke_messages.insert(0, SystemMessage(content=base_sys))
             if allow_retry_hint and state.get('kb_retried') and not state.get('kb_searched_this_turn'):
                 pending_query = (state.get('kb_pending_query') or '').strip()
@@ -437,15 +548,40 @@ class ChatGraph:
                     f'上一轮你已经就用户的问题{pending_hint}追问过文档名或关键词。'
                     '本轮分三种情况处理：'
                     '① 用户提供了新线索 → 调用 search_knowledge_base 再查一次；'
-                    '② 用户明确要求直接回答、不再补充资料 → 走降级出口：'
-                    '「资料里没有这部分。我按通用理解说，你核对一下：……（以上不是来自你的资料）」；'
+                    '② 用户明确要求直接回答、不再补充资料 → 用当前角色口吻自然说明资料里没有这部分，'
+                    '若按通用理解回答须直白标明不是来自对方资料；'
                     '③ 用户转移了话题（问的是别的事）→ 不要再提原问题，'
                     '直接像平常一样回应新话题，不要套用降级话术。'
                 )))
+            if state.get('temporal_hint'):
+                invoke_messages.append(SystemMessage(content=(
+                    f'【时间感知】{state["temporal_hint"]}。'
+                    '当前日期与时间差已直接提供在此，普通闲聊和日期估算不要调用 get_time；'
+                    '若距离上次对话间隔较久、在饭点或深夜，请用生活口吻自然带出时间感（例如“这么晚还没吃？”“都忙到这会儿了”），不要像电子表一样冷冰冰报精确钟点。'
+                )))
             if instruction:
                 invoke_messages.append(SystemMessage(content=instruction))
+
+            invoke_messages = _dedupe_current_turn_kb_messages(invoke_messages)
+            final_messages = with_grounding_rules(invoke_messages)
+            rag_hit = any(
+                isinstance(m, SystemMessage) and m.content == KB_GROUNDING_RULES
+                for m in final_messages[len(invoke_messages):]
+            )
+            if rag_hit and (state.get('mind_monologue_enabled') or state.get('voice_emotion_enabled') or state.get('temporal_hint')):
+                spec = normalize_persona_spec(char_spec) if char_spec else {}
+                tone = '、'.join(spec.get('tone') or []) or '自然口语'
+                forbidden = '；'.join(spec.get('forbidden') or []) or '禁用AI客服腔'
+                address_hint = f'；称呼对方：{spec["address"]}' if spec.get('address') else ''
+                who = f'「{char_name}」' if char_name else '当前角色'
+                final_messages.append(SystemMessage(content=(
+                    f'【人设口吻保真】上述证据与引用规范只约束事实准确性与来源标注；'
+                    f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
+                    '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
+                )))
+
             return trim_messages_for_inference(
-                with_grounding_rules(invoke_messages),
+                final_messages,
                 max_turns=CHAT_HISTORY_WINDOW_TURNS,
                 token_budget=max(1, CHAT_INPUT_TOKEN_BUDGET - schema_reserve),
             )
@@ -456,21 +592,90 @@ class ChatGraph:
                 additional_kwargs={'deterministic': True, 'reason': 'context_budget'},
             )
 
+        def _reply_instruction(state: AgentState, base_instruction: str) -> str:
+            parts = [base_instruction]
+            if state.get('mind_monologue_enabled'):
+                prev_mood = state.get('affective_state')
+                if prev_mood:
+                    parts.append(f'【当前情绪惯性】上一轮结束时情绪状态：{json.dumps(prev_mood, ensure_ascii=False)}。')
+                parts.append(MIND_MONOLOGUE_PROMPT_INSTRUCTION)
+            elif state.get('voice_emotion_enabled'):
+                parts.append(VOICE_EMOTION_PROMPT_INSTRUCTION)
+            return '\n\n'.join(parts)
+
+        def _finalize_reply(state: AgentState, res):
+            if getattr(res, 'tool_calls', None) or getattr(res, 'invalid_tool_calls', None):
+                return res, None
+            if not (state.get('mind_monologue_enabled') or state.get('voice_emotion_enabled')):
+                return res, None
+            clean, _emo, mind = strip_mind_prefix(visible_answer(res))
+            if clean != res.content:
+                res = res.model_copy(update={'content': clean})
+            return res, mind
+
+        def _resolve_state_style_mode(state: AgentState) -> str:
+            friend_id = state.get('friend_id')
+            character_id = state.get('character_id')
+            try:
+                if friend_id:
+                    friend_obj = (
+                        Friend.objects.select_related('character')
+                        .filter(pk=friend_id)
+                        .first()
+                    )
+                    if friend_obj and friend_obj.character:
+                        return resolve_style_mode(friend_obj.character)
+                elif character_id:
+                    from web.models.character import Character
+                    char_obj = Character.objects.filter(pk=character_id).first()
+                    if char_obj:
+                        return resolve_style_mode(char_obj)
+            except Exception:
+                pass
+            return 'companion'
+
         def model_call(state: AgentState) -> dict:
             check_chat_run()
-            try:
-                invoke_messages = inference_view(state, instruction=(
+            if single_pass_tools:
+                if state.get('kb_searched_this_turn'):
+                    base_inst = (
+                        '本轮已检索过知识库。除非确实缺少另一问项证据，不要重复检索相同内容；'
+                        '请直接基于已有工具结果以当前角色身份回答用户，并遵守知识库证据与来源规范。'
+                    )
+                else:
+                    base_inst = (
+                        '如需查询准确时间、检索知识库或登记待确认记忆，请直接输出工具调用且不写任何过渡文字；'
+                        '无需调用工具时，请直接以当前角色身份自然回复用户。'
+                    )
+                instruction = _reply_instruction(state, base_inst)
+            else:
+                instruction = (
                     '当前是工具规划阶段，只调用工具，不写给用户的回答或过渡文字。'
                     '无需继续查资料/操作时调用compose_answer，最终回答将在独立阶段生成。'
-                ))
+                )
+            try:
+                invoke_messages = inference_view(state, instruction=instruction)
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()]}
-            res = invoke_chat_model(llm_with_tools, invoke_messages)
+            writer = get_stream_writer() if single_pass_tools else None
+            use_casual_model = (
+                single_pass_tools
+                and not state.get('kb_searched_this_turn')
+                and _resolve_state_style_mode(state) == 'companion'
+            )
+            active_llm = casual_llm_with_tools if use_casual_model else llm_with_tools
+            res = invoke_chat_model(active_llm, invoke_messages, writer=writer)
             if state.get('kb_status') == 'partial_error' and not res.tool_calls:
                 note = '部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
                 if isinstance(res.content, str) and note not in res.content:
+                    if writer:
+                        writer({'content': '\n\n' + note})
                     res = res.model_copy(update={'content': f'{res.content.rstrip()}\n\n{note}'})
-            return {'messages': [res]}
+            res, mind = _finalize_reply(state, res)
+            out = {'messages': [res]}
+            if mind is not None:
+                out['affective_state'] = mind
+            return out
 
         def _emit_status(status: str, label: str, **extra):
             try:
@@ -484,17 +689,26 @@ class ChatGraph:
 
         def answer(state: AgentState) -> dict:
             try:
-                messages = inference_view(state, instruction='工具规划已经结束。请直接回答用户，遵守已有资料与记忆确认结果。')
+                instruction = _reply_instruction(
+                    state,
+                    '工具规划已经结束。请直接回答用户，遵守已有资料与记忆确认结果。',
+                )
+                messages = inference_view(state, instruction=instruction)
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()], 'answer_ready': False}
             _emit_status('answering', '正在生成回答…')
             writer = get_stream_writer()
             res = invoke_chat_model(llm, messages, writer=writer)
+            res, mind = _finalize_reply(state, res)
             if state.get('kb_status') == 'partial_error':
                 note = '\n\n部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
-                writer({'content': note})
+                if writer:
+                    writer({'content': note})
                 res = res.model_copy(update={'content': str(res.content) + note})
-            return {'messages': [res], 'answer_ready': False}
+            out = {'messages': [res], 'answer_ready': False}
+            if mind is not None:
+                out['affective_state'] = mind
+            return out
 
         def _resolve_kb_scopes(state: AgentState) -> tuple[tuple[str, ...] | None, str | None]:
             character_id = state.get('character_id')
@@ -651,14 +865,13 @@ class ChatGraph:
                         _emit_status('kb_no_match', '知识库未直接命中', latency_ms=tool_ms)
                         if not retry_from_previous_turn:
                             payload['instruction'] = (
-                                '本次查询未命中（首次），仅对这个问项追问；其他已命中问项照常回答。请用以下口吻：'
-                                '「资料里没找到直接相关的。你能给我文档名或关键词吗？或者把相关段落贴过来，我照着核对。」'
+                                '本次查询未命中（首次），仅对这个问项追问；其他已命中问项照常回答。'
+                                '请用当前角色自然友善、带人情味的口语告诉对方资料里没找到直接相关的，顺便问下文档名、关键词或让他把相关段落发过来（禁止切回客服腔，也不要假装是对方同事）。'
                             )
                         else:
                             payload['instruction'] = (
                                 '此问项按用户线索再次检索仍未命中；其他已命中问项照常回答。禁止再问「有线索吗」，'
-                                '请严格走边界兜底口吻回复：'
-                                '「按你给的关键词又翻了一遍，还是没找到能直接回答的。要不你把手头的资料直接贴给我？或者我们换个话题。」'
+                                '请用当前角色自然口吻直接说按给的词又翻过一遍还是没找着，请对方贴原文或换个话题（不要背固定模板，也不要说成对方同事）。'
                             )
                     elif status == 'error':
                         _emit_status('kb_error', '知识库检索暂不可用', latency_ms=tool_ms)
@@ -841,15 +1054,17 @@ class ChatGraph:
                 invoke_messages = inference_view(state, [*messages, *patch_messages, note], allow_retry_hint=False)
             except ContextBudgetExceeded:
                 res = context_limit_answer()
+                mind = None
             else:
                 res = invoke_chat_model(llm, invoke_messages, writer=get_stream_writer())
+                res, mind = _finalize_reply(state, res)
             if state.get('kb_status') == 'partial_error' and isinstance(res.content, str):
                 note = '\n\n部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
                 if not (res.additional_kwargs or {}).get('deterministic'):
                     get_stream_writer()({'content': note})
                 res = res.model_copy(update={'content': res.content.rstrip() + note})
             # 补的 ToolMessage 要写回 state，否则这段历史下一轮还会 400
-            return {
+            out = {
                 'messages': [*patch_messages, res],
                 'kb_retried': False,
                 'kb_pending_query': None,
@@ -862,6 +1077,9 @@ class ChatGraph:
                 'tool_history': [],
                 'last_turn_trace': _turn_trace_snapshot(state),
             }
+            if mind is not None:
+                out['affective_state'] = mind
+            return out
 
         def kb_error(state: AgentState) -> dict:
             """知识库检索异常的确定性出口：绕过 LLM 转述，保证故障文案不被说成「资料里没有」。"""

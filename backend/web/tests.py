@@ -996,7 +996,8 @@ class ChatGraphRAGTests(TestCase):
             self.assertEqual(res1.get('kb_pending_query'), '私有部署费用')
             first_payload = py_json.loads(tool_outputs[0])
             self.assertEqual(first_payload['status'], 'no_match')
-            self.assertIn('你能给我文档名或关键词吗', first_payload['instruction'])
+            self.assertIn('文档名', first_payload['instruction'])
+            self.assertIn('禁止切回客服腔', first_payload['instruction'])
 
             res2 = app.invoke(
                 {'messages': [HumanMessage('关键词是 报价单')], 'steps': 0, 'friend_id': 1},
@@ -1009,7 +1010,7 @@ class ChatGraphRAGTests(TestCase):
             second_payload = py_json.loads(tool_outputs[1])
             self.assertEqual(second_payload['status'], 'no_match')
             self.assertIn('禁止再问', second_payload['instruction'])
-            self.assertIn('按你给的关键词又翻了一遍', second_payload['instruction'])
+            self.assertIn('不要背固定模板', second_payload['instruction'])
 
     def test_rag_topic_switch_resets_kb_retried(self):
         from contextlib import ExitStack

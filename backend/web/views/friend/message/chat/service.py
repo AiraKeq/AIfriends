@@ -13,7 +13,7 @@ import wave
 
 import websockets
 from django.conf import settings
-from django.utils.timezone import now
+from django.utils.timezone import localtime, now
 from langchain_core.messages import AIMessage, BaseMessageChunk, HumanMessage, SystemMessage
 from langgraph.types import Command
 
@@ -90,7 +90,54 @@ def _build_system_prompt_legacy(friend: Friend) -> str:
     return prompt
 
 
-def prepare_chat_run(friend: Friend, message: str):
+def _time_period_label(hour: int) -> str:
+    if hour < 6:
+        return '凌晨'
+    if hour < 9:
+        return '清晨'
+    if hour < 12:
+        return '上午'
+    if hour < 14:
+        return '中午'
+    if hour < 18:
+        return '下午'
+    if hour < 22:
+        return '晚上'
+    return '深夜'
+
+
+def build_temporal_hint(friend: Friend) -> str:
+    """汇总当前本地时段与距上一条对话的时间差，避免模型丢失时间流逝感。"""
+    current_dt = localtime(now())
+    current_str = f'{current_dt.strftime("%Y-%m-%d %H:%M")}（{_time_period_label(current_dt.hour)}）'
+    last_time = (
+        FriendMessage.objects.filter(friend=friend)
+        .order_by('-id')
+        .values_list('create_time', flat=True)
+        .first()
+    )
+    if not last_time:
+        return f'当前本地时间：{current_str}，这是新对话的开场'
+    delta_secs = max(0, int((current_dt - localtime(last_time)).total_seconds()))
+    if delta_secs < 120:
+        gap = '距离上一条消息不到 2 分钟（连续对话中）'
+    elif delta_secs < 3600:
+        gap = f'距离上一条消息已过去约 {delta_secs // 60} 分钟'
+    elif delta_secs < 86400:
+        gap = f'距离上一条消息已过去约 {delta_secs // 3600} 小时'
+    else:
+        gap = f'距离上一条消息已过去 {delta_secs // 86400} 天'
+    return f'当前本地时间：{current_str}，{gap}'
+
+
+def prepare_chat_run(
+    friend: Friend,
+    message: str,
+    *,
+    voice_emotion_enabled: bool = False,
+    mind_monologue_enabled: bool = False,
+    include_temporal: bool = False,
+):
     """构建 ChatGraph 实例、输入消息与 thread 配置（含角色隔离作用域与 Langfuse 元数据）。"""
     app = ChatGraph.create_app()
     thread_id = f'friend-{friend.id}'
@@ -128,6 +175,9 @@ def prepare_chat_run(friend: Friend, message: str):
         'kb_retry_turn': False,
         'tool_history': [],
         'last_turn_trace': None,
+        'voice_emotion_enabled': bool(voice_emotion_enabled),
+        'mind_monologue_enabled': bool(mind_monologue_enabled),
+        'temporal_hint': build_temporal_hint(friend) if include_temporal else '',
     }
     if has_history:
         inputs = {'messages': [HumanMessage(message)], **base_inputs}

@@ -92,5 +92,5 @@ def iter_chat_events(app, inputs, config):
                 responses.append(message)
                 yield {'usage': collect_usage(responses)}
                 content = visible_answer(message)
-                if content and not (streamed and node in ('answer', 'fallback')):
+                if content and not (streamed and node in ('agent', 'answer', 'fallback')):
                     yield {'content': content}

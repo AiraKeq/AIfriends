@@ -145,12 +145,19 @@ def invoke_chat_model(model, messages, *, writer=None):
                 active.timings.setdefault('final_model_first_token_ms', int((time.perf_counter()-active.started_at)*1000))
             writer({'content': content})
 
+    def stream_chunk(chunk, state):
+        if getattr(chunk, 'tool_call_chunks', None) or getattr(chunk, 'tool_calls', None):
+            state['saw_tools'] = True
+        if not state['saw_tools']:
+            emit(chunk)
+
     run = CURRENT_CHAT_RUN.get()
     if run is None:
         if writer is not None and hasattr(model, 'stream'):
             result = None
+            state = {'saw_tools': False}
             for chunk in model.stream(messages):
-                emit(chunk)
+                stream_chunk(chunk, state)
                 result = chunk if result is None else result + chunk
             if result is None:
                 raise RuntimeError('Empty model stream')
@@ -163,9 +170,10 @@ def invoke_chat_model(model, messages, *, writer=None):
             if writer is None or not hasattr(model, 'astream'):
                 return await model.ainvoke(messages)
             result = None
+            state = {'saw_tools': False}
             async for chunk in model.astream(messages):
                 run.check()
-                emit(chunk)
+                stream_chunk(chunk, state)
                 result = chunk if result is None else result + chunk
             if result is None:
                 raise RuntimeError('Empty model stream')

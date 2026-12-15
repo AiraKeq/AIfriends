@@ -41,6 +41,7 @@ from web.views.friend.message.chat.service import (
     record_friend_message,
     wait_tts_started,
 )
+from web.views.friend.message.chat.voice_emotion import EmotionPrefixParser
 
 # 阿里云 CosyVoice 的 WebSocket 端点与模型
 DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
@@ -143,14 +144,27 @@ class MessageChatView(APIView):
             return Response({'result': '重复请求'}, status=409)
 
         try:
-            app, inputs, config, _thread_id = prepare_chat_run(friend, message)
+            app, inputs, config, _thread_id = prepare_chat_run(
+                friend,
+                message,
+                mind_monologue_enabled=True,
+                include_temporal=True,
+            )
         except Exception:
             run.cancel()
             finish_run(friend.pk, request_id, run)
             raise
 
         response = StreamingHttpResponse(
-            self.event_stream(app, inputs, config, friend, message, run=run, request_id=request_id),
+            self.event_stream(
+                app,
+                inputs,
+                config,
+                friend,
+                message,
+                run=run,
+                request_id=request_id,
+            ),
             content_type='text/event-stream',
         )
         response['Cache-Control'] = 'no-cache'
@@ -174,15 +188,28 @@ class MessageChatView(APIView):
             try:
                 run.check()
                 buffer = ''
+                parser = EmotionPrefixParser()
+
+                def emit_clean(text: str):
+                    nonlocal buffer
+                    if not text:
+                        return
+                    buffer += text
+                    if len(buffer) >= 48 or any(c in buffer for c in '。！？!?\n'):
+                        text_q.put(buffer)
+                        buffer = ''
+                    out_q.put({'content': text})
+
                 for event in iter_chat_events(app, inputs, config):
                     run.check()
                     if event.get('content'):
-                        # 按句子或长度送TTS，SSE仍即时发送；避免逐字调用合成器。
-                        buffer += event['content']
-                        if len(buffer) >= 48 or any(c in buffer for c in '。！？!?\n'):
-                            text_q.put(buffer)
-                            buffer = ''
-                    out_q.put(event)
+                        # 按句子或长度送TTS，SSE仍即时发送；同时剥离内部心智标签，避免向界面或语音泄漏。
+                        _, clean_text = parser.feed(event['content'])
+                        emit_clean(clean_text)
+                    else:
+                        out_q.put(event)
+                _, tail = parser.flush()
+                emit_clean(tail)
                 if buffer:
                     text_q.put(buffer)
                 run.pending_interrupt = get_pending_interrupt(app, config)
@@ -448,7 +475,8 @@ class MessageChatView(APIView):
 
         gen_thread = threading.Thread(
             target=self.generate,
-            args=(app, inputs, config, text_q, out_q, run, generation_done), daemon=True,
+            args=(app, inputs, config, text_q, out_q, run, generation_done),
+            daemon=True,
         )
         tts_thread = threading.Thread(
             target=self.tts_worker,
