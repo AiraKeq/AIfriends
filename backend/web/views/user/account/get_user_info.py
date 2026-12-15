@@ -1,3 +1,4 @@
+from django.db import DatabaseError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -30,7 +31,7 @@ class GetUserInfoView(APIView):
                 'show_following': user_profile.show_following,
                 'show_followers': user_profile.show_followers,
             })
-        except:
+        except (UserProfile.DoesNotExist, ValueError, DatabaseError):
             return Response({
                 'result': '系统异常，请稍后重试'
             })

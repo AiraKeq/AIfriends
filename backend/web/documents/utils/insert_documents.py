@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 import lancedb
+import pyarrow as pa
 from django.conf import settings
 from langchain_community.vectorstores import LanceDB
 from langchain_core.documents import Document
@@ -245,10 +246,12 @@ def upsert_document_chunks(
     if not doc_id:
         raise ValueError('增量发布必须提供文档标识')
     rows = _embedded_rows(chunks, embeddings)
+    schema = getattr(table, 'schema', None)
+    payload = pa.Table.from_pylist(rows, schema=schema) if isinstance(schema, pa.Schema) else rows
     # 一个Lance提交内替换该文档；embedding失败或merge失败都不先删除旧片段。
     table.merge_insert('id').when_matched_update_all().when_not_matched_insert_all().when_not_matched_by_source_delete(
         f'metadata.doc_id = {_sql_quote(doc_id)}',
-    ).execute(rows)
+    ).execute(payload)
     clear_retrieval_caches()
     return len(chunks)
 

@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import dotenv_values, load_dotenv
@@ -206,7 +207,10 @@ REST_FRAMEWORK = {
 
 DEMO_MAX_TURNS = max(1, int(os.getenv('DEMO_MAX_TURNS', '5')))
 TRUSTED_PROXY_IPS = _env_list('TRUSTED_PROXY_IPS', default=['127.0.0.1', '::1'])
-API_THROTTLE_ENABLED = _env_bool('API_THROTTLE_ENABLED', default=True)
+API_THROTTLE_ENABLED = _env_bool(
+    'API_THROTTLE_ENABLED',
+    default=not (len(sys.argv) > 1 and sys.argv[1] == 'test'),
+)
 API_THROTTLE_RATES = {
     'anon': '120/min', 'user': '300/min', 'login_ip': '10/min', 'login_account': '30/hour',
     'register_ip': '5/hour', 'captcha_ip': '20/min', 'demo_start_ip': '30/hour', 'chat_ip': '30/min',

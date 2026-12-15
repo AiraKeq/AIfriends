@@ -1,3 +1,4 @@
+from django.db import DatabaseError
 from django.db.models import Count, Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -50,7 +51,7 @@ class HomepageIndexView(APIView):
                 'result': 'success',
                 'characters': characters
             })
-        except:
+        except (ValueError, TypeError, DatabaseError):
             return Response({
                 'result': '系统异常，请稍后重试'
             })

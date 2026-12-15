@@ -1,3 +1,4 @@
+from django.db import DatabaseError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -36,7 +37,7 @@ class GetlistFriendView(APIView):
                 'result':'success',
                 'friends':friends,
             })
-        except:
+        except (ValueError, TypeError, DatabaseError):
             return Response({
                 'result':'系统异常，请稍后重试'
             })

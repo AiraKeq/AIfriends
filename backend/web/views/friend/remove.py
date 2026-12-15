@@ -1,3 +1,4 @@
+from django.db import DatabaseError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -16,7 +17,7 @@ class RemoveFriendView(APIView):
             })
 
 
-        except:
+        except (KeyError, ValueError, TypeError, DatabaseError):
             return Response({
                 'result':'系统异常，请稍后再试'
             })

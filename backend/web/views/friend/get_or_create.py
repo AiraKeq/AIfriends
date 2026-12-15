@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.db import DatabaseError
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -41,7 +42,7 @@ class GetOrCreateFriendView(APIView):
                     'character': serialize_demo_character(character),
                 }
             })
-        except:
+        except (KeyError, ValueError, TypeError, UserProfile.DoesNotExist, Character.DoesNotExist, DatabaseError):
             return Response({
                 'result': '系统异常，请稍后再试'
             })

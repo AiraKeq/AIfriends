@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import lancedb
+import pyarrow as pa
 from django.test import SimpleTestCase
 from langchain_core.documents import Document
 from langchain_community.vectorstores import LanceDB
@@ -49,6 +50,31 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
         self.assertTrue(results)
         self.assertEqual({result['doc_id'] for result in results}, {'42'})
         self.assertEqual(results[0]['version'], 2)
+
+    def test_merge_matches_fixed_size_vector_schema(self):
+        fixed_schema = pa.schema([
+            pa.field('vector', pa.list_(pa.float32(), 2)),
+            pa.field('id', pa.string()),
+            pa.field('text', pa.string()),
+            pa.field('metadata', pa.struct([
+                pa.field('source', pa.string()),
+                pa.field('section', pa.string()),
+                pa.field('character_id', pa.string()),
+                pa.field('doc_id', pa.string()),
+            ])),
+        ])
+        fixed_rows = pa.Table.from_pylist([{
+            'id': 'old-1',
+            'vector': [1.0, 0.0],
+            'text': 'fixed old row',
+            'metadata': {'source': 'old.md', 'section': 'old', 'character_id': 'global', 'doc_id': '99'},
+        }], schema=fixed_schema)
+        self.db.create_table(writer.TABLE_NAME, data=fixed_rows, mode='overwrite')
+
+        writer.upsert_document_chunks(self.path, 'new.md', doc_id='99')
+        rows = self.db.open_table(writer.TABLE_NAME).to_arrow().to_pylist()
+        self.assertEqual(len(rows), 1)
+        self.assertIn('MAX_TOOL_ROUNDS current', rows[0]['text'])
 
     def test_full_rebuild_failure_preserves_previous_table(self):
         chunks = [Document(page_content='bad vector', metadata={
