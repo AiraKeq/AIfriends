@@ -9,8 +9,9 @@
 #   --seed-demo    更新官方演示角色与示例知识库（seed_demo_data，幂等）
 #   --backfill     给缺少 persona_spec 的角色补全结构化人设（调用模型，耗时）
 #
-# bundle 由本地打包：当前工作区里 backend/ + docs/ + 构建好的 backend/static/frontend，
-# 具体命令见 deploy/DEPLOY_UBUNTU24.md 的「发布与回滚」一节。
+# bundle 由本地打包：backend/backend、backend/web、构建好的 backend/static/frontend、
+# deploy/、docs/、.github/ 等源码与配置，具体命令见 deploy/DEPLOY_UBUNTU24.md
+# 的「发布与回滚」一节（注意 .github 要带上，守门脚本会核对 CI 测试清单）。
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/aifriends}"

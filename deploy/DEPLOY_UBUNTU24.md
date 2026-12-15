@@ -133,8 +133,10 @@ npm --prefix frontend run build
 tar -czf aifriends-<版本>.tar.gz -C . `
   backend/backend backend/web backend/static/frontend `
   backend/check_repo_guardrails.py backend/manage.py backend/requirements.txt `
-  deploy docs AGENTS.md GLOSSARY.md README.md
+  deploy docs .github AGENTS.md GLOSSARY.md README.md
 ```
+
+`.github` 记得一并带上：服务器上的 `deploy.sh` 会跑 `check_repo_guardrails.py`，它会核对 `checks.yml` 是否覆盖了所有测试模块，漏打包会在发布中途被拦下。
 
 ### 7.2 服务器发布
 
