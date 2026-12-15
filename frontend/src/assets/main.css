@@ -39,9 +39,46 @@
      兜个底，不再影响按钮、菜单、卡片里的链接。
    ──────────────────────────────────────────────────────────────── */
 
-:where(a) {
-  text-decoration: none;
-  color: var(--color-primary, hsla(160, 100%, 37%, 1));
+/* 链接兜底：必须待在 base 层。放在层外会盖掉 daisyUI .btn 的文字色，
+   让 <a class="btn btn-primary"> 的文字和按钮背景同色（未分层 > 所有 @layer）。 */
+/* 昼夜模式链接/导航默认色：
+   - 夜间保留原本柔亮紫蓝（--color-primary）配夜间柔白正文；
+   - 白昼使用沉稳深蓝（#1d4ed8）配深炭色正文；
+   使用 a:not(.btn) 高于 Tailwind Preflight 的 a { color: inherit }，同时绝不覆盖实心/幽灵 .btn 按钮文字色。 */
+@layer base {
+  [data-theme="light"] {
+    --aifriends-default-link: #1d4ed8;
+  }
+
+  [data-theme="dark"] {
+    --aifriends-default-link: var(--color-primary, #605dff);
+  }
+
+  a:not(.btn) {
+    text-decoration: none;
+    color: var(--aifriends-default-link, var(--color-primary, hsla(160, 100%, 37%, 1)));
+  }
+}
+
+/* 侧边栏菜单图标/文字、激活项以及折叠悬停提示气泡（data-tip）统一与当前昼/夜模式颜色一致 */
+.drawer-side .menu a {
+  color: var(--aifriends-default-link);
+}
+
+.drawer-side .menu a.menu-active {
+  color: var(--aifriends-default-link);
+  background-color: color-mix(in oklab, var(--aifriends-default-link) 16%, transparent);
+}
+
+.drawer-side .tooltip[data-tip]::before {
+  color: var(--aifriends-default-link);
+  background-color: var(--color-base-100);
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 22%, transparent);
+  box-shadow: 0 4px 12px color-mix(in oklab, #000000 16%, transparent);
+}
+
+.drawer-side .tooltip[data-tip]::after {
+  background-color: var(--color-base-100);
 }
 
 /* 脚手架组件 HelloWorld.vue 用的就是这个类名（它不在路由里，但别删出错）
@@ -51,8 +88,10 @@
   color: var(--color-primary, hsla(160, 100%, 37%, 1));
 }
 
-@media (hover: hover) {
-  :where(a):hover {
-    background-color: color-mix(in oklab, var(--color-primary, hsla(160, 100%, 37%, 1)) 20%, transparent);
+@layer base {
+  @media (hover: hover) {
+    :where(a:not(.btn)):hover {
+      background-color: color-mix(in oklab, var(--aifriends-default-link, var(--color-primary, hsla(160, 100%, 37%, 1))) 20%, transparent);
+    }
   }
 }

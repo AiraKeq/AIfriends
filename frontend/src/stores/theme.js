@@ -24,6 +24,14 @@ function applyThemeToDom(theme) {
     root.setAttribute('data-theme', theme)
     root.classList.toggle('dark', theme === 'dark')
     root.style.colorScheme = theme
+    // 清理此前自定义字色残留的样式属性与存储，恢复各模式默认
+    root.style.removeProperty('--color-base-content')
+    root.style.removeProperty('--aifriends-link-color')
+    try {
+        localStorage.removeItem('aifriends_font_colors')
+    } catch {
+        // 忽略存储清理异常
+    }
 }
 
 export const useThemeStore = defineStore('theme', () => {

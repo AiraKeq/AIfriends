@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user.js'
 import { useSpaceBgStore } from '@/stores/spaceBg.js'
 import api from "@/js/http/api.js";
+import PasswordEyeIcon from '@/components/icons/PasswordEyeIcon.vue'
 
 const user = useUserStore()
 const spaceBgStore = useSpaceBgStore()
@@ -13,6 +14,7 @@ const router = useRouter()
 const route = useRoute()
 const username = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const errorMessage = ref('')
 
 async function handleLogin(){
@@ -64,7 +66,26 @@ async function handleLogin(){
             <input v-model="username" type="text" class="input" placeholder="用户名" autocomplete="username" required />
 
             <label class="label">密码</label>
-            <input v-model="password" type="password" class="input" placeholder="密码" autocomplete="current-password" required />
+            <div class="relative w-full">
+              <input
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                class="input w-full pr-10"
+                placeholder="密码"
+                autocomplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                class="absolute inset-y-0 right-0 z-10 flex items-center px-3 text-base-content/60 hover:text-base-content cursor-pointer"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                :aria-pressed="showPassword"
+                :title="showPassword ? '隐藏密码' : '显示密码'"
+                @click="showPassword = !showPassword"
+              >
+                <PasswordEyeIcon class="size-4" :visible="showPassword" />
+              </button>
+            </div>
 
             <p v-if="errorMessage" class="text-sm text-red-500 mt-1">{{ errorMessage }}</p>
             <button type="submit" class="btn btn-neutral mt-4">登录</button>

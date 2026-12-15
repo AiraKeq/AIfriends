@@ -105,7 +105,10 @@ onBeforeUnmount(() => {
             每个演示角色可免登录体验 5 轮（含知识库问答、长期记忆确认与语音交互），登录后解锁无限对话与自建知识库。
           </p>
         </div>
-        <RouterLink :to="{ name: 'user-account-login-index' }" class="btn btn-primary btn-sm">
+        <RouterLink
+          :to="{ name: 'user-account-login-index' }"
+          class="btn btn-primary btn-sm shrink-0 text-primary-content font-medium shadow-xs"
+        >
           登录 / 注册完整版
         </RouterLink>
       </div>

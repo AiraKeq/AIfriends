@@ -7,6 +7,7 @@ import api from "@/js/http/api.js";
 import Microphone from "@/components/character/chat_field/input_field/Microphone.vue";
 
 import {useDemoStore} from "@/stores/demo.js";
+import {generateUuid} from "@/js/utils/uuid.js";
 
 const props = defineProps(['friendId', 'demoPrompts', 'hasHistory'])
 const emit = defineEmits([
@@ -178,7 +179,7 @@ async function handleSend(event, audio_msg) {
   if (!content) return
 
   cancelActiveRequest()
-  const request = {id: crypto.randomUUID(), controller: new AbortController(), friendId: props.friendId}
+  const request = {id: generateUuid(), controller: new AbortController(), friendId: props.friendId}
   activeRequest = request
   initAudioStream()
 
@@ -188,14 +189,14 @@ async function handleSend(event, audio_msg) {
   const curId = ++processId
   message.value = ''
 
-  emit('pushBackMessage', {role: 'user', content: content, id: crypto.randomUUID()})
+  emit('pushBackMessage', {role: 'user', content: content, id: generateUuid()})
   emit('pushBackMessage', {
     role: 'ai',
     content: '',
     statusText: '正在规划回复…',
     trace: null,
     memoryStatus: '',
-    id: crypto.randomUUID(),
+    id: generateUuid(),
   })
 
   try {

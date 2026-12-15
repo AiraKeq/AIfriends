@@ -362,7 +362,7 @@ defineExpose({
           type="button"
           @click="handleSave"
           :disabled="isSaving"
-          class="btn btn-primary"
+          class="btn btn-primary text-primary-content"
         >
           {{ isSaving ? '保存中...' : '保存应用' }}
         </button>

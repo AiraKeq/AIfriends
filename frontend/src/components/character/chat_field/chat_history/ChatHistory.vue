@@ -2,6 +2,7 @@
 import Message from "@/components/character/chat_field/chat_history/message/Message.vue";
 import {nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef} from "vue";
 import api from "@/js/http/api.js";
+import {generateUuid} from "@/js/utils/uuid.js";
 
 const props = defineProps(['history', 'friendId', 'character'])
 const emit = defineEmits(['pushFrontMessage', 'selectPrompt'])
@@ -54,12 +55,12 @@ async function loadMore() {
           trace: m.trace || null,
           statusText: '',
           memoryStatus: '',
-          id: crypto.randomUUID(),
+          id: generateUuid(),
         })
         emit('pushFrontMessage', {
           role: 'user',
           content: m.user_message,
-          id: crypto.randomUUID(),
+          id: generateUuid(),
         })
         lastMessageId = m.id
       }
