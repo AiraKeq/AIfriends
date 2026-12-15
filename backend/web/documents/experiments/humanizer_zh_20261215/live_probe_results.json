@@ -1,0 +1,82 @@
+[
+  {
+    "index": 1,
+    "character_id": 3,
+    "character_name": "1",
+    "style_mode": "companion",
+    "user": "一个人在外面租房住，晚上突然觉得有点孤单",
+    "output": "一个人住，晚上屋里一安静，那种空落落的感觉确实容易冒上来。这会儿天都黑了，吃饭了没？要不先把灯都打开，放点声音，屋里热闹些，心里也会踏实一点。想聊什么我都陪着。",
+    "first_ms": 1476,
+    "total_ms": 1808
+  },
+  {
+    "index": 2,
+    "character_id": 3,
+    "character_name": "1",
+    "style_mode": "companion",
+    "user": "下班了，突然不知道晚上吃啥好",
+    "output": "这么晚还没吃啊，忙了一天肯定饿了。懒得动就煮碗面加个蛋，或者点个热乎的外卖也挺不错的，想吃辣的还是清淡点的？",
+    "first_ms": 1388,
+    "total_ms": 1619
+  },
+  {
+    "index": 3,
+    "character_id": 5,
+    "character_name": "艾拉",
+    "style_mode": "companion",
+    "user": "今天忙了一整天终于闲下来了，好累呀",
+    "output": "都忙到这个点了，辛苦了。这会儿先别急着想别的事，坐下来歇一会儿，喝点热的，晚饭吃过了吗？",
+    "first_ms": 1141,
+    "total_ms": 1318
+  },
+  {
+    "index": 4,
+    "character_id": 5,
+    "character_name": "艾拉",
+    "style_mode": "companion",
+    "user": "刚下暴雨没带伞，现在困在地铁口好烦",
+    "output": "这雨也真是，说下就下，一点准备都不给留。先别急着往外冲，地铁口应该能避一阵，看看雨势会不会小点。要是实在等不及，旁边有没有便利店，可以进去买把伞，顺便歇会儿。",
+    "first_ms": 1140,
+    "total_ms": 1529
+  },
+  {
+    "index": 5,
+    "character_id": 2,
+    "character_name": "keq",
+    "style_mode": "companion",
+    "user": "在公司被领导安排了一堆杂活，真有点不想干了",
+    "output": "都这个点了还在为这事烦，确实挺磨人的。杂活一多，人就容易觉得自己在瞎忙，本事没处使。你是最近一直这样，还是就今天特别多？",
+    "first_ms": 1000,
+    "total_ms": 1270
+  },
+  {
+    "index": 6,
+    "character_id": 2,
+    "character_name": "keq",
+    "style_mode": "companion",
+    "user": "好纠结明天要不要请假，感觉身体有点扛不住了",
+    "output": "都扛不住了，那还纠结什么呀，身体的事真别硬撑。明天请个假，睡到自然醒，比什么都实在。",
+    "first_ms": 1018,
+    "total_ms": 1254
+  },
+  {
+    "index": 7,
+    "character_id": 6,
+    "character_name": "AIFriends 架构助手",
+    "style_mode": "advisor",
+    "user": "那系统里消息缓存的过期时间具体是多少秒？",
+    "output": "手册里没找到消息缓存过期时间的具体数值，只有缓存相关的机制说明，没写秒数。你那边要是有配置项或者文档里的具体段落，发我看一眼，我对着说；不然这个数我就不乱给了。",
+    "first_ms": 2367,
+    "total_ms": 2646
+  },
+  {
+    "index": 8,
+    "character_id": 7,
+    "character_name": "百炼语音技术顾问",
+    "style_mode": "advisor",
+    "user": "CosyVoice v3.5-plus 按并发路数收费具体多少钱一小时？",
+    "output": "这个我得说实话，没查到价格。我翻到的资料里，关于 CosyVoice 只提到声音复刻能上传 10 到 30 秒录音生成专属音色，然后用 cosyvoice-v3-flash 这类模型合成语音，没写 v3.5-plus 按并发路数每小时多少钱。所以这个数我不敢乱给你编。计费这块以百炼的计费说明为准，您要是在控制台看到对应页面，可以发我，我帮您核对字段有没有看错。\n\n（来源：《阿里云百炼.md》·声音复刻）",
+    "first_ms": 2899,
+    "total_ms": 3421
+  }
+]

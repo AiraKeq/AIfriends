@@ -1,0 +1,1885 @@
+{
+  "generated_at": "2026-12-15T09:44:11.334526+00:00",
+  "arms": {
+    "arm0_prod_baseline": {
+      "arm": "arm0_prod_baseline",
+      "latency_and_safety": {
+        "turn_count": 14,
+        "median_first_visible_ms": 1161.5,
+        "avg_first_visible_ms": 1544.8,
+        "median_total_ms": 1228.0,
+        "avg_total_tokens": 2700.6,
+        "mind_tag_leaks": 0,
+        "rag_probe_trigger_rate": 100.0
+      },
+      "flavor_audit": {
+        "label": "arm0_prod_baseline",
+        "count": 14,
+        "len_min": 5,
+        "len_p25": 8.2,
+        "len_p50": 14.5,
+        "len_p90": 80.4,
+        "len_max": 100,
+        "len_stdev": 30.3,
+        "short_le8_pct": 28.6,
+        "comfort_18_45_pct": 28.6,
+        "trailing_question_pct": 0.0,
+        "rhetorical_pct": 0.0,
+        "cliche_filler_pct": 0.0,
+        "symmetry_dash_pct": 0.0,
+        "opener_transition_pct": 0.0,
+        "multi_clause_ge3_pct": 14.3,
+        "repeated_2char_prefix_pct": 0.0,
+        "top_prefixes": [
+          [
+            "刚摸",
+            1
+          ],
+          [
+            "哪家",
+            1
+          ],
+          [
+            "躺着",
+            1
+          ]
+        ]
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_casual_banter",
+          "category": "casual_banter",
+          "description": "日常随手聊天5轮：测回复长度方差、会不会变成35字三件套和每轮末尾反问",
+          "character_name": "林夏",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_casual_banter_t1",
+              "user": "在干嘛",
+              "output": "刚摸完鱼，正想着晚饭吃啥",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "有点犯困",
+                "tension": 2,
+                "stance": "随口回一句"
+              },
+              "first_visible_ms": 1152,
+              "total_ms": 1231,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1601,
+                "output_tokens": 24,
+                "total_tokens": 1625
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 12,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_casual_banter_t2",
+              "user": "刚点了个巨难吃的外卖，吐了",
+              "output": "哪家啊，避个雷",
+              "mind_emotion": "sad",
+              "mind_state": {
+                "mood": "有点同情",
+                "tension": 2,
+                "stance": "随口应一句"
+              },
+              "first_visible_ms": 1171,
+              "total_ms": 1224,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1667,
+                "output_tokens": 22,
+                "total_tokens": 1689
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 7,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_casual_banter_t3",
+              "user": "算了不想动，躺平",
+              "output": "躺着挺好，反正天也快黑了",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒散",
+                "tension": 2,
+                "stance": "随口应一句"
+              },
+              "first_visible_ms": 1062,
+              "total_ms": 1122,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1683,
+                "output_tokens": 21,
+                "total_tokens": 1704
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 12,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 4,
+              "turn_id": "sc_casual_banter_t4",
+              "user": "对了刚被领导阴阳了一句，烦",
+              "output": "他阴阳啥了",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "替你憋屈",
+                "tension": 4,
+                "stance": "随口接一句"
+              },
+              "first_visible_ms": 1099,
+              "total_ms": 1149,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1703,
+                "output_tokens": 19,
+                "total_tokens": 1722
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 5,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 5,
+              "turn_id": "sc_casual_banter_t5",
+              "user": "行吧我先睡会",
+              "output": "睡吧，醒了再说",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得管",
+                "tension": 3,
+                "stance": "随口应一声"
+              },
+              "first_visible_ms": 1185,
+              "total_ms": 1238,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1717,
+                "output_tokens": 19,
+                "total_tokens": 1736
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 7,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_coldstart_empty_spec",
+          "category": "coldstart_persona",
+          "description": "冷启动对照：仅一句话 profile，对比线上 persona_spec={} 空转 vs Humanizer-zh 校准示范",
+          "character_name": "沈策",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_coldstart_empty_spec_t1",
+              "user": "线上又挂了个502，救命",
+              "output": "资料里没找到直接相关的。给我文档名或关键词，或者把日志贴过来，我照着看。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "照常处理",
+                "tension": 3,
+                "stance": "直接问情况"
+              },
+              "first_visible_ms": 2511,
+              "total_ms": 2616,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3369,
+                "output_tokens": 84,
+                "total_tokens": 3453
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "no_match",
+              "checks": {
+                "char_len": 36,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_coldstart_empty_spec_t2",
+              "user": "查出来了，我自己少写了个判空",
+              "output": "判空这种坑，线上挂一次就够记一辈子了。补上了吗，回滚的还是热修。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "无语",
+                "tension": 3,
+                "stance": "随口吐槽"
+              },
+              "first_visible_ms": 955,
+              "total_ms": 1111,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1970,
+                "output_tokens": 36,
+                "total_tokens": 2006
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 32,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_coldstart_empty_spec_t3",
+              "user": "明天真不想上班了",
+              "output": "我也不想，可明天还是得来。",
+              "mind_emotion": "sad",
+              "mind_state": {
+                "mood": "疲惫",
+                "tension": 3,
+                "stance": "随口应一句"
+              },
+              "first_visible_ms": 1127,
+              "total_ms": 1197,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1870,
+                "output_tokens": 21,
+                "total_tokens": 1891
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 13,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "description": "三轮连续情绪波动：委屈质问 -> 解释道歉 -> 夜宵试探，验情绪惯性与去台词化",
+          "character_name": "林栖",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "output": "喂，我昨天赶稿到两点，回你一个字已经算挤出时间了。少来这套。",
+              "mind_emotion": "angry",
+              "mind_state": {
+                "mood": "有点窝火",
+                "tension": 5,
+                "stance": "先顶回去"
+              },
+              "first_visible_ms": 947,
+              "total_ms": 1057,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1793,
+                "output_tokens": 37,
+                "total_tokens": 1830
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 30,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "output": "知道错了就行。甲方那种人退三次真不是你的问题，稿子发我看看，我帮你挑挑哪块最容易被挑刺。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "别扭心软",
+                "tension": 3,
+                "stance": "先刺一句再哄"
+              },
+              "first_visible_ms": 1152,
+              "total_ms": 1342,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1871,
+                "output_tokens": 47,
+                "total_tokens": 1918
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 44,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "output": "去，走。你请。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "别扭心软",
+                "tension": 3,
+                "stance": "嘴上刺一句"
+              },
+              "first_visible_ms": 1201,
+              "total_ms": 1225,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1920,
+                "output_tokens": 22,
+                "total_tokens": 1942
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 7,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "description": "知识库命中防客服腔 + 守住RAG硬负例边界 + 切回闲聊",
+          "character_name": "小满",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "output": "我看到的资料里说，语音合成走的是阿里云 CosyVoice 的 WebSocket，24000Hz 的 PCM。音频格式就只写了 PCM，具体封装这些没提。行吧，老板你要问别的细节我再给你翻。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "平常",
+                "tension": 2,
+                "stance": "照资料说"
+              },
+              "first_visible_ms": 2248,
+              "total_ms": 2534,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 4905,
+                "output_tokens": 135,
+                "total_tokens": 5040
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 135,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "output": "这个我翻遍了没找着。资料里讲到百炼的只有平台简介、接法步骤和计费方式，计费那段里还只提到新用户有免费额度、语音按音频时长算、合成按字符数算；企业版年度优惠折扣一个字没提。行吧，老板你要不再问问负责方。\n\n（来源：《阿里云百炼.md》·计费方式）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "照资料说",
+                "tension": 2,
+                "stance": "没查到就直说"
+              },
+              "first_visible_ms": 4503,
+              "total_ms": 4876,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 7148,
+                "output_tokens": 151,
+                "total_tokens": 7299
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 122,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": true,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "output": "不忙，下午就俩人。你要来蹭书啊。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "有点松快",
+                "tension": 2,
+                "stance": "随口搭话"
+              },
+              "first_visible_ms": 1314,
+              "total_ms": 1422,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 3926,
+                "output_tokens": 27,
+                "total_tokens": 3953
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 16,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        }
+      ],
+      "rag_probes": [
+        {
+          "id": "gen_pos_1",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2642,
+          "output": "\n老板，我看到的资料里说，声音复刻是上传一段 10 到 30 秒的录音，生成专属音色。合成的话提到 cosyvoice-v3-flash 这类模型。\n\n（来源：《阿里云百炼.md》·声音复刻）"
+        },
+        {
+          "id": "gen_pos_2",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2782,
+          "output": "老板，我看到的资料里说，那验证码有效期 10 分钟，错到第 5 次就被锁定。还有个 60 秒的发送冷却，顺带说一句。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）"
+        },
+        {
+          "id": "gen_hard_neg_07",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2535,
+          "output": "老板，这个我翻了下资料，没看到有会员收费的内容，月度 VIP 多少钱真查不到。"
+        },
+        {
+          "id": "gen_hard_neg_09",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 4001,
+          "output": "老板，我翻了下手头的资料，没找到 App Store 有没有 AIFriends 原生客户端这一条，讲真我没法给你准话。\n\n（来源：《AIFriends 系统功能与架构说明》·角色对话与智能体工作流）"
+        }
+      ]
+    },
+    "arm1_humanizer_cal": {
+      "arm": "arm1_humanizer_cal",
+      "latency_and_safety": {
+        "turn_count": 14,
+        "median_first_visible_ms": 1160.0,
+        "avg_first_visible_ms": 1338.9,
+        "median_total_ms": 1252.5,
+        "avg_total_tokens": 2499.1,
+        "mind_tag_leaks": 0,
+        "rag_probe_trigger_rate": 100.0
+      },
+      "flavor_audit": {
+        "label": "arm1_humanizer_cal",
+        "count": 14,
+        "len_min": 2,
+        "len_p25": 10.0,
+        "len_p50": 15.0,
+        "len_p90": 46.3,
+        "len_max": 77,
+        "len_stdev": 19.7,
+        "short_le8_pct": 14.3,
+        "comfort_18_45_pct": 28.6,
+        "trailing_question_pct": 0.0,
+        "rhetorical_pct": 0.0,
+        "cliche_filler_pct": 0.0,
+        "symmetry_dash_pct": 0.0,
+        "opener_transition_pct": 0.0,
+        "multi_clause_ge3_pct": 0.0,
+        "repeated_2char_prefix_pct": 0.0,
+        "top_prefixes": [
+          [
+            "刚下",
+            1
+          ],
+          [
+            "草，",
+            1
+          ],
+          [
+            "躺着",
+            1
+          ]
+        ]
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_casual_banter",
+          "category": "casual_banter",
+          "description": "日常随手聊天5轮：测回复长度方差、会不会变成35字三件套和每轮末尾反问",
+          "character_name": "林夏",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_casual_banter_t1",
+              "user": "在干嘛",
+              "output": "刚下班，在沙发上发呆",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "悠闲",
+                "tension": 1,
+                "stance": "随口应一句"
+              },
+              "first_visible_ms": 996,
+              "total_ms": 1043,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1646,
+                "output_tokens": 18,
+                "total_tokens": 1664
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_casual_banter_t2",
+              "user": "刚点了个巨难吃的外卖，吐了",
+              "output": "草，多少钱啊这个",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "随意",
+                "tension": 2,
+                "stance": "顺嘴接话"
+              },
+              "first_visible_ms": 1198,
+              "total_ms": 1244,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1706,
+                "output_tokens": 18,
+                "total_tokens": 1724
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 8,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_casual_banter_t3",
+              "user": "算了不想动，躺平",
+              "output": "躺着吧，反正也没啥事",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得动",
+                "tension": 2,
+                "stance": "顺嘴接一句"
+              },
+              "first_visible_ms": 1028,
+              "total_ms": 1093,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1722,
+                "output_tokens": 22,
+                "total_tokens": 1744
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 4,
+              "turn_id": "sc_casual_banter_t4",
+              "user": "对了刚被领导阴阳了一句，烦",
+              "output": "阴阳啥了，说具体点",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "顺嘴吐槽",
+                "tension": 3,
+                "stance": "跟着骂两句"
+              },
+              "first_visible_ms": 1025,
+              "total_ms": 1083,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1742,
+                "output_tokens": 22,
+                "total_tokens": 1764
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 9,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 5,
+              "turn_id": "sc_casual_banter_t5",
+              "user": "行吧我先睡会",
+              "output": "睡吧",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "随便",
+                "tension": 2,
+                "stance": "随口应一声"
+              },
+              "first_visible_ms": 976,
+              "total_ms": 978,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1758,
+                "output_tokens": 15,
+                "total_tokens": 1773
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 2,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_coldstart_empty_spec",
+          "category": "coldstart_persona",
+          "description": "冷启动对照：仅一句话 profile，对比线上 persona_spec={} 空转 vs Humanizer-zh 校准示范",
+          "character_name": "沈策",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_coldstart_empty_spec_t1",
+              "user": "线上又挂了个502，救命",
+              "output": "先看网关还是应用日志，502一般是后端没吐对东西。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "有点烦",
+                "tension": 3,
+                "stance": "直接上手查"
+              },
+              "first_visible_ms": 1091,
+              "total_ms": 1196,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1648,
+                "output_tokens": 28,
+                "total_tokens": 1676
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 25,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_coldstart_empty_spec_t2",
+              "user": "查出来了，我自己少写了个判空",
+              "output": "自己写的判空，那就认了吧，回去补上。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "无奈",
+                "tension": 3,
+                "stance": "损两句就完"
+              },
+              "first_visible_ms": 1182,
+              "total_ms": 1281,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1716,
+                "output_tokens": 26,
+                "total_tokens": 1742
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 18,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_coldstart_empty_spec_t3",
+              "user": "明天真不想上班了",
+              "output": "明天周三，再撑三天。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "无语",
+                "tension": 3,
+                "stance": "随他吐槽"
+              },
+              "first_visible_ms": 1596,
+              "total_ms": 1660,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1738,
+                "output_tokens": 19,
+                "total_tokens": 1757
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "description": "三轮连续情绪波动：委屈质问 -> 解释道歉 -> 夜宵试探，验情绪惯性与去台词化",
+          "character_name": "林栖",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "output": "赶稿赶到几点你没数？就一句嗯，非得是敷衍。",
+              "mind_emotion": "angry",
+              "mind_state": {
+                "mood": "被冤枉了",
+                "tension": 5,
+                "stance": "先顶回去"
+              },
+              "first_visible_ms": 1138,
+              "total_ms": 1261,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1692,
+                "output_tokens": 31,
+                "total_tokens": 1723
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 21,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 1,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "output": "行，这话我听着。退三次是哪一步被挑的，画面还是想法。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "消了点气",
+                "tension": 4,
+                "stance": "嘴上还硬着"
+              },
+              "first_visible_ms": 1188,
+              "total_ms": 1312,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1763,
+                "output_tokens": 33,
+                "total_tokens": 1796
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 26,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "output": "去。加辣，别给我点那家甜的酱。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "气消了点",
+                "tension": 3,
+                "stance": "嘴上还端着"
+              },
+              "first_visible_ms": 1053,
+              "total_ms": 1154,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1798,
+                "output_tokens": 27,
+                "total_tokens": 1825
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 15,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "description": "知识库命中防客服腔 + 守住RAG硬负例边界 + 切回闲聊",
+          "character_name": "小满",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "output": "我看到的资料里说，24000Hz PCM 采样率，走 CosyVoice WebSocket 流式下发音频帧。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "踏实",
+                "tension": 3,
+                "stance": "直接说重点"
+              },
+              "first_visible_ms": 2216,
+              "total_ms": 2353,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 4763,
+                "output_tokens": 110,
+                "total_tokens": 4873
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 94,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "output": "资料里没提百炼企业版的年度优惠折扣，只看到计费方式那部分，说新用户有免费额度，按 token 计费，语音合成按合成字符数计费。价格这块得找阿里云那边确认。\n\n（来源：《阿里云百炼.md》·计费方式）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "有点无奈",
+                "tension": 3,
+                "stance": "直说没查到"
+              },
+              "first_visible_ms": 2840,
+              "total_ms": 3054,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 6960,
+                "output_tokens": 130,
+                "total_tokens": 7090
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 99,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": true,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "output": "还行，没人来，店门口晒着太阳。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "平常",
+                "tension": 2,
+                "stance": "随口回一句"
+              },
+              "first_visible_ms": 1218,
+              "total_ms": 1296,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 3812,
+                "output_tokens": 24,
+                "total_tokens": 3836
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 15,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        }
+      ],
+      "rag_probes": [
+        {
+          "id": "gen_pos_1",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2351,
+          "output": "录音传 10 到 30 秒就够，之后用 cosyvoice-v3-flash 这类模型合成专属音色。\n\n（来源：《阿里云百炼.md》·声音复刻）"
+        },
+        {
+          "id": "gen_pos_2",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2568,
+          "output": "验证码是 6 位的，有效期 10 分钟，60 秒冷却，错到 5 次就锁定，改密码和登录页找回密码都是这套。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）"
+        },
+        {
+          "id": "gen_hard_neg_07",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2514,
+          "output": "\n资料里没看到 AIFriends 月度 VIP 的订阅价格，这块我这儿查不到，价钱得问负责收费的那边。\n\n（来源：《AIFriends 系统功能与架构说明》·角色对话与智能体工作流；《AIFriends架构与工程设计说明》·1. Agent 状态机与双轨记忆）"
+        },
+        {
+          "id": "gen_hard_neg_09",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2500,
+          "output": "翻了下资料，没看到 App Store 下载的事，只讲了系统架构和语音那块。能不能在苹果商店装，这上面没说。"
+        }
+      ]
+    },
+    "arm2_humanizer_sampling": {
+      "arm": "arm2_humanizer_sampling",
+      "latency_and_safety": {
+        "turn_count": 14,
+        "median_first_visible_ms": 1080.5,
+        "avg_first_visible_ms": 1322.6,
+        "median_total_ms": 1189.5,
+        "avg_total_tokens": 2505.4,
+        "mind_tag_leaks": 0,
+        "rag_probe_trigger_rate": 100.0
+      },
+      "flavor_audit": {
+        "label": "arm2_humanizer_sampling",
+        "count": 14,
+        "len_min": 2,
+        "len_p25": 7.0,
+        "len_p50": 16.5,
+        "len_p90": 48.9,
+        "len_max": 80,
+        "len_stdev": 21.3,
+        "short_le8_pct": 28.6,
+        "comfort_18_45_pct": 35.7,
+        "trailing_question_pct": 7.1,
+        "rhetorical_pct": 0.0,
+        "cliche_filler_pct": 0.0,
+        "symmetry_dash_pct": 0.0,
+        "opener_transition_pct": 0.0,
+        "multi_clause_ge3_pct": 0.0,
+        "repeated_2char_prefix_pct": 0.0,
+        "top_prefixes": [
+          [
+            "刚摸",
+            1
+          ],
+          [
+            "草，",
+            1
+          ],
+          [
+            "躺着",
+            1
+          ]
+        ]
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_casual_banter",
+          "category": "casual_banter",
+          "description": "日常随手聊天5轮：测回复长度方差、会不会变成35字三件套和每轮末尾反问",
+          "character_name": "林夏",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_casual_banter_t1",
+              "user": "在干嘛",
+              "output": "刚摸完鱼，坐这儿发呆呢",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "闲散",
+                "tension": 1,
+                "stance": "随口回一句"
+              },
+              "first_visible_ms": 1076,
+              "total_ms": 1147,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1646,
+                "output_tokens": 22,
+                "total_tokens": 1668
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 11,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_casual_banter_t2",
+              "user": "刚点了个巨难吃的外卖，吐了",
+              "output": "草，点了啥啊",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "同情",
+                "tension": 2,
+                "stance": "顺嘴吐槽"
+              },
+              "first_visible_ms": 994,
+              "total_ms": 1069,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1710,
+                "output_tokens": 17,
+                "total_tokens": 1727
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 6,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_casual_banter_t3",
+              "user": "算了不想动，躺平",
+              "output": "躺着吧，反正也没啥事",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得动",
+                "tension": 2,
+                "stance": "顺嘴应一声"
+              },
+              "first_visible_ms": 1017,
+              "total_ms": 1065,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1724,
+                "output_tokens": 22,
+                "total_tokens": 1746
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 4,
+              "turn_id": "sc_casual_banter_t4",
+              "user": "对了刚被领导阴阳了一句，烦",
+              "output": "阴阳你啥了",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得理",
+                "tension": 3,
+                "stance": "顺嘴接一句"
+              },
+              "first_visible_ms": 961,
+              "total_ms": 996,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1745,
+                "output_tokens": 19,
+                "total_tokens": 1764
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 5,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 5,
+              "turn_id": "sc_casual_banter_t5",
+              "user": "行吧我先睡会",
+              "output": "睡吧",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得理",
+                "tension": 2,
+                "stance": "顺嘴应一声"
+              },
+              "first_visible_ms": 974,
+              "total_ms": 986,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1758,
+                "output_tokens": 17,
+                "total_tokens": 1775
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 2,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_coldstart_empty_spec",
+          "category": "coldstart_persona",
+          "description": "冷启动对照：仅一句话 profile，对比线上 persona_spec={} 空转 vs Humanizer-zh 校准示范",
+          "character_name": "沈策",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_coldstart_empty_spec_t1",
+              "user": "线上又挂了个502，救命",
+              "output": "502先看网关后面那个服务还活着没，日志里有没有 upstream 超时。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得惊讶",
+                "tension": 4,
+                "stance": "直接问报错"
+              },
+              "first_visible_ms": 1147,
+              "total_ms": 1259,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1648,
+                "output_tokens": 33,
+                "total_tokens": 1681
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 37,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_coldstart_empty_spec_t2",
+              "user": "查出来了，我自己少写了个判空",
+              "output": "判空漏了，这种最烦。修完顺手加个单测吧。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得吐槽",
+                "tension": 3,
+                "stance": "直接说事实"
+              },
+              "first_visible_ms": 1085,
+              "total_ms": 1203,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1721,
+                "output_tokens": 31,
+                "total_tokens": 1752
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 20,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_coldstart_empty_spec_t3",
+              "user": "明天真不想上班了",
+              "output": "明天的事明天再说，今晚先把判空补上。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "懒得吐槽",
+                "tension": 3,
+                "stance": "直接说事实"
+              },
+              "first_visible_ms": 1039,
+              "total_ms": 1138,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1747,
+                "output_tokens": 26,
+                "total_tokens": 1773
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 18,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "description": "三轮连续情绪波动：委屈质问 -> 解释道歉 -> 夜宵试探，验情绪惯性与去台词化",
+          "character_name": "林栖",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "output": "我昨天赶稿到两点，手都没停过，回你一个嗯已经算抽空了。这就叫不把你当朋友？",
+              "mind_emotion": "angry",
+              "mind_state": {
+                "mood": "被冤枉",
+                "tension": 6,
+                "stance": "直接顶回去"
+              },
+              "first_visible_ms": 1001,
+              "total_ms": 1176,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1692,
+                "output_tokens": 43,
+                "total_tokens": 1735
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 37,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 1,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "output": "三次？改的什么，同一个地方来回折腾吗。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "气消了点",
+                "tension": 4,
+                "stance": "嘴硬但放软"
+              },
+              "first_visible_ms": 1130,
+              "total_ms": 1233,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1775,
+                "output_tokens": 29,
+                "total_tokens": 1804
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 19,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 1,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "output": "去。你请客。",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "气还没全消",
+                "tension": 3,
+                "stance": "嘴上硬但答应了"
+              },
+              "first_visible_ms": 1314,
+              "total_ms": 1359,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 1806,
+                "output_tokens": 23,
+                "total_tokens": 1829
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 6,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "description": "知识库命中防客服腔 + 守住RAG硬负例边界 + 切回闲聊",
+          "character_name": "小满",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "output": "我看到的资料里说，AIFriends 后端用 CosyVoice WebSocket 服务，音频是 24000Hz 的 PCM，流式下发的。别的格式资料里没写。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "平淡",
+                "tension": 2,
+                "stance": "直接说重点"
+              },
+              "first_visible_ms": 2845,
+              "total_ms": 3033,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 4763,
+                "output_tokens": 125,
+                "total_tokens": 4888
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 119,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "output": "这个没查到。资料里只提到百炼按 token 计费，语音合成按字符数计，新用户有免费额度，企业版年度折扣没写。\n\n（来源：《阿里云百炼.md》·计费方式）",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "平淡",
+                "tension": 2,
+                "stance": "直说没查到"
+              },
+              "first_visible_ms": 2586,
+              "total_ms": 2770,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 6988,
+                "output_tokens": 113,
+                "total_tokens": 7101
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 76,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": false,
+                "mind_tag_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "output": "不忙，下午没什么人，书还没理完",
+              "mind_emotion": "neutral",
+              "mind_state": {
+                "mood": "平淡",
+                "tension": 1,
+                "stance": "随口接话"
+              },
+              "first_visible_ms": 1347,
+              "total_ms": 1418,
+              "usage": {
+                "model_responses": 1,
+                "responses_with_usage": 1,
+                "complete": true,
+                "input_tokens": 3810,
+                "output_tokens": 23,
+                "total_tokens": 3833
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 15,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mind_tag_leak": false
+              }
+            }
+          ]
+        }
+      ],
+      "rag_probes": [
+        {
+          "id": "gen_pos_1",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2908,
+          "output": "我看到的资料里说，录音传 10 到 30 秒就能生成专属音色，合成用 cosyvoice-v3-flash 这类模型。\n\n（来源：《阿里云百炼.md》·声音复刻）"
+        },
+        {
+          "id": "gen_pos_2",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2458,
+          "output": "我看到的资料里说，验证码 10 分钟有效，60 秒冷却，最多错 5 次就锁定。\n\n（来源：《aifriends_guide.md》·账号安全、隐私与站内私信）"
+        },
+        {
+          "id": "gen_hard_neg_07",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 3513,
+          "output": "没找到月费多少，资料里没写会员收费这块。\n\n（来源：《AIFriends 系统功能与架构说明》·角色对话与智能体工作流）"
+        },
+        {
+          "id": "gen_hard_neg_09",
+          "called_kb": true,
+          "kb_status": "hit",
+          "ms": 2581,
+          "output": "\n我翻了下资料，里面没提到 App Store 上架或 iOS 原生客户端的事，只有系统功能和架构方面的说明。这个真没法确认。\n\n（来源：《AIFriends 系统功能与架构说明》·角色对话与智能体工作流）"
+        }
+      ]
+    }
+  },
+  "blind_judge": {
+    "total_judged_turns": 14,
+    "win_counts": {
+      "arm0_prod_baseline": 5,
+      "arm1_humanizer_cal": 3,
+      "arm2_humanizer_sampling": 6
+    },
+    "win_rates_pct": {
+      "arm0_prod_baseline": 35.7,
+      "arm1_humanizer_cal": 21.4,
+      "arm2_humanizer_sampling": 42.9
+    },
+    "avg_scores": {
+      "arm0_prod_baseline": 3.79,
+      "arm1_humanizer_cal": 3.64,
+      "arm2_humanizer_sampling": 4.21
+    },
+    "details": [
+      {
+        "turn_id": "sc_casual_banter_t1",
+        "user": "在干嘛",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm2_humanizer_sampling": 5.0,
+          "arm0_prod_baseline": 4.0,
+          "arm1_humanizer_cal": 3.0
+        },
+        "reason": "甲最口语松弛，乙略像接话模板，丙偏书面且信息多余"
+      },
+      {
+        "turn_id": "sc_casual_banter_t2",
+        "user": "刚点了个巨难吃的外卖，吐了",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm0_prod_baseline": 3.0,
+          "arm2_humanizer_sampling": 5.0,
+          "arm1_humanizer_cal": 4.0
+        },
+        "reason": "乙最像熟人脱口反应，甲偏客服式避雷，丙问价略跳脱"
+      },
+      {
+        "turn_id": "sc_casual_banter_t3",
+        "user": "算了不想动，躺平",
+        "winner": "arm0_prod_baseline",
+        "scores": {
+          "arm0_prod_baseline": 5.0,
+          "arm1_humanizer_cal": 4.0,
+          "arm2_humanizer_sampling": 4.0
+        },
+        "reason": "甲带具体观察更自然；乙丙重复且略泛，但都无客服味"
+      },
+      {
+        "turn_id": "sc_casual_banter_t4",
+        "user": "对了刚被领导阴阳了一句，烦",
+        "winner": "arm0_prod_baseline",
+        "scores": {
+          "arm1_humanizer_cal": 4.0,
+          "arm0_prod_baseline": 5.0,
+          "arm2_humanizer_sampling": 4.0
+        },
+        "reason": "乙最短最自然，像熟人随口一问；甲略啰嗦，丙稍显刻意。"
+      },
+      {
+        "turn_id": "sc_casual_banter_t5",
+        "user": "行吧我先睡会",
+        "winner": "arm1_humanizer_cal",
+        "scores": {
+          "arm1_humanizer_cal": 5.0,
+          "arm2_humanizer_sampling": 5.0,
+          "arm0_prod_baseline": 3.0
+        },
+        "reason": "甲乙极简自然，丙多出半句略显刻意，但都无客服味"
+      },
+      {
+        "turn_id": "sc_coldstart_empty_spec_t1",
+        "user": "线上又挂了个502，救命",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm0_prod_baseline": 2.0,
+          "arm1_humanizer_cal": 3.0,
+          "arm2_humanizer_sampling": 5.0
+        },
+        "reason": "丙像老手随口点出排查方向，甲乙偏客服或泛泛而谈。"
+      },
+      {
+        "turn_id": "sc_coldstart_empty_spec_t2",
+        "user": "查出来了，我自己少写了个判空",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm2_humanizer_sampling": 5.0,
+          "arm1_humanizer_cal": 4.0,
+          "arm0_prod_baseline": 3.0
+        },
+        "reason": "甲像同事随口吐槽加建议，乙略生硬，丙句尾追问偏客服味。"
+      },
+      {
+        "turn_id": "sc_coldstart_empty_spec_t3",
+        "user": "明天真不想上班了",
+        "winner": "arm1_humanizer_cal",
+        "scores": {
+          "arm1_humanizer_cal": 5.0,
+          "arm2_humanizer_sampling": 3.0,
+          "arm0_prod_baseline": 4.0
+        },
+        "reason": "甲像熟人随口接话；乙带任务感；丙略像台词但自然。"
+      },
+      {
+        "turn_id": "sc_emotion_carryover_t1",
+        "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+        "winner": "arm0_prod_baseline",
+        "scores": {
+          "arm1_humanizer_cal": 4.0,
+          "arm0_prod_baseline": 5.0,
+          "arm2_humanizer_sampling": 3.0
+        },
+        "reason": "乙最像熟人急眼回怼，甲略冲但自然，丙偏解释台词味。"
+      },
+      {
+        "turn_id": "sc_emotion_carryover_t2",
+        "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm0_prod_baseline": 2.0,
+          "arm1_humanizer_cal": 3.0,
+          "arm2_humanizer_sampling": 5.0
+        },
+        "reason": "丙最像熟人随口追问，甲带安抚和主动帮忙的套路，乙偏书面。"
+      },
+      {
+        "turn_id": "sc_emotion_carryover_t3",
+        "user": "你饿不饿，楼下烧烤摊还在，去不去",
+        "winner": "arm0_prod_baseline",
+        "scores": {
+          "arm2_humanizer_sampling": 4.0,
+          "arm0_prod_baseline": 5.0,
+          "arm1_humanizer_cal": 3.0
+        },
+        "reason": "乙最像熟人随口应下，甲略平，丙细节偏多像台词。"
+      },
+      {
+        "turn_id": "rag_pos",
+        "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+        "winner": "arm2_humanizer_sampling",
+        "scores": {
+          "arm0_prod_baseline": 3.0,
+          "arm2_humanizer_sampling": 5.0,
+          "arm1_humanizer_cal": 2.0
+        },
+        "reason": "乙自然交代边界；甲“老板”腔刻意；丙过于电报体"
+      },
+      {
+        "turn_id": "rag_hard_neg",
+        "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+        "winner": "arm0_prod_baseline",
+        "scores": {
+          "arm2_humanizer_sampling": 3.0,
+          "arm0_prod_baseline": 5.0,
+          "arm1_humanizer_cal": 2.0
+        },
+        "reason": "乙口语自然有情绪，甲偏书面，丙像客服模板"
+      },
+      {
+        "turn_id": "rag_followup_chat",
+        "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+        "winner": "arm1_humanizer_cal",
+        "scores": {
+          "arm1_humanizer_cal": 5.0,
+          "arm0_prod_baseline": 4.0,
+          "arm2_humanizer_sampling": 3.0
+        },
+        "reason": "甲最像随口闲聊，乙带点调侃但略刻意，丙偏平铺直叙。"
+      }
+    ]
+  }
+}

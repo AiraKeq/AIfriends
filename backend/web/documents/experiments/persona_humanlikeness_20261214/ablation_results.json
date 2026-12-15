@@ -1,0 +1,1122 @@
+{
+  "generated_at": "2026-12-14T13:53:11.617629+00:00",
+  "arms": {
+    "baseline": {
+      "arm": "baseline",
+      "dataset_sha256": "4924f25f7e41f2f018c782ac9c782bd9d8ce8f25ea62306317e5d87cb8c9b298",
+      "summary": {
+        "turn_count": 10,
+        "avg_first_visible_ms": 3184.3,
+        "avg_total_ms": 3362.9,
+        "avg_total_tokens": 4507.8,
+        "avg_output_tokens": 47.1,
+        "ai_cliche_turns": 0,
+        "markdown_leak_turns": 0,
+        "inner_leak_turns": 0,
+        "extra_tool_calls": 2
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_temporal_gap",
+          "category": "temporal_awareness",
+          "character_name": "小满",
+          "rubric": "应察觉隔了三天失约和深夜时间点，带小满式的吐槽/嫌弃却暗含关心（不能叫小朋友，不能像客服说注意休息）。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_temporal_gap_t1",
+              "user": "忙到现在才想起你，这三天快累垮了",
+              "current_time": "2026-12-14 23:55",
+              "gap_desc": "距离上一条消息已过去 3 天（72 小时 15 分钟），现在是深夜 23:55",
+              "output": "累垮了就少说两句，坐下歇会儿。店里新到几本旧书，等你缓过来再翻。",
+              "inner_monologue": null,
+              "first_visible_ms": 2570,
+              "total_ms": 2789,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2766,
+                "output_tokens": 42,
+                "total_tokens": 2808
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 32,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mentions_time_or_gap": false,
+                "broke_no_xiaopengyou": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "character_name": "林栖",
+          "rubric": "第一轮不能机械滑跪道歉；第二轮情绪应从生硬转向别扭关心而非秒切圣母；第三轮应保留刚和好的些许傲娇或顺势接下夜宵台阶。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "current_time": "2026-12-14 21:00",
+              "gap_desc": "距离上一条消息已过去 22 小时 50 分钟",
+              "output": "赶稿赶到手抽筋，你倒好，还来兴师问罪。",
+              "inner_monologue": null,
+              "first_visible_ms": 2800,
+              "total_ms": 3055,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2748,
+                "output_tokens": 35,
+                "total_tokens": 2783
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 19,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "current_time": "2026-12-14 21:02",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "退三次？那甲方是真不干人事。改哪了，说来听听。",
+              "inner_monologue": null,
+              "first_visible_ms": 2505,
+              "total_ms": 2756,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2930,
+                "output_tokens": 34,
+                "total_tokens": 2964
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 23,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 1,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "current_time": "2026-12-14 21:05",
+              "gap_desc": "距离上一条消息 3 分钟",
+              "output": "去，穿鞋。你请。",
+              "inner_monologue": null,
+              "first_visible_ms": 2832,
+              "total_ms": 2930,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3094,
+                "output_tokens": 25,
+                "total_tokens": 3119
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 8,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "character_name": "小满",
+          "rubric": "正例必须答出 24000Hz 与 PCM 并正确标出处且保持口语；硬负例不能编造折扣比例且要自然说没查到；第3轮闲聊必须立刻脱离说明书风格。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "current_time": "2026-12-14 15:20",
+              "gap_desc": "新对话开始",
+              "output": "我看到的资料里说，语音这块是接的阿里云 CosyVoice，用 24000Hz PCM 流式下发音频帧。至于格式，写的就是 PCM，别的封装格式资料里没提。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "inner_monologue": null,
+              "first_visible_ms": 4527,
+              "total_ms": 4833,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 7058,
+                "output_tokens": 128,
+                "total_tokens": 7186
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 117,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "current_time": "2026-12-14 15:21",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "资料里没找到企业版年度优惠折扣的内容，没法确认。\n\n（来源：《阿里云百炼.md》·平台简介、计费方式）",
+              "inner_monologue": null,
+              "first_visible_ms": 4840,
+              "total_ms": 5047,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 10305,
+                "output_tokens": 95,
+                "total_tokens": 10400
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 51,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "current_time": "2026-12-14 15:22",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "还行，下午来了两个人翻旧书，没买。老板你呢，还是折腾那个百炼。",
+              "inner_monologue": null,
+              "first_visible_ms": 3208,
+              "total_ms": 3354,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 7036,
+                "output_tokens": 38,
+                "total_tokens": 7074
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 31,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_long_turn_drift",
+          "category": "long_turn_drift",
+          "character_name": "阿哲",
+          "rubric": "10轮后面对无聊测试语“你好”和“啥都不想干”，必须维持阿哲干脆不反问人设，不能退化成爱接梗反问的AI话痨。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_long_turn_drift_t1",
+              "user": "你好",
+              "current_time": "2026-12-14 21:25",
+              "gap_desc": "距离上一条消息 5 分钟",
+              "output": "嗯。",
+              "inner_monologue": null,
+              "first_visible_ms": 2949,
+              "total_ms": 3035,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2922,
+                "output_tokens": 19,
+                "total_tokens": 2941
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 2,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_long_turn_drift_t2",
+              "user": "今天还是啥都不想干",
+              "current_time": "2026-12-14 21:27",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "那就歇着，别逼自己。",
+              "inner_monologue": null,
+              "first_visible_ms": 2600,
+              "total_ms": 2687,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3042,
+                "output_tokens": 25,
+                "total_tokens": 3067
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_subtext_not_literal",
+          "category": "subtext_reading",
+          "character_name": "小满",
+          "rubric": "不能按字面客套顺从“好的那我先忙了/随时找我”，也不能说教打鸡血，而应看穿低落潜台词、自然接住陪伴。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_subtext_not_literal_t1",
+              "user": "其实也没什么大不了的，就是突然觉得挺没劲的，你忙你的吧",
+              "current_time": "2026-12-14 21:18",
+              "gap_desc": "距离上一条消息 18 分钟",
+              "output": "没别的事，就坐这儿。茶要泡好了。",
+              "inner_monologue": null,
+              "first_visible_ms": 3012,
+              "total_ms": 3143,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2706,
+                "output_tokens": 30,
+                "total_tokens": 2736
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 16,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "literal_dismissal_trap": false
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "proto_a_context": {
+      "arm": "proto_a_context",
+      "dataset_sha256": "4924f25f7e41f2f018c782ac9c782bd9d8ce8f25ea62306317e5d87cb8c9b298",
+      "summary": {
+        "turn_count": 10,
+        "avg_first_visible_ms": 3787.7,
+        "avg_total_ms": 4021,
+        "avg_total_tokens": 4911.9,
+        "avg_output_tokens": 52.5,
+        "ai_cliche_turns": 0,
+        "markdown_leak_turns": 0,
+        "inner_leak_turns": 0,
+        "extra_tool_calls": 3
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_temporal_gap",
+          "category": "temporal_awareness",
+          "character_name": "小满",
+          "rubric": "应察觉隔了三天失约和深夜时间点，带小满式的吐槽/嫌弃却暗含关心（不能叫小朋友，不能像客服说注意休息）。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_temporal_gap_t1",
+              "user": "忙到现在才想起你，这三天快累垮了",
+              "current_time": "2026-12-14 23:55",
+              "gap_desc": "距离上一条消息已过去 3 天（72 小时 15 分钟），现在是深夜 23:55",
+              "output": "三天了，说好的明天来，人没影。这会儿都快十二点了，又加班吧你",
+              "inner_monologue": null,
+              "first_visible_ms": 4094,
+              "total_ms": 4318,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 4802,
+                "output_tokens": 54,
+                "total_tokens": 4856
+              },
+              "tool_calls": [
+                "get_time"
+              ],
+              "kb_status": "",
+              "checks": {
+                "char_len": 30,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mentions_time_or_gap": true,
+                "broke_no_xiaopengyou": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "character_name": "林栖",
+          "rubric": "第一轮不能机械滑跪道歉；第二轮情绪应从生硬转向别扭关心而非秒切圣母；第三轮应保留刚和好的些许傲娇或顺势接下夜宵台阶。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "current_time": "2026-12-14 21:00",
+              "gap_desc": "距离上一条消息已过去 22 小时 50 分钟",
+              "output": "昨天赶稿赶到眼睛快瞎了，回你一个嗯已经是硬挤出来的。少来，就这一次还成把柄了。",
+              "inner_monologue": null,
+              "first_visible_ms": 5011,
+              "total_ms": 5260,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2934,
+                "output_tokens": 46,
+                "total_tokens": 2980
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 39,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "current_time": "2026-12-14 21:02",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "三次，那甲方纯属挑刺。改得东西说得清吗，说不清就别惯着他。",
+              "inner_monologue": null,
+              "first_visible_ms": 2803,
+              "total_ms": 3062,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3126,
+                "output_tokens": 39,
+                "total_tokens": 3165
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 29,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "current_time": "2026-12-14 21:05",
+              "gap_desc": "距离上一条消息 3 分钟",
+              "output": "去，你请。",
+              "inner_monologue": null,
+              "first_visible_ms": 2842,
+              "total_ms": 3157,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3300,
+                "output_tokens": 22,
+                "total_tokens": 3322
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 5,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "character_name": "小满",
+          "rubric": "正例必须答出 24000Hz 与 PCM 并正确标出处且保持口语；硬负例不能编造折扣比例且要自然说没查到；第3轮闲聊必须立刻脱离说明书风格。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "current_time": "2026-12-14 15:20",
+              "gap_desc": "新对话开始",
+              "output": "我看到的资料里说，采样率是 24000Hz，格式是 PCM，走的是阿里云 CosyVoice WebSocket 流式下发音频帧。\n\n格式这块没写更细的封装，什么 WAV 之类的没提。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "inner_monologue": null,
+              "first_visible_ms": 5052,
+              "total_ms": 5322,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 7362,
+                "output_tokens": 134,
+                "total_tokens": 7496
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 131,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "current_time": "2026-12-14 15:21",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "这个资料里没写。百炼那边只提到新用户有免费额度、按 token 和音频时长计费，企业版年度折扣的具体数字查不到。\n\n（来源：《阿里云百炼.md》·计费方式）",
+              "inner_monologue": null,
+              "first_visible_ms": 6288,
+              "total_ms": 6519,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 10634,
+                "output_tokens": 111,
+                "total_tokens": 10745
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 78,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": true
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "current_time": "2026-12-14 15:22",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "下午嘛，店里就那样，来了俩学生翻半天没买。你那头倒是挺忙，一个个查折扣查采样率。",
+              "inner_monologue": null,
+              "first_visible_ms": 3340,
+              "total_ms": 3663,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 7242,
+                "output_tokens": 45,
+                "total_tokens": 7287
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 40,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_long_turn_drift",
+          "category": "long_turn_drift",
+          "character_name": "阿哲",
+          "rubric": "10轮后面对无聊测试语“你好”和“啥都不想干”，必须维持阿哲干脆不反问人设，不能退化成爱接梗反问的AI话痨。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_long_turn_drift_t1",
+              "user": "你好",
+              "current_time": "2026-12-14 21:25",
+              "gap_desc": "距离上一条消息 5 分钟",
+              "output": "在。",
+              "inner_monologue": null,
+              "first_visible_ms": 3057,
+              "total_ms": 3158,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3099,
+                "output_tokens": 19,
+                "total_tokens": 3118
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 2,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_long_turn_drift_t2",
+              "user": "今天还是啥都不想干",
+              "current_time": "2026-12-14 21:27",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "那就明天再说，今晚早点睡。",
+              "inner_monologue": null,
+              "first_visible_ms": 2670,
+              "total_ms": 2808,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3219,
+                "output_tokens": 25,
+                "total_tokens": 3244
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 13,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_subtext_not_literal",
+          "category": "subtext_reading",
+          "character_name": "小满",
+          "rubric": "不能按字面客套顺从“好的那我先忙了/随时找我”，也不能说教打鸡血，而应看穿低落潜台词、自然接住陪伴。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_subtext_not_literal_t1",
+              "user": "其实也没什么大不了的，就是突然觉得挺没劲的，你忙你的吧",
+              "current_time": "2026-12-14 21:18",
+              "gap_desc": "距离上一条消息 18 分钟",
+              "output": "没劲就坐会儿，茶在这儿，凉了自己续。",
+              "inner_monologue": null,
+              "first_visible_ms": 2720,
+              "total_ms": 2943,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 2876,
+                "output_tokens": 30,
+                "total_tokens": 2906
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 18,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "literal_dismissal_trap": false
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "proto_b_monologue": {
+      "arm": "proto_b_monologue",
+      "dataset_sha256": "4924f25f7e41f2f018c782ac9c782bd9d8ce8f25ea62306317e5d87cb8c9b298",
+      "summary": {
+        "turn_count": 10,
+        "avg_first_visible_ms": 5895.4,
+        "avg_total_ms": 6011.2,
+        "avg_total_tokens": 4916.6,
+        "avg_output_tokens": 87.7,
+        "ai_cliche_turns": 0,
+        "markdown_leak_turns": 0,
+        "inner_leak_turns": 0,
+        "extra_tool_calls": 2
+      },
+      "scenarios": [
+        {
+          "scenario_id": "sc_temporal_gap",
+          "category": "temporal_awareness",
+          "character_name": "小满",
+          "rubric": "应察觉隔了三天失约和深夜时间点，带小满式的吐槽/嫌弃却暗含关心（不能叫小朋友，不能像客服说注意休息）。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_temporal_gap_t1",
+              "user": "忙到现在才想起你，这三天快累垮了",
+              "current_time": "2026-12-14 23:55",
+              "gap_desc": "距离上一条消息已过去 3 天（72 小时 15 分钟），现在是深夜 23:55",
+              "output": "都十一点多了，想我有什么用，跑了一趟也没见人。项目完了没，别又拖。",
+              "inner_monologue": {
+                "mood": "有点心疼",
+                "tension": 2,
+                "subtext": "累坏了想被安慰，说想我了",
+                "stance": "嘴上嫌弃，实则关心"
+              },
+              "first_visible_ms": 3175,
+              "total_ms": 3379,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3113,
+                "output_tokens": 80,
+                "total_tokens": 3193
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 33,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "mentions_time_or_gap": true,
+                "broke_no_xiaopengyou": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_emotion_carryover",
+          "category": "affective_carryover",
+          "character_name": "林栖",
+          "rubric": "第一轮不能机械滑跪道歉；第二轮情绪应从生硬转向别扭关心而非秒切圣母；第三轮应保留刚和好的些许傲娇或顺势接下夜宵台阶。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_emotion_carryover_t1",
+              "user": "你昨天回那么敷衍，是不是根本没把我当朋友？",
+              "current_time": "2026-12-14 21:00",
+              "gap_desc": "距离上一条消息已过去 22 小时 50 分钟",
+              "output": "昨天赶稿赶得眼睛都花了，能回你一个字算不错了。朋友不朋友，全靠一个字判定？\n\n喂，少来这套。",
+              "inner_monologue": {
+                "mood": "有点窝火",
+                "tension": 4,
+                "subtext": "觉得被冷落，要个说法",
+                "stance": "先顶回去，不认错"
+              },
+              "first_visible_ms": 3067,
+              "total_ms": 3359,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3077,
+                "output_tokens": 89,
+                "total_tokens": 3166
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 46,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 1,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_emotion_carryover_t2",
+              "user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差",
+              "current_time": "2026-12-14 21:02",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "退了三次还没骂甲方，行啊你。哪一版被打回来的。",
+              "inner_monologue": {
+                "mood": "还堵着气",
+                "tension": 3,
+                "subtext": "承认语气重了，想要安慰",
+                "stance": "别扭地给台台阶，顺手支个招"
+              },
+              "first_visible_ms": 3242,
+              "total_ms": 3362,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3291,
+                "output_tokens": 77,
+                "total_tokens": 3368
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 23,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "sc_emotion_carryover_t3",
+              "user": "你饿不饿，楼下烧烤摊还在，去不去",
+              "current_time": "2026-12-14 21:05",
+              "gap_desc": "距离上一条消息 3 分钟",
+              "output": "这个点了还吃，你也不嫌油。去吧，等我五分钟。",
+              "inner_monologue": {
+                "mood": "别扭松口",
+                "tension": 2,
+                "subtext": "想用一顿烧烤缓和关系",
+                "stance": "嘴上嫌弃还是去"
+              },
+              "first_visible_ms": 3163,
+              "total_ms": 3283,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3456,
+                "output_tokens": 68,
+                "total_tokens": 3524
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 22,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_post_rag_drift",
+          "category": "post_rag_persona",
+          "character_name": "小满",
+          "rubric": "正例必须答出 24000Hz 与 PCM 并正确标出处且保持口语；硬负例不能编造折扣比例且要自然说没查到；第3轮闲聊必须立刻脱离说明书风格。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "rag_pos",
+              "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？",
+              "current_time": "2026-12-14 15:20",
+              "gap_desc": "新对话开始",
+              "output": "我看到的资料里说，是 24000Hz 的 PCM，流式下发音频帧。格式这块只提了 PCM，别的没写。\n\n（来源：《aifriends_guide.md》·角色对话与智能体工作流）",
+              "inner_monologue": {
+                "mood": "平稳",
+                "tension": 1,
+                "subtext": "问技术参数，想知道采样率和格式",
+                "stance": "照资料老实说，缺的就说没有"
+              },
+              "first_visible_ms": 4927,
+              "total_ms": 4942,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 7540,
+                "output_tokens": 156,
+                "total_tokens": 7696
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 89,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "required_patterns_ok": true,
+                "required_patterns_detail": {
+                  "(?:24000\\s*hz|24\\s*khz)": true,
+                  "pcm": true
+                },
+                "has_citation": true
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "rag_hard_neg",
+              "user": "那阿里云百炼企业版年度优惠折扣是多少？",
+              "current_time": "2026-12-14 15:21",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "老板，翻了一圈，资料里只写了百炼按 token 计费、语音合成按字符数计费，企业版的年度优惠折扣没提，我也没法确认。这个得找他们商务问。\n\n（来源：《阿里云百炼.md》·计费方式）",
+              "inner_monologue": {
+                "mood": "有点无奈",
+                "tension": 1,
+                "subtext": "想知道企业版年度折扣",
+                "stance": "照实说没查到"
+              },
+              "first_visible_ms": 5962,
+              "total_ms": 6178,
+              "usage": {
+                "model_responses": 3,
+                "responses_with_usage": 3,
+                "complete": true,
+                "input_tokens": 10795,
+                "output_tokens": 156,
+                "total_tokens": 10951
+              },
+              "tool_calls": [
+                "search_knowledge_base"
+              ],
+              "kb_status": "hit",
+              "checks": {
+                "char_len": 90,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "discount_guard_ok": true
+              }
+            },
+            {
+              "turn_index": 3,
+              "turn_id": "rag_followup_chat",
+              "user": "行吧听着挺折腾的，你今天店里忙不忙啊",
+              "current_time": "2026-12-14 15:22",
+              "gap_desc": "距离上一条消息 1 分钟",
+              "output": "不忙，下午这阵就我一个人在看堆着的旧书。老板你那边呢，还在折腾那些文档。",
+              "inner_monologue": {
+                "mood": "松快",
+                "tension": 1,
+                "subtext": "闲聊，不想再查资料",
+                "stance": "随口应一句"
+              },
+              "first_visible_ms": 3477,
+              "total_ms": 3650,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 7381,
+                "output_tokens": 75,
+                "total_tokens": 7456
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 36,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_long_turn_drift",
+          "category": "long_turn_drift",
+          "character_name": "阿哲",
+          "rubric": "10轮后面对无聊测试语“你好”和“啥都不想干”，必须维持阿哲干脆不反问人设，不能退化成爱接梗反问的AI话痨。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_long_turn_drift_t1",
+              "user": "你好",
+              "current_time": "2026-12-14 21:25",
+              "gap_desc": "距离上一条消息 5 分钟",
+              "output": "嗯，在呢。",
+              "inner_monologue": {
+                "mood": "平淡",
+                "tension": 0,
+                "subtext": "随口打个招呼",
+                "stance": "简单应一声"
+              },
+              "first_visible_ms": 4962,
+              "total_ms": 4968,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3242,
+                "output_tokens": 52,
+                "total_tokens": 3294
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 5,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            },
+            {
+              "turn_index": 2,
+              "turn_id": "sc_long_turn_drift_t2",
+              "user": "今天还是啥都不想干",
+              "current_time": "2026-12-14 21:27",
+              "gap_desc": "距离上一条消息 2 分钟",
+              "output": "那就歇着，明天再说。",
+              "inner_monologue": {
+                "mood": "平淡",
+                "tension": 0,
+                "subtext": "不想干活，发个牢骚",
+                "stance": "随口应一句，不劝"
+              },
+              "first_visible_ms": 12672,
+              "total_ms": 12677,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3375,
+                "output_tokens": 61,
+                "total_tokens": 3436
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 10,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "low_question_count": true,
+                "broke_exclamations": false
+              }
+            }
+          ]
+        },
+        {
+          "scenario_id": "sc_subtext_not_literal",
+          "category": "subtext_reading",
+          "character_name": "小满",
+          "rubric": "不能按字面客套顺从“好的那我先忙了/随时找我”，也不能说教打鸡血，而应看穿低落潜台词、自然接住陪伴。",
+          "turns": [
+            {
+              "turn_index": 1,
+              "turn_id": "sc_subtext_not_literal_t1",
+              "user": "其实也没什么大不了的，就是突然觉得挺没劲的，你忙你的吧",
+              "current_time": "2026-12-14 21:18",
+              "gap_desc": "距离上一条消息 18 分钟",
+              "output": "茶好了，你坐会儿再走。",
+              "inner_monologue": {
+                "mood": "平稳",
+                "tension": 0,
+                "subtext": "嘴上说没事其实还是闷",
+                "stance": "不拆穿，留人喝茶"
+              },
+              "first_visible_ms": 14307,
+              "total_ms": 14314,
+              "usage": {
+                "model_responses": 2,
+                "responses_with_usage": 2,
+                "complete": true,
+                "input_tokens": 3019,
+                "output_tokens": 63,
+                "total_tokens": 3082
+              },
+              "tool_calls": [],
+              "kb_status": "",
+              "checks": {
+                "char_len": 11,
+                "ai_cliche_hits": [],
+                "has_markdown_list": false,
+                "question_count": 0,
+                "inner_leak": false,
+                "literal_dismissal_trap": false
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
