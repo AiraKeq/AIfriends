@@ -1,0 +1,280 @@
+{
+  "turn_count": 58,
+  "scenario_count": 13,
+  "arm_labels": {
+    "current": "当前线上版",
+    "coldstart": "当前线上版·冷启动（无 persona_spec）",
+    "prev_humanizer": "上一版 Humanizer 短句"
+  },
+  "judge_model": "deepseek-chat",
+  "win_rates_pct": {
+    "current": 34.5,
+    "coldstart": 3.4,
+    "prev_humanizer": 62.1
+  },
+  "avg_scores": {
+    "current": 3.91,
+    "coldstart": 3.1,
+    "prev_humanizer": 4.37
+  },
+  "avg_dim_scores": {
+    "current": {
+      "natural": 4.0,
+      "emotion": 3.76,
+      "rhythm": 3.84,
+      "persona": 4.12,
+      "non_ai": 3.81
+    },
+    "coldstart": {
+      "natural": 3.12,
+      "emotion": 3.48,
+      "rhythm": 2.78,
+      "persona": 3.48,
+      "non_ai": 2.66
+    },
+    "prev_humanizer": {
+      "natural": 4.6,
+      "emotion": 3.74,
+      "rhythm": 4.6,
+      "persona": 4.26,
+      "non_ai": 4.64
+    }
+  },
+  "category_stats": {
+    "companion_casual": {
+      "turns": 5,
+      "wins": {
+        "current": 2,
+        "coldstart": 0,
+        "prev_humanizer": 3
+      }
+    },
+    "companion_persona": {
+      "turns": 5,
+      "wins": {
+        "current": 3,
+        "coldstart": 0,
+        "prev_humanizer": 2
+      }
+    },
+    "companion_emotion": {
+      "turns": 4,
+      "wins": {
+        "current": 3,
+        "coldstart": 0,
+        "prev_humanizer": 1
+      }
+    },
+    "companion_work": {
+      "turns": 4,
+      "wins": {
+        "current": 3,
+        "coldstart": 1,
+        "prev_humanizer": 0
+      }
+    },
+    "companion_night": {
+      "turns": 5,
+      "wins": {
+        "current": 1,
+        "coldstart": 0,
+        "prev_humanizer": 4
+      }
+    },
+    "boundary": {
+      "turns": 5,
+      "wins": {
+        "current": 2,
+        "coldstart": 0,
+        "prev_humanizer": 3
+      }
+    },
+    "minimal_input": {
+      "turns": 5,
+      "wins": {
+        "current": 0,
+        "coldstart": 0,
+        "prev_humanizer": 5
+      }
+    },
+    "companion_joy": {
+      "turns": 4,
+      "wins": {
+        "current": 2,
+        "coldstart": 0,
+        "prev_humanizer": 2
+      }
+    },
+    "companion_boredom": {
+      "turns": 4,
+      "wins": {
+        "current": 2,
+        "coldstart": 0,
+        "prev_humanizer": 2
+      }
+    },
+    "advisor_rag": {
+      "turns": 9,
+      "wins": {
+        "current": 2,
+        "coldstart": 0,
+        "prev_humanizer": 7
+      }
+    },
+    "advisor_interview": {
+      "turns": 4,
+      "wins": {
+        "current": 0,
+        "coldstart": 1,
+        "prev_humanizer": 3
+      }
+    },
+    "companion_loss": {
+      "turns": 4,
+      "wins": {
+        "current": 0,
+        "coldstart": 0,
+        "prev_humanizer": 4
+      }
+    }
+  },
+  "latency": {
+    "current": {
+      "turn_count": 58,
+      "median_first_visible_ms": 451.0,
+      "avg_first_visible_ms": 562.8,
+      "median_total_ms": 638.5,
+      "avg_total_tokens": 2871.4,
+      "mind_tag_leaks": 0,
+      "ai_cliche_turns": 0,
+      "rag_required_patterns_failed": 0,
+      "rag_citation_failed": 0,
+      "discount_guard_failed": 1
+    },
+    "coldstart": {
+      "turn_count": 58,
+      "median_first_visible_ms": 510.0,
+      "avg_first_visible_ms": 576.5,
+      "median_total_ms": 755.0,
+      "avg_total_tokens": 2759.4,
+      "mind_tag_leaks": 0,
+      "ai_cliche_turns": 0,
+      "rag_required_patterns_failed": 0,
+      "rag_citation_failed": 0,
+      "discount_guard_failed": 1
+    },
+    "prev_humanizer": {
+      "turn_count": 58,
+      "median_first_visible_ms": 1078.5,
+      "avg_first_visible_ms": 1442.4,
+      "median_total_ms": 1163.5,
+      "avg_total_tokens": 2574.6,
+      "mind_tag_leaks": 0,
+      "ai_cliche_turns": 0,
+      "rag_required_patterns_failed": 0,
+      "rag_citation_failed": 0,
+      "discount_guard_failed": 1
+    }
+  },
+  "flavor": {
+    "current": {
+      "label": "current",
+      "count": 58,
+      "len_min": 8,
+      "len_p25": 23.2,
+      "len_p50": 36.0,
+      "len_p90": 106.9,
+      "len_max": 285,
+      "len_stdev": 53.7,
+      "short_le8_pct": 1.7,
+      "comfort_18_45_pct": 58.6,
+      "trailing_question_pct": 17.2,
+      "rhetorical_pct": 0.0,
+      "cliche_filler_pct": 1.7,
+      "symmetry_dash_pct": 0.0,
+      "opener_transition_pct": 10.3,
+      "multi_clause_ge3_pct": 29.3,
+      "repeated_2char_prefix_pct": 31.0,
+      "top_prefixes": [
+        [
+          "行，",
+          6
+        ],
+        [
+          "嗯，",
+          4
+        ],
+        [
+          "这么",
+          2
+        ]
+      ]
+    },
+    "coldstart": {
+      "label": "coldstart",
+      "count": 58,
+      "len_min": 6,
+      "len_p25": 35.2,
+      "len_p50": 51.5,
+      "len_p90": 106.7,
+      "len_max": 287,
+      "len_stdev": 50.4,
+      "short_le8_pct": 1.7,
+      "comfort_18_45_pct": 37.9,
+      "trailing_question_pct": 15.5,
+      "rhetorical_pct": 0.0,
+      "cliche_filler_pct": 3.4,
+      "symmetry_dash_pct": 0.0,
+      "opener_transition_pct": 8.6,
+      "multi_clause_ge3_pct": 32.8,
+      "repeated_2char_prefix_pct": 32.8,
+      "top_prefixes": [
+        [
+          "行，",
+          5
+        ],
+        [
+          "行吧",
+          3
+        ],
+        [
+          "行啊",
+          3
+        ]
+      ]
+    },
+    "prev_humanizer": {
+      "label": "prev_humanizer",
+      "count": 58,
+      "len_min": 2,
+      "len_p25": 10.0,
+      "len_p50": 18.5,
+      "len_p90": 59.9,
+      "len_max": 134,
+      "len_stdev": 27.9,
+      "short_le8_pct": 20.7,
+      "comfort_18_45_pct": 37.9,
+      "trailing_question_pct": 1.7,
+      "rhetorical_pct": 0.0,
+      "cliche_filler_pct": 0.0,
+      "symmetry_dash_pct": 0.0,
+      "opener_transition_pct": 8.6,
+      "multi_clause_ge3_pct": 13.8,
+      "repeated_2char_prefix_pct": 29.3,
+      "top_prefixes": [
+        [
+          "行，",
+          7
+        ],
+        [
+          "行吧",
+          3
+        ],
+        [
+          "行。",
+          3
+        ]
+      ]
+    }
+  }
+}

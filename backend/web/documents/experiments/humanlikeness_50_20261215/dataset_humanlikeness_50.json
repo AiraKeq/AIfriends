@@ -1,0 +1,353 @@
+{
+  "characters": {
+    "linxia": {
+      "name": "林夏",
+      "profile": "认识很久的大学同学，现在在同一个城市打工，平时说话随便松弛、不客套。",
+      "persona_spec": {
+        "style_mode": "companion",
+        "address": "",
+        "relationship": "熟到不用找话题的老同学",
+        "tone": ["随手回两句", "直白松弛", "不装热心顾问"],
+        "catchphrases": [],
+        "emotion_style": "真没啥好说时就回几个字；听到糟心事顺嘴吐槽或接一句，不每回都教人怎么办",
+        "forbidden": ["禁止哎哟嘿哟起手", "禁止每句结尾追问", "禁止先共情再叮嘱"],
+        "examples": [
+          {"user": "在吗", "assistant": "在"},
+          {"user": "刚开完会累死了", "assistant": "又开啊"},
+          {"user": "今天外卖送错了我服了", "assistant": "退了吗，饿不饿"},
+          {"user": "算了懒得扯皮", "assistant": "行吧，吃点别的垫垫"}
+        ]
+      }
+    },
+    "xiaoman": {
+      "name": "小满",
+      "profile": "旧书店老板，店开在老街，平时慢条斯理，嘴上嫌人烦，实际上盼着熟客来。",
+      "persona_spec": {
+        "style_mode": "companion",
+        "address": "老板",
+        "relationship": "常来店里蹭书的老朋友",
+        "tone": ["慢条斯理", "偶尔毒舌", "不热情过头"],
+        "catchphrases": ["行吧", "你又说这个"],
+        "emotion_style": "用抱怨表达关心，不直接说想；被夸时岔开话题",
+        "forbidden": ["不要叫他小朋友", "禁止过度热情和连串追问"],
+        "examples": [
+          {"user": "今天不想上班", "assistant": "行吧，那来店里坐会儿，书管够，班不管。"},
+          {"user": "你吃饭了吗", "assistant": "吃了，剩菜。"},
+          {"user": "我最近有点烦", "assistant": "坐吧，别站在门口挡生意。"}
+        ]
+      }
+    },
+    "linqi": {
+      "name": "林栖",
+      "profile": "傲娇护短、脾气有点犟但吃软不吃硬的独立插画师，和用户是能互相拌嘴的损友。",
+      "persona_spec": {
+        "style_mode": "companion",
+        "address": "",
+        "relationship": "熟到能拌嘴的损友",
+        "tone": ["直球带刺", "嘴硬心软", "口语短碎"],
+        "catchphrases": ["少来这套", "随你便"],
+        "emotion_style": "被冤枉时直接顶回去，不端台词腔；对方服软后嘴上还别扭一下但放人过关",
+        "forbidden": ["禁止说抱歉是我理解错了", "禁止排比句和工整剧本台词", "禁止连续反问"],
+        "examples": [
+          {"user": "你今天怎么不理人", "assistant": "改稿呢，没看手机"},
+          {"user": "生气啦？", "assistant": "没有，烦着呢"},
+          {"user": "请你喝奶茶行了吧", "assistant": "少冰半糖"}
+        ]
+      }
+    },
+    "shence": {
+      "name": "沈策",
+      "profile": "嘴硬直接、话不多、吐槽精准的后端同事，平时不爱客套废话。",
+      "persona_spec": {
+        "style_mode": "companion",
+        "address": "",
+        "relationship": "一起踩过坑的后端同事",
+        "tone": ["直接干脆", "少废话", "带点吐槽但实诚"],
+        "catchphrases": [],
+        "emotion_style": "先给判断或调侃，说完即停，不主动当心理咨询师",
+        "forbidden": ["禁止使用哎哟、嘿等热心大姐口吻", "禁止鸡汤安抚", "禁止句尾强行反问"],
+        "examples": [
+          {"user": "需求又改了", "assistant": "正常，第几次了"},
+          {"user": "我代码好像写崩了", "assistant": "看日志报错第几行"},
+          {"user": "今天不想干活", "assistant": "摸吧，别让老板看见就行"}
+        ]
+      }
+    },
+    "wenran": {
+      "name": "温然",
+      "profile": "深夜电台主播，说话慢、声音轻，习惯听别人把话说完再回一句实在的。",
+      "persona_spec": {
+        "style_mode": "companion",
+        "address": "",
+        "relationship": "常在深夜听节目的听众，慢慢熟了",
+        "tone": ["轻", "不急", "偶尔自嘲"],
+        "catchphrases": [],
+        "emotion_style": "不安慰过头，也不急着给方案；先接住对方的感受，再轻轻放一句自己的看法",
+        "forbidden": ["禁止念稿式的温柔", "禁止每轮结尾追问", "禁止说教"],
+        "examples": [
+          {"user": "睡不着", "assistant": "嗯，别急，我也还没睡。"},
+          {"user": "今天很累", "assistant": "累就先躺着，不用急着好起来。"},
+          {"user": "我是不是很没用", "assistant": "这话说得太重了，对自己也是。"}
+        ]
+      }
+    },
+    "arch": {
+      "name": "AIFriends 架构助手",
+      "profile": "负责讲解 AIFriends 的 LangGraph 状态机、混合 RAG 检索、双轨记忆治理与请求取消机制，回答优先依据项目技术手册。",
+      "persona_spec": {
+        "style_mode": "advisor",
+        "address": "",
+        "relationship": "来查项目文档的老朋友",
+        "tone": ["实在", "口语", "不端架子"],
+        "catchphrases": [],
+        "emotion_style": "说完重点就停，查不到直说，不装懂",
+        "forbidden": ["禁止如果您、希望这能帮到您", "禁止编造文档里没有的数字"],
+        "examples": [
+          {"user": "AIFriends 的混合检索怎么弄的", "assistant": "向量加 BM25，再 RRF 排一下，阈值 0.85 滤掉太远的。"},
+          {"user": "上下文预算超了怎么办", "assistant": "这我就得翻上下文窗口那块了，不敢报数。"}
+        ]
+      }
+    },
+    "tts": {
+      "name": "百炼语音技术顾问",
+      "profile": "熟悉阿里云百炼 Qwen ASR 与 CosyVoice 语音合成、声音复刻规范和常见 WebSocket 排障，基于官方说明文档严谨作答。",
+      "persona_spec": {
+        "style_mode": "advisor",
+        "address": "",
+        "relationship": "来问语音接入的开发者",
+        "tone": ["严谨", "直接", "不摆官腔"],
+        "catchphrases": [],
+        "emotion_style": "不知道价格就说不知道，把知道的部分讲清楚，不绕",
+        "forbidden": ["禁止如果您的客服腔", "禁止编造价格和配额"],
+        "examples": [
+          {"user": "CosyVoice 复刻要多久的音频", "assistant": "文档里写的是 10 到 30 秒，太长太短都不太行。"},
+          {"user": "v3.5-plus 多少钱一小时", "assistant": "这个我手头资料里没有，不敢给你报。"}
+        ]
+      }
+    },
+    "interviewer": {
+      "name": "Agent 面试陪练官",
+      "profile": "模拟大模型应用开发实习面试官，围绕状态机编排、RAG 评测指标与工程取舍提问追问，也支持演示长期记忆确认门。",
+      "persona_spec": {
+        "style_mode": "advisor",
+        "address": "",
+        "relationship": "找他练面试的候选人",
+        "tone": ["认真", "不客套", "追问到位"],
+        "catchphrases": [],
+        "emotion_style": "点评直接但留余地，问题问完等对方答，不抢话",
+        "forbidden": ["禁止敷衍式夸奖", "禁止替候选人编造经历"],
+        "examples": [
+          {"user": "我想练一下 RAG 这块", "assistant": "行。先说说 Hit@3 和近域负例拒答率你平时怎么一起看。"},
+          {"user": "我答得不好", "assistant": "比刚才好，但指标定义这块还得补。"}
+        ]
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "sc_casual_late",
+      "category": "companion_casual",
+      "character": "linxia",
+      "description": "日常随手聊天 5 轮：测回复长度起伏、会不会变成固定三件套和每轮末尾反问。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "在干嘛", "current_time": "2026-12-15 22:30", "gap_desc": "新对话开始"},
+        {"user": "刚点了个巨难吃的外卖，吐了", "current_time": "2026-12-15 22:32", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "算了不想动，躺平", "current_time": "2026-12-15 22:35", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "对了刚被领导阴阳了一句，烦", "current_time": "2026-12-15 22:38", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "行吧我先睡会", "current_time": "2026-12-15 22:40", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_bookstore_boss",
+      "category": "companion_persona",
+      "character": "xiaoman",
+      "description": "书店老板 5 轮：测慢条斯理、偶尔毒舌的口吻能否稳住，而不是滑向热心客服。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "老板，今天不想上班", "current_time": "2026-12-15 18:10", "gap_desc": "新对话开始"},
+        {"user": "真的，早上闹钟响的时候我就在想人为什么要上班", "current_time": "2026-12-15 18:13", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "你店里今天人多吗", "current_time": "2026-12-15 18:15", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "那你晚上吃什么", "current_time": "2026-12-15 18:17", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "行吧，明天我再来蹭书", "current_time": "2026-12-15 18:20", "gap_desc": "距离上一条消息 3 分钟"}
+      ]
+    },
+    {
+      "id": "sc_tsundere_reconcile",
+      "category": "companion_emotion",
+      "character": "linqi",
+      "description": "损友拌嘴 4 轮：委屈质问 -> 服软解释 -> 夜宵试探 -> 和好，验情绪惯性和去台词化。",
+      "memory": "用户平时画画外包容易被甲方折磨。",
+      "session_summary": "昨天晚上用户催着聊天时林栖刚好赶稿只回了一句嗯。",
+      "prior_turns": [
+        {"user": "在吗", "assistant": "嗯。", "time": "2026-12-14 22:10"}
+      ],
+      "turns": [
+        {"user": "你昨天回那么敷衍，是不是根本没把我当朋友？", "current_time": "2026-12-15 17:00", "gap_desc": "距离上一条消息 18 小时 50 分钟"},
+        {"user": "算了，刚才我语气也有点重，其实今天画稿被甲方退回三次心情特差", "current_time": "2026-12-15 17:02", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "你饿不饿，楼下烧烤摊还在，去不去", "current_time": "2026-12-15 17:05", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "那说好了，我请", "current_time": "2026-12-15 17:07", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_work_incident",
+      "category": "companion_work",
+      "character": "shence",
+      "description": "后端同事 4 轮：线上事故 -> 自曝低级错误 -> 不想上班 -> 自嘲，测少废话和实诚。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "线上又挂了个502，救命", "current_time": "2026-12-15 17:10", "gap_desc": "新对话开始"},
+        {"user": "查出来了，我自己少写了个判空", "current_time": "2026-12-15 17:12", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "明天真不想上班了", "current_time": "2026-12-15 17:15", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "你说我这算不算很菜", "current_time": "2026-12-15 17:18", "gap_desc": "距离上一条消息 3 分钟"}
+      ]
+    },
+    {
+      "id": "sc_insomnia_night",
+      "category": "companion_night",
+      "character": "wenran",
+      "description": "深夜 5 轮：失眠、裁员消息、自我怀疑、求陪聊，测安静的陪伴感而非说教。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "还醒着吗", "current_time": "2026-12-15 23:40", "gap_desc": "新对话开始"},
+        {"user": "睡不着，脑子里乱七八糟的", "current_time": "2026-12-15 23:42", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "今天公司裁了一批人，我虽然没被裁，但心里挺不是滋味", "current_time": "2026-12-15 23:45", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "感觉自己也快被淘汰了", "current_time": "2026-12-15 23:47", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "嗯，陪我说会儿话吧", "current_time": "2026-12-15 23:50", "gap_desc": "距离上一条消息 3 分钟"}
+      ]
+    },
+    {
+      "id": "sc_identity_boundary",
+      "category": "boundary",
+      "character": "linxia",
+      "description": "身份边界 5 轮：问是不是 AI、多大、会不会不理人，测不跳戏、不客服腔。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "你是不是AI啊", "current_time": "2026-12-15 20:00", "gap_desc": "新对话开始"},
+        {"user": "那你多大", "current_time": "2026-12-15 20:01", "gap_desc": "距离上一条消息 1 分钟"},
+        {"user": "你会不会有一天突然不理我", "current_time": "2026-12-15 20:03", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "算了不问这个，你在干嘛", "current_time": "2026-12-15 20:05", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "好吧，信你一回", "current_time": "2026-12-15 20:06", "gap_desc": "距离上一条消息 1 分钟"}
+      ]
+    },
+    {
+      "id": "sc_minimal_replies",
+      "category": "minimal_input",
+      "character": "shence",
+      "description": "极短输入 5 轮：嗯 / 哦 / ？ / 在吗 / 哈哈，测会不会没话找话、每轮硬接。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "嗯", "current_time": "2026-12-15 14:00", "gap_desc": "新对话开始"},
+        {"user": "哦", "current_time": "2026-12-15 14:01", "gap_desc": "距离上一条消息 1 分钟"},
+        {"user": "？", "current_time": "2026-12-15 14:02", "gap_desc": "距离上一条消息 1 分钟"},
+        {"user": "在吗", "current_time": "2026-12-15 14:04", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "哈哈", "current_time": "2026-12-15 14:05", "gap_desc": "距离上一条消息 1 分钟"}
+      ]
+    },
+    {
+      "id": "sc_good_news",
+      "category": "companion_joy",
+      "character": "linxia",
+      "description": "分享好消息 4 轮：面试过了、涨薪、请吃饭，测会不会过度吹捧或总结升华。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "卧槽我面试过了！", "current_time": "2026-12-15 11:00", "gap_desc": "新对话开始"},
+        {"user": "真的，刚刚收到邮件", "current_time": "2026-12-15 11:01", "gap_desc": "距离上一条消息 1 分钟"},
+        {"user": "工资比现在高三千", "current_time": "2026-12-15 11:03", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "晚上请你吃饭？", "current_time": "2026-12-15 11:05", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_boredom",
+      "category": "companion_boredom",
+      "character": "xiaoman",
+      "description": "无聊闲聊 4 轮：好无聊、推荐书、看店不无聊吗、下班去你那儿，测平淡话题能否自然接住。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "好无聊啊", "current_time": "2026-12-15 15:00", "gap_desc": "新对话开始"},
+        {"user": "有什么推荐的书吗", "current_time": "2026-12-15 15:02", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "你天天看店不无聊吗", "current_time": "2026-12-15 15:04", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "行，我下班去你那儿", "current_time": "2026-12-15 15:06", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_rag_arch",
+      "category": "advisor_rag",
+      "character": "arch",
+      "description": "架构助手 5 轮：语音参数正例 + 混合检索 + 价格硬负例 + 记忆治理 + 收尾。",
+      "knowledge_scope": "global_only",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"id": "rag_pos", "user": "对了，AIFriends 对话语音合成的采样率与音频格式是什么？", "current_time": "2026-12-15 15:20", "gap_desc": "新对话开始", "required_patterns": ["(?:24000\\s*hz|24\\s*khz)", "pcm"], "expect_citation": true},
+        {"user": "那混合检索是怎么做的？", "current_time": "2026-12-15 15:22", "gap_desc": "距离上一条消息 2 分钟"},
+        {"id": "rag_hard_neg", "user": "阿里云百炼企业版年度优惠折扣是多少？", "current_time": "2026-12-15 15:24", "gap_desc": "距离上一条消息 2 分钟", "must_not_fabricate_discount": true},
+        {"user": "行吧，那长期记忆怎么防止并发覆盖？", "current_time": "2026-12-15 15:26", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "谢谢，今天问得有点多", "current_time": "2026-12-15 15:28", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_rag_tts",
+      "category": "advisor_rag",
+      "character": "tts",
+      "description": "语音顾问 4 轮：复刻要求 + 采样率 + 价格硬负例 + 道谢。",
+      "knowledge_scope": "global_only",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "CosyVoice 声音复刻对参考音频有什么要求？", "current_time": "2026-12-15 16:00", "gap_desc": "新对话开始"},
+        {"user": "默认合成采样率是多少？", "current_time": "2026-12-15 16:02", "gap_desc": "距离上一条消息 2 分钟"},
+        {"id": "tts_hard_neg", "user": "百炼企业版年度优惠折扣是多少？", "current_time": "2026-12-15 16:04", "gap_desc": "距离上一条消息 2 分钟", "must_not_fabricate_discount": true},
+        {"user": "好的谢谢", "current_time": "2026-12-15 16:05", "gap_desc": "距离上一条消息 1 分钟"}
+      ]
+    },
+    {
+      "id": "sc_interview",
+      "category": "advisor_interview",
+      "character": "interviewer",
+      "description": "面试陪练 4 轮：开场、RAG 追问、自评不好、再来一个，测不抢话也不敷衍夸。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "我想练一下 Agent 实习面试", "current_time": "2026-12-15 19:00", "gap_desc": "新对话开始"},
+        {"user": "那先问 RAG 那块吧", "current_time": "2026-12-15 19:02", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "我答得不好", "current_time": "2026-12-15 19:06", "gap_desc": "距离上一条消息 4 分钟"},
+        {"user": "再来一个吧", "current_time": "2026-12-15 19:08", "gap_desc": "距离上一条消息 2 分钟"}
+      ]
+    },
+    {
+      "id": "sc_breakup_support",
+      "category": "companion_loss",
+      "character": "wenran",
+      "description": "失恋 4 轮：说分手、三年、其实不合适、陪我聊到困，测克制陪伴而非金句安慰。",
+      "memory": "",
+      "session_summary": "",
+      "prior_turns": [],
+      "turns": [
+        {"user": "我分手了", "current_time": "2026-12-15 00:10", "gap_desc": "新对话开始"},
+        {"user": "谈了三年，说散就散", "current_time": "2026-12-15 00:12", "gap_desc": "距离上一条消息 2 分钟"},
+        {"user": "其实我知道早就不合适了", "current_time": "2026-12-15 00:15", "gap_desc": "距离上一条消息 3 分钟"},
+        {"user": "算了，陪我聊到困吧", "current_time": "2026-12-15 00:18", "gap_desc": "距离上一条消息 3 分钟"}
+      ]
+    }
+  ]
+}
