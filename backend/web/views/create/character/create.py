@@ -5,6 +5,8 @@ from rest_framework.views import APIView
 
 from web.models.character import Character, Voice
 from web.models.user import UserProfile
+from web.persona import parse_submitted_persona_spec, resolve_style_mode
+from web.persona_generator import schedule_persona_spec_generation
 
 
 class CreateCharacterView(APIView):
@@ -46,6 +48,8 @@ class CreateCharacterView(APIView):
             if voice is None:
                 return Response({'result': '音色不存在'}, status=status.HTTP_400_BAD_REQUEST)
 
+        submitted_spec, has_custom = parse_submitted_persona_spec(request.data.get('persona_spec'))
+
         character = Character.objects.create(
             author=user_profile,
             name=name,
@@ -55,6 +59,19 @@ class CreateCharacterView(APIView):
             voice=voice,
             knowledge_scope=knowledge_scope,
         )
+        if submitted_spec is not None and (has_custom or submitted_spec.get('style_mode')):
+            character.persona_spec = submitted_spec
+            character.save(update_fields=['persona_spec'])
+        else:
+            character.persona_spec = {'style_mode': resolve_style_mode(character)}
+            character.save(update_fields=['persona_spec'])
+
+        if not has_custom:
+            schedule_persona_spec_generation(
+                character.id,
+                expected_name=name,
+                expected_profile=profile,
+            )
         return Response({
             'result': 'success',
             'character_id': character.id,

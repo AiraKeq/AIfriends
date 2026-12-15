@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from web.models.character import Character
+from web.persona import normalize_persona_spec
 
 
 class GetSingleCharacterView(APIView):
@@ -35,5 +36,6 @@ class GetSingleCharacterView(APIView):
                 'background_image': request.build_absolute_uri(character.background_image.url),
                 'voice_id': character.voice_id,
                 'knowledge_scope': character.knowledge_scope,
+                'persona_spec': normalize_persona_spec(character.persona_spec, character),
             },
         })

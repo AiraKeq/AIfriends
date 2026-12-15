@@ -5,6 +5,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from web.models.character import Character, Voice
+from web.persona import has_custom_persona_fields, parse_submitted_persona_spec, resolve_style_mode
+from web.persona_generator import schedule_persona_spec_generation
 from web.views.utils.photo import remove_old_photo
 
 
@@ -39,11 +41,30 @@ class UpdateCharacterView(APIView):
         except Character.DoesNotExist:
             return Response({'result': '角色不存在'}, status=status.HTTP_404_NOT_FOUND)
 
+        old_name = character.name
+        old_profile = character.profile
         old_photo = character.photo if photo else None
         old_background = character.background_image if background_image else None
 
+        submitted_spec, has_custom_submitted = parse_submitted_persona_spec(request.data.get('persona_spec'))
+        existing_has_custom = has_custom_persona_fields(character.persona_spec)
         character.name = name
         character.profile = profile
+        needs_regen = False
+        if submitted_spec is not None:
+            character.persona_spec = submitted_spec
+            if not has_custom_submitted and ((name != old_name) or (profile != old_profile) or not existing_has_custom):
+                spec = dict(submitted_spec)
+                if not spec.get('style_mode'):
+                    spec['style_mode'] = resolve_style_mode(character)
+                character.persona_spec = spec
+                needs_regen = True
+        else:
+            needs_regen = (not existing_has_custom) or (name != old_name) or (profile != old_profile)
+            if needs_regen and not existing_has_custom:
+                spec = dict(character.persona_spec) if isinstance(character.persona_spec, dict) else {}
+                spec['style_mode'] = resolve_style_mode(character)
+                character.persona_spec = spec
         if photo:
             character.photo = photo
         if background_image:
@@ -58,11 +79,19 @@ class UpdateCharacterView(APIView):
 
         with transaction.atomic():
             character.save()
-            # 事务提交成功后再删旧文件,避免保存失败把原图删没了
+            # 事务提交成功后再删旧文件并异步校准人设，避免并发或回滚冲突
             if old_photo:
                 transaction.on_commit(lambda: remove_old_photo(old_photo))
             if old_background:
                 transaction.on_commit(lambda: remove_old_photo(old_background))
+            if needs_regen:
+                transaction.on_commit(
+                    lambda: schedule_persona_spec_generation(
+                        character.id,
+                        expected_name=name,
+                        expected_profile=profile,
+                    )
+                )
 
         return Response({
             'result': 'success',

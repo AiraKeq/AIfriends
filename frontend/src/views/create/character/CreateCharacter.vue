@@ -5,6 +5,7 @@ import Profile from "@/views/create/character/components/Profile.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
 import Voice from "@/views/create/character/components/Voice.vue";
 import KnowledgeBinding from "@/views/create/character/components/KnowledgeBinding.vue";
+import PersonaSpecField from "@/views/create/character/components/PersonaSpecField.vue";
 import {onMounted, ref, useTemplateRef} from "vue";
 import {base64ToFile} from "@/js/utils/base64_to_file.js";
 import api from "@/js/http/api.js";
@@ -20,7 +21,15 @@ const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
 const knowledgeRef = useTemplateRef('knowledge-ref')
+const personaSpecRef = useTemplateRef('persona-spec-ref')
 const errorMessage = ref('')
+
+function resolveCharacterMeta() {
+  return {
+    name: nameRef.value?.myName || '',
+    profile: profileRef.value?.myProfile || '',
+  }
+}
 
 const voices = ref([])
 const curVoiceId = ref(null)
@@ -62,6 +71,9 @@ async function handleCreate() {
     formData.append('voice_id', voice)
     formData.append('profile', profile)
     formData.append('knowledge_scope', knowledgeRef.value?.myScope || 'hybrid_global')
+    if (personaSpecRef.value) {
+      formData.append('persona_spec', JSON.stringify(personaSpecRef.value.getSpecPayload()))
+    }
     formData.append('photo', base64ToFile(photo, 'photo.png'))
     formData.append('background_image', base64ToFile(backgroundImage, 'background_image.png'))
 
@@ -107,6 +119,7 @@ async function handleCreate() {
         <Name ref="name-ref" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" />
+        <PersonaSpecField ref="persona-spec-ref" :resolveMeta="resolveCharacterMeta" />
         <BackgroundImage ref="background-image-ref" />
         <KnowledgeBinding ref="knowledge-ref" />
 
