@@ -41,6 +41,12 @@ COLD_SHORT_PATTERNS = [
     r'歇着', r'睡吧', r'快躺', r'随便', r'就行', r'别纠结', r'别硬撑', r'别硬扛', r'别想太多',
 ]
 
+# 陪伴模板/固定句式（用户 2026-12-16：正常人说话很少依赖句式）
+TEMPLATE_PHRASE_PATTERNS = [
+    r'这种.{0,12}感觉', r'不光是.{0,12}还有', r'不过你愿意.{0,12}说明',
+    r'我在这儿(?:听着|陪着)', r'别急着跟自己', r'心里.{0,4}也?正常',
+]
+
 # 句尾问句（仅作中性记录；本项目允许正常关心式问句）
 QUESTION_ENDING_RE = re.compile(
     r'(?:[？?]|(?:了吗|了没|好不好|行不行|成不|对不对|是不是|你觉得呢|怎么突然|啥样|出太阳没|松快了没|忙什么去了|怎么了|咋了)[。！!]?)$'
@@ -48,7 +54,7 @@ QUESTION_ENDING_RE = re.compile(
 # 杠精反问（需人工复核）
 RHETORICAL_RE = re.compile(r'(?:难道|是不是.{0,6}吗|怎么能.{0,6}呢|还不.{0,6}吗)')
 # 对称 / 假对比 / 过度破折号
-SYMMETRY_RE = re.compile(r'(?:不是.{1,12}而是|不仅.{1,12}而且|既.{1,10}又|一方面.{1,15}另一方面|——)')
+SYMMETRY_RE = re.compile(r'(?:不是.{1,12}(?:而是|，是)|不仅.{1,12}而且|既.{1,10}又|一方面.{1,15}另一方面|——)')
 # 固定起手词（候选；“其实”“嗯”“行吧”等自然口语不在此列）
 OPENER_TRANSITION_RE = re.compile(r'^(?:不过|说实话|坦白讲|哎哟|哎呀)')
 # 口语温度线索（仅作参考，不参与评分）
@@ -94,6 +100,14 @@ def audit_texts(texts: list[str], label: str = '样本') -> dict:
             cold_texts += 1
             for h in hits:
                 cold_tokens[h] += 1
+    template_tokens = Counter()
+    template_texts = 0
+    for t in cleaned:
+        hits = [p for p in TEMPLATE_PHRASE_PATTERNS if re.search(p, t)]
+        if hits:
+            template_texts += 1
+            for h in hits:
+                template_tokens[h] += 1
     warm_hits = sum(1 for t in cleaned if WARM_CONNECTOR_RE.search(t))
 
     # 多句分段统计（以句号/问号/叹号切分，仅作参考）
@@ -129,6 +143,8 @@ def audit_texts(texts: list[str], label: str = '样本') -> dict:
         'top_prefixes': top_prefixes,
         'cold_short_phrase_pct': round(cold_texts / len(cleaned) * 100, 1),
         'cold_short_top': cold_tokens.most_common(5),
+        'template_phrase_pct': round(template_texts / len(cleaned) * 100, 1),
+        'template_phrase_top': template_tokens.most_common(5),
         'warm_connector_pct': round(warm_hits / len(cleaned) * 100, 1),
     }
 
@@ -159,6 +175,7 @@ def print_report(report: dict):
         f"≥3句 {report['multi_clause_ge3_pct']}% | 句尾带问句 {report['question_ending_pct']}%\n"
         f"  需修缺陷：AI套话/客服过渡 {report['cliche_filler_pct']}% | 假对比/破折号 {report['symmetry_dash_pct']}% | "
         f"杠精反问 {report['rhetorical_pct']}% | 冷漠/指使短词 {report['cold_short_phrase_pct']}%（命中：{report['cold_short_top']}）\n"
+        f"  模板/固定句式：{report['template_phrase_pct']}%（命中：{report['template_phrase_top']}）\n"
         f"  起手式（候选）：固定起手词 {report['opener_transition_pct']}% | 前2字重复 {report['repeated_2char_prefix_pct']}% | "
         f"高频开头 {report['top_prefixes']}\n"
         f"  口语温度线索（参考）：自然语气/关心词 {report['warm_connector_pct']}%\n"
