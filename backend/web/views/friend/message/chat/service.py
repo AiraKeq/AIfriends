@@ -29,40 +29,18 @@ from web.views.friend.message.chat.graph import (
     build_langfuse_callbacks,
     get_thread_lock,
 )
+from web.views.friend.message.chat.tts_client import (
+    DASHSCOPE_TTS_MODEL,
+    DASHSCOPE_WS_URL,
+    DEEPSEEK_VOICES,
+    TTS_SAMPLE_RATE,
+    model_for_voice,
+    pcm_to_wav_bytes as _pcm_to_wav_bytes,
+    synthesize_wav_base64,
+    wait_tts_started,
+)
 from web.views.friend.message.memory.update import update_memory
 from web.chat_runtime import current_turn_messages, iter_chat_events, visible_answer
-
-DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
-DASHSCOPE_TTS_MODEL = 'cosyvoice-v3-flash'
-TTS_SAMPLE_RATE = 24000
-DEEPSEEK_VOICES = ('stella', 'tide')
-
-
-async def wait_tts_started(ws):
-    async with asyncio.timeout(15):
-        while True:
-            raw = await ws.recv()
-            if isinstance(raw, bytes):
-                continue
-            event = (json.loads(raw).get('header') or {}).get('event')
-            if event == 'task-started':
-                return
-            if event == 'task-failed':
-                raise RuntimeError('TTS start failed')
-
-_COSYVOICE_PREFIXES = (
-    'cosyvoice-v3-plus',
-    'cosyvoice-v3-flash',
-    'cosyvoice-v3.5-plus',
-    'cosyvoice-v3.5-flash',
-)
-
-
-def model_for_voice(voice_id: str) -> str:
-    for prefix in _COSYVOICE_PREFIXES:
-        if voice_id.startswith(prefix):
-            return prefix
-    return DASHSCOPE_TTS_MODEL
 
 
 def build_system_prompt(friend: Friend) -> str:
@@ -415,129 +393,3 @@ def resume_friend_chat(friend: Friend, approve: bool, *, channel='web') -> dict:
             record_friend_message(friend, str(humans[-1].content), {'messages': [humans[-1]], 'turn_id': turn_id},
                                   content, total_usage, channel=channel)
     return {'content': content, 'interrupt': pending, 'usage': usage, 'turn_id': turn_id}
-
-
-def _pcm_to_wav_bytes(pcm_bytes: bytes, sample_rate: int = TTS_SAMPLE_RATE) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, 'wb') as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm_bytes)
-    return buf.getvalue()
-
-
-async def _dashscope_tts_pcm(text: str, voice_id: str) -> bytes:
-    api_key = os.getenv('DASHSCOPE_API_KEY') or ''
-    if not api_key:
-        return b''
-    headers = {'Authorization': f'Bearer {api_key}'}
-    task_id = str(uuid.uuid4())
-    model = model_for_voice(voice_id)
-    pcm_chunks = []
-
-    async with websockets.connect(
-        DASHSCOPE_WS_URL,
-        additional_headers=headers,
-        open_timeout=10, close_timeout=0.25,
-        max_size=None,
-    ) as ws:
-        await ws.send(json.dumps({
-            'header': {
-                'action': 'run-task',
-                'task_id': task_id,
-                'streaming': 'duplex',
-            },
-            'payload': {
-                'task_group': 'audio',
-                'task': 'tts',
-                'function': 'SpeechSynthesizer',
-                'model': model,
-                'parameters': {
-                    'text_type': 'PlainText',
-                    'voice': voice_id,
-                    'format': 'pcm',
-                    'sample_rate': TTS_SAMPLE_RATE,
-                },
-                'input': {},
-            },
-        }))
-        await wait_tts_started(ws)
-        await ws.send(json.dumps({
-            'header': {
-                'action': 'continue-task',
-                'task_id': task_id,
-                'streaming': 'duplex',
-            },
-            'payload': {'input': {'text': text}},
-        }))
-        await ws.send(json.dumps({
-            'header': {
-                'action': 'finish-task',
-                'task_id': task_id,
-                'streaming': 'duplex',
-            },
-            'payload': {'input': {}},
-        }))
-
-        async for msg in ws:
-            if isinstance(msg, bytes):
-                pcm_chunks.append(msg)
-                continue
-            try:
-                event = (json.loads(msg).get('header') or {}).get('event')
-            except Exception:
-                continue
-            if event in ('task-finished', 'task-failed'):
-                break
-
-    return b''.join(pcm_chunks)
-
-
-def _gptsovits_tts_wav(text: str) -> bytes:
-    base_url = settings.GPT_SOVITS_API_URL
-    ref_audio = (os.getenv('GPT_SOVITS_REF_AUDIO') or '').strip()
-    if not base_url or not ref_audio:
-        return b''
-
-    payload = {
-        'text': text,
-        'text_lang': os.getenv('GPT_SOVITS_TEXT_LANG', 'zh'),
-        'ref_audio_path': ref_audio,
-        'prompt_text': os.getenv('GPT_SOVITS_PROMPT_TEXT', ''),
-        'prompt_lang': os.getenv('GPT_SOVITS_PROMPT_LANG', 'zh'),
-        'media_type': 'wav',
-        'streaming_mode': False,
-    }
-    req = urllib.request.Request(
-        f'{base_url}/tts',
-        data=json.dumps(payload).encode('utf-8'),
-        headers={'Content-Type': 'application/json'},
-        method='POST',
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
-
-
-def synthesize_wav_base64(text: str, friend: Friend) -> str | None:
-    """按配置尝试合成 WAV 音频（Base64），失败时静默降级返回 None。"""
-    clean_text = (text or '').strip()
-    if not clean_text:
-        return None
-
-    voice_obj = getattr(friend.character, 'voice', None)
-    voice_id = voice_obj.voice_id if voice_obj else DEFAULT_VOICE_ID
-
-    try:
-        if settings.GPT_SOVITS_API_URL and (os.getenv('GPT_SOVITS_REF_AUDIO') or '').strip():
-            wav_bytes = _gptsovits_tts_wav(clean_text)
-            if wav_bytes:
-                return base64.b64encode(wav_bytes).decode('ascii')
-
-        if voice_id not in DEEPSEEK_VOICES and os.getenv('DASHSCOPE_API_KEY'):
-            pcm = asyncio.run(_dashscope_tts_pcm(clean_text, voice_id))
-            if pcm:
-                return base64.b64encode(_pcm_to_wav_bytes(pcm)).decode('ascii')
-    except Exception as exc:
-        print(f'[bot-tts] 合成失败，降级为纯文字：{exc}')
-    return None

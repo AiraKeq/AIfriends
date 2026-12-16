@@ -39,36 +39,23 @@ from web.views.friend.message.chat.service import (
     prepare_chat_run,
     record_chat_trace,
     record_friend_message,
+)
+from web.views.friend.message.chat.tts_client import (
+    DASHSCOPE_TTS_MODEL,
+    DASHSCOPE_WS_URL,
+    DEEPSEEK_VOICES,
+    TTS_SAMPLE_RATE,
+    drain_text_queue,
+    model_for_voice,
+    next_text_chunk,
+    run_duplex_pair,
+    stream_dashscope_tts,
+    stream_deepseek_tts,
     wait_tts_started,
 )
 from web.views.friend.message.chat.voice_emotion import EmotionPrefixParser
 
-# 阿里云 CosyVoice 的 WebSocket 端点与模型
-DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
-DASHSCOPE_TTS_MODEL = 'cosyvoice-v3-flash'
-# 前端 AudioContext 按 24kHz 解码 PCM，这里必须一致，否则声音变调
-TTS_SAMPLE_RATE = 24000
-
-# DeepSeek 只有这两个内置音色
-DEEPSEEK_VOICES = ('stella', 'tide')
 _TTS_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv('TTS_MAX_CONCURRENT', '2'))))
-
-# 已知的 CosyVoice 模型前缀，用来从 voice_id 反推该用哪个模型合成。
-# voice_id 形如 cosyvoice-v3-flash-xxxx / cosyvoice-v3-plus-xxxx，
-# 前缀本身就是模型名。用错模型合成 plus 的音色会直接失败。
-_COSYVOICE_PREFIXES = (
-    'cosyvoice-v3-plus',
-    'cosyvoice-v3-flash',
-    'cosyvoice-v3.5-plus',
-    'cosyvoice-v3.5-flash',
-)
-
-
-def model_for_voice(voice_id: str) -> str:
-    for prefix in _COSYVOICE_PREFIXES:
-        if voice_id.startswith(prefix):
-            return prefix
-    return DASHSCOPE_TTS_MODEL
 
 # 调试日志：后端终端里的 print 不容易拿到，写文件方便排查 TTS
 _DEBUG_LOG = Path(settings.BASE_DIR) / 'tts_debug.log'
@@ -293,171 +280,30 @@ class MessageChatView(APIView):
 
     async def drain_text_q(self, text_q):
         """TTS 不可用时也要把队列读空，否则主线程永远收不到结束哨兵。"""
-        while not text_q.sentinel_received:
-            text = await self.next_text(text_q)
-            if text is None:
-                break
+        await drain_text_queue(text_q)
 
     async def next_text(self, text_q, *, peek=False):
-        # 不把阻塞Queue.get放入executor；取消异步等待时不会遗留占用线程的get。
-        while True:
-            text_q.run.check()
-            try:
-                if peek:
-                    if text_q.empty():
-                        raise Empty
-                    return text_q.peek()
-                return text_q.get_nowait()
-            except Empty:
-                await asyncio.sleep(0.02)
-
-    # ── 阿里云 CosyVoice ──────────────────────────────────────────────
+        return await next_text_chunk(text_q, peek=peek)
 
     async def tts_loop_dashscope(self, text_q, out_q, voice):
-        api_key = os.getenv('DASHSCOPE_API_KEY') or ''
-        headers = {'Authorization': f'Bearer {api_key}'}
-        try:
-            ws = await websockets.connect(
-                DASHSCOPE_WS_URL,
-                additional_headers=headers,
-                open_timeout=10, close_timeout=0.25,
-                max_size=None,   # 音频帧可能很大，别用默认 1MB 限制
-            )
-        except Exception as exc:
-            _dbg(f'dashscope connect fail: {type(exc).__name__}')
-            raise RuntimeError('TTS connection failed') from exc
-
-        task_id = str(uuid.uuid4())
-        model = model_for_voice(voice)
-        _dbg(f'dashscope connected task={task_id[:8]} model={model}')
-        async with ws:
-            # 确认门可能直接暂停且没有正文。空任务不能等供应商音频结束事件。
-            if await self.next_text(text_q, peek=True) is None:
-                return
-            await ws.send(json.dumps({
-                'header': {
-                    'action': 'run-task',
-                    'task_id': task_id,
-                    'streaming': 'duplex',
-                },
-                'payload': {
-                    'task_group': 'audio',
-                    'task': 'tts',
-                    'function': 'SpeechSynthesizer',
-                    'model': model,
-                    'parameters': {
-                        'text_type': 'PlainText',
-                        'voice': voice,
-                        'format': 'pcm',
-                        'sample_rate': TTS_SAMPLE_RATE,
-                    },
-                    'input': {},
-                },
-            }))
-            await wait_tts_started(ws)
-            await self.run_tts_pair(
-                self.dashscope_sender(text_q, ws, task_id),
-                self.dashscope_receiver(out_q, ws),
-            )
-
-    async def dashscope_sender(self, text_q, ws, task_id):
-        while True:
-            text = await self.next_text(text_q)
-            if text is None:
-                await ws.send(json.dumps({
-                    'header': {
-                        'action': 'finish-task',
-                        'task_id': task_id,
-                        'streaming': 'duplex',
-                    },
-                    'payload': {'input': {}},
-                }))
-                break
-            await ws.send(json.dumps({
-                'header': {
-                    'action': 'continue-task',
-                    'task_id': task_id,
-                    'streaming': 'duplex',
-                },
-                'payload': {'input': {'text': text}},
-            }))
-
-    async def dashscope_receiver(self, out_q, ws):
-        audio_frames = 0
-        async for msg in ws:
-            if isinstance(msg, bytes):
-                audio_frames += 1
-                out_q.put({'audio': base64.b64encode(msg).decode('utf-8')})
-                continue
-            try:
-                data = json.loads(msg)
-            except Exception:
-                continue
-            event = (data.get('header') or {}).get('event')
-            if event == 'task-finished':
-                _dbg(f'dashscope done, audio_frames={audio_frames}')
-                break
-            if event == 'task-failed':
-                _dbg(f'dashscope task failed: {data}')
-                raise RuntimeError('TTS task failed')
-
-    # ── DeepSeek（旧音色兼容）────────────────────────────────────────
+        await stream_dashscope_tts(
+            text_q,
+            out_q,
+            voice,
+            connect_fn=websockets.connect,
+            dbg=_dbg,
+        )
 
     async def tts_loop_deepseek(self, text_q, out_q, voice):
-        api_key = os.getenv('API_KEY') or os.getenv('DEEPSEEK_API_KEY')
-        tts_url = os.getenv('TTS_URL', 'wss://api.deepseek.com/v1/tools/tts')
-        if voice not in DEEPSEEK_VOICES:
-            voice = 'stella'
-        url = f'{tts_url}?voice_id={voice}&format=pcm'
-        headers = {'Authorization': f'Bearer {api_key}'}
-
-        try:
-            ws = await websockets.connect(url, additional_headers=headers, open_timeout=10, close_timeout=0.25)
-        except Exception as exc:
-            print(f'[chat] DeepSeek TTS 连接失败，降级为纯文字：{exc}')
-            await self.drain_text_q(text_q)
-            return
-
-        async with ws:
-            await self.run_tts_pair(
-                self.deepseek_sender(text_q, ws),
-                self.deepseek_receiver(out_q, ws),
-            )
-
-    async def deepseek_sender(self, text_q, ws):
-        while True:
-            text = await self.next_text(text_q)
-            if text is None:
-                await ws.send(json.dumps({'event': 'finish_text'}))
-                break
-            await ws.send(json.dumps({'event': 'text', 'text': text}))
-
-    async def deepseek_receiver(self, out_q, ws):
-        async for msg in ws:
-            if isinstance(msg, bytes):
-                out_q.put({'audio': base64.b64encode(msg).decode('utf-8')})
-            else:
-                data = json.loads(msg)
-                if data.get('event') == 'finish':
-                    if data.get('code') != 'success':
-                        print(f'[chat] TTS 结束：{data}')
-                    break
+        await stream_deepseek_tts(
+            text_q,
+            out_q,
+            voice,
+            connect_fn=websockets.connect,
+        )
 
     async def run_tts_pair(self, sender, receiver):
-        tx, rx = asyncio.create_task(sender), asyncio.create_task(receiver)
-        try:
-            await asyncio.wait({tx, rx}, return_when=asyncio.FIRST_COMPLETED)
-            if rx.done():
-                await rx
-                if not tx.done():
-                    raise RuntimeError('TTS closed before text completed')
-            await tx
-            await rx
-        finally:
-            for task in (tx, rx):
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(tx, rx, return_exceptions=True)
+        await run_duplex_pair(sender, receiver)
 
     # ─────────────────────────────────────────────────────────────────
     # SSE 主循环

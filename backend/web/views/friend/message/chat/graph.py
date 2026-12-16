@@ -39,7 +39,13 @@ from web.documents.utils.custom_embeddings import CustomEmbeddings
 from web.documents.utils.retriever import TABLE_NAME, get_cached_knowledge_stores, hybrid_retrieve
 from web.documents.utils.publication import published_document_versions, serialize_knowledge_write
 from web.models.friend import Friend
-from web.persona import build_system_prompt as build_layered_prompt, normalize_persona_spec, prompt_layers_version, resolve_style_mode
+from web.persona import (
+    build_companion_priming_pairs,
+    build_system_prompt as build_layered_prompt,
+    normalize_persona_spec,
+    prompt_layers_version,
+    resolve_style_mode,
+)
 from web.views.friend.message.chat.grounding import KB_GROUNDING_RULES, KB_HIT_INSTRUCTION, with_grounding_rules
 from web.views.friend.message.chat.voice_emotion import (
     MIND_MONOLOGUE_PROMPT_INSTRUCTION,
@@ -438,13 +444,15 @@ class ChatGraph:
             tool_choice='auto' if single_pass_tools else 'required',
         )
         if '11434' in (base_url or ''):
+            casual_llm = llm
             casual_llm_with_tools = llm_with_tools
         else:
             casual_temp, casual_penalty = _casual_sampling_options()
-            casual_llm_with_tools = _build_llm(
+            casual_llm = _build_llm(
                 temperature=casual_temp,
                 frequency_penalty=casual_penalty,
-            ).bind_tools(
+            )
+            casual_llm_with_tools = casual_llm.bind_tools(
                 planner_tools,
                 tool_choice='auto' if single_pass_tools else 'required',
             )
@@ -493,30 +501,121 @@ class ChatGraph:
             '（包括产品介绍、收费方式、日程日期）时，必须直接输出工具调用请求调用 '
             'search_knowledge_base，调用前不要输出“搜索中”“我查一下”等过渡文字。'
         )
+        _COMPANION_TOOL_FOOTER = (
+            '【需要查时间、资料或记事时】\n'
+            '你有 get_time、search_knowledge_base、save_memory 三个工具。'
+            '仅当用户明确询问准确钟点日期、要查文档或产品资料、或明确让你记住个人信息时，再静默发起工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`）。'
+            '日常寒暄、倾诉心情、吐槽工作等纯聊天场景直接以熟人身份回复，不要分析也不要查资料。'
+        )
+        _COMPANION_TOOL_CUE_RE = re.compile(
+            r'现在几点|几点了|钟点|今天几号|明天几号|星期几|周几|礼拜几|哪一天|当前(?:时间|日期)|查一下时间|'
+            r'记住|别忘|帮我记|我叫|我喜欢|我讨厌|我住|生日|过敏|忌口|'
+            r'查一|搜一|找一|文档|资料|手册|官网|报错|错误码|401|500|怎么实现|怎么配置|什么原因|什么原理|多少钱|收费|'
+            r'接口|api|sdk|rag|websocket|cosyvoice|langgraph|aifriends|百炼|部署',
+            re.IGNORECASE,
+        )
 
-        def inference_view(state: AgentState, messages=None, *, allow_retry_hint=True, instruction=None):
-            invoke_messages = list(state['messages'] if messages is None else messages)
+        def _resolve_state_context(state: AgentState):
             friend_obj = None
-            char_name = ''
-            char_spec = {}
-            if state.get('friend_id'):
-                try:
+            char_obj = None
+            try:
+                if state.get('friend_id'):
                     friend_obj = (
                         Friend.objects.select_related('character')
                         .filter(pk=state.get('friend_id'))
                         .first()
                     )
-                    if friend_obj is not None and friend_obj.character is not None:
-                        char_name = friend_obj.character.name or ''
-                        char_spec = friend_obj.character.persona_spec or {}
-                except Exception:
-                    pass
+                    if friend_obj is not None:
+                        char_obj = friend_obj.character
+                elif state.get('character_id'):
+                    from web.models.character import Character
+                    char_obj = Character.objects.filter(pk=state.get('character_id')).first()
+            except Exception:
+                pass
+            style_mode = resolve_style_mode(char_obj) if char_obj is not None else 'companion'
+            return friend_obj, char_obj, style_mode
+
+        def _companion_uses_plain_chat(state: AgentState, char_obj, style_mode: str) -> bool:
+            """纯陪伴闲聊不挂载工具 schema 与后端规则墙，只在存在明确工具意图或流程延续时接入工具。"""
+            if not single_pass_tools or prompt_layers_version() == 'v1':
+                return False
+            if style_mode != 'companion' or char_obj is None:
+                return False
+            if (
+                state.get('kb_searched_this_turn')
+                or state.get('kb_retried')
+                or (state.get('steps') or 0) > 0
+                or state.get('memory_decision') is not None
+                or state.get('pending_fact')
+            ):
+                return False
+            msgs = state.get('messages') or []
+            if not msgs or not isinstance(msgs[-1], HumanMessage):
+                return False
+            last_content = msgs[-1].content
+            text = last_content if isinstance(last_content, str) else ''.join(
+                b.get('text', '') for b in last_content if isinstance(b, dict)
+            )
+            return not bool(_COMPANION_TOOL_CUE_RE.search(text or ''))
+
+        def _build_casual_system_notes(state: AgentState) -> str:
+            notes: list[str] = []
+            if state.get('temporal_hint'):
+                notes.append(f'【时间背景】{state["temporal_hint"]}。')
+            if state.get('mind_monologue_enabled'):
+                prev_mood = state.get('affective_state')
+                if prev_mood:
+                    notes.append(f'【当前情绪惯性】上一轮结束时情绪状态：{json.dumps(prev_mood, ensure_ascii=False)}。')
+                notes.append(MIND_MONOLOGUE_PROMPT_INSTRUCTION)
+            elif state.get('voice_emotion_enabled'):
+                notes.append(VOICE_EMOTION_PROMPT_INSTRUCTION)
+            return '\n\n'.join(notes)
+
+        def inference_view(
+            state: AgentState,
+            messages=None,
+            *,
+            allow_retry_hint=True,
+            instruction=None,
+            casual_plain: bool = False,
+        ):
+            invoke_messages = list(state['messages'] if messages is None else messages)
+            friend_obj, char_obj, style_mode = _resolve_state_context(state)
+            char_name = getattr(char_obj, 'name', '') or ''
+            char_spec = getattr(char_obj, 'persona_spec', None) or {}
+
+            if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
+                from types import SimpleNamespace
+                target_friend = friend_obj or SimpleNamespace(character=char_obj, memory='', session_summary='')
+                unified_sys = build_layered_prompt(target_friend, include_scene_tools=False)
+                inline_notes = _build_casual_system_notes(state)
+                if inline_notes:
+                    unified_sys = f'{unified_sys}\n\n{inline_notes}'
+                history_msgs = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
+                human_count = sum(1 for m in history_msgs if isinstance(m, HumanMessage))
+                priming_msgs: list[BaseMessage] = []
+                if human_count <= 2:
+                    for u_text, a_text in build_companion_priming_pairs(
+                        char_obj,
+                        include_mind_tag=bool(state.get('mind_monologue_enabled')),
+                    ):
+                        priming_msgs.append(HumanMessage(content=u_text))
+                        priming_msgs.append(AIMessage(content=a_text))
+                assembled = [SystemMessage(content=unified_sys), *priming_msgs, *history_msgs]
+                return trim_messages_for_inference(
+                    assembled,
+                    max_turns=CHAT_HISTORY_WINDOW_TURNS,
+                    token_budget=max(1, CHAT_INPUT_TOKEN_BUDGET),
+                )
 
             # ★ 推理视图实时热同步五层最新提示词（含角色编辑后的 persona_spec）与记忆快照，不改存档消息历史 ★
             use_layered = friend_obj is not None and prompt_layers_version() != 'v1'
             if use_layered:
                 fresh_prompt = build_layered_prompt(friend_obj)
-                wrapped = f'{_TOOL_PRIORITY_TOP}\n\n{fresh_prompt}\n\n{_TOOL_PRIORITY_TAIL}'
+                if style_mode == 'advisor':
+                    wrapped = f'{_TOOL_PRIORITY_TOP}\n\n{fresh_prompt}\n\n{_TOOL_PRIORITY_TAIL}'
+                else:
+                    wrapped = f'{fresh_prompt}\n\n{_COMPANION_TOOL_FOOTER}'
                 if invoke_messages and isinstance(invoke_messages[0], SystemMessage):
                     invoke_messages[0] = SystemMessage(content=wrapped)
                 else:
@@ -529,7 +628,10 @@ class ChatGraph:
                         friend_obj.memory,
                         friend_obj.session_summary,
                     )
-                if '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
+                if state.get('character_id') is not None and prompt_layers_version() != 'v1' and style_mode == 'companion':
+                    if '【需要查时间、资料或记事时】' not in first_content:
+                        first_content = f'{first_content}\n\n{_COMPANION_TOOL_FOOTER}'
+                elif '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
                     first_content = f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
                 invoke_messages[0] = SystemMessage(content=first_content)
             else:
@@ -613,30 +715,13 @@ class ChatGraph:
                 res = res.model_copy(update={'content': clean})
             return res, mind
 
-        def _resolve_state_style_mode(state: AgentState) -> str:
-            friend_id = state.get('friend_id')
-            character_id = state.get('character_id')
-            try:
-                if friend_id:
-                    friend_obj = (
-                        Friend.objects.select_related('character')
-                        .filter(pk=friend_id)
-                        .first()
-                    )
-                    if friend_obj and friend_obj.character:
-                        return resolve_style_mode(friend_obj.character)
-                elif character_id:
-                    from web.models.character import Character
-                    char_obj = Character.objects.filter(pk=character_id).first()
-                    if char_obj:
-                        return resolve_style_mode(char_obj)
-            except Exception:
-                pass
-            return 'companion'
-
         def model_call(state: AgentState) -> dict:
             check_chat_run()
-            if single_pass_tools:
+            _friend_obj, char_obj, style_mode = _resolve_state_context(state)
+            use_casual_plain = _companion_uses_plain_chat(state, char_obj, style_mode)
+            if use_casual_plain:
+                instruction = None
+            elif single_pass_tools:
                 if state.get('kb_searched_this_turn'):
                     base_inst = (
                         '本轮已检索过知识库。除非确实缺少另一问项证据，不要重复检索相同内容；'
@@ -644,8 +729,8 @@ class ChatGraph:
                     )
                 else:
                     base_inst = (
-                        '如需查询准确时间、检索知识库或登记待确认记忆，请直接输出工具调用且不写任何过渡文字；'
-                        '无需调用工具时，请直接以当前角色身份自然回复用户。'
+                        '如需查询准确时间、检索知识库或登记待确认记忆，请直接发出工具调用且正文与标签完全留空（绝不在调用前写开场白或试探性回答）；'
+                        '无需调用工具时，直接以当前角色身份自然回复用户。'
                     )
                 instruction = _reply_instruction(state, base_inst)
             else:
@@ -654,16 +739,22 @@ class ChatGraph:
                     '无需继续查资料/操作时调用compose_answer，最终回答将在独立阶段生成。'
                 )
             try:
-                invoke_messages = inference_view(state, instruction=instruction)
+                invoke_messages = inference_view(state, instruction=instruction, casual_plain=use_casual_plain)
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()]}
-            writer = get_stream_writer() if single_pass_tools else None
-            use_casual_model = (
+            # advisor 首轮尚未检索知识库前不预流式推流，防止模型“先写试探开场再附 tool_calls”时将首轮草稿泄漏给前端与 TTS。
+            defer_first_pass_stream = (
                 single_pass_tools
+                and style_mode == 'advisor'
                 and not state.get('kb_searched_this_turn')
-                and _resolve_state_style_mode(state) == 'companion'
             )
-            active_llm = casual_llm_with_tools if use_casual_model else llm_with_tools
+            writer = None if defer_first_pass_stream else (get_stream_writer() if single_pass_tools else None)
+            if use_casual_plain:
+                active_llm = casual_llm
+            elif single_pass_tools and not state.get('kb_searched_this_turn') and style_mode == 'companion':
+                active_llm = casual_llm_with_tools
+            else:
+                active_llm = llm_with_tools
             res = invoke_chat_model(active_llm, invoke_messages, writer=writer)
             if state.get('kb_status') == 'partial_error' and not res.tool_calls:
                 note = '部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'

@@ -95,6 +95,21 @@ class EmotionPrefixParserTests(SimpleTestCase):
         self.assertEqual(emo2, 'neutral')
         self.assertIsNone(mind2)
 
+    def test_strips_leaked_mind_tag_after_plain_prefix_without_breaking_brackets(self):
+        parser = EmotionPrefixParser()
+        chunks = ['前文铺垫。', '[m|neut', 'ral|专注|3|直接', '开问]\n', '正式回复 [注意] 继续。']
+        outputs = []
+        for chunk in chunks:
+            _, text = parser.feed(chunk)
+            if text:
+                outputs.append(text)
+        _, tail = parser.flush()
+        if tail:
+            outputs.append(tail)
+
+        self.assertEqual(''.join(outputs), '前文铺垫。正式回复 [注意] 继续。')
+        self.assertEqual(parser.mind_state, {'mood': '专注', 'tension': 3, 'stance': '直接开问'})
+
 
 class VoiceTtsParamTests(SimpleTestCase):
     def test_instruction_only_added_for_v35_models(self):
@@ -238,3 +253,69 @@ class SinglePassMindAndDedupeTests(TestCase):
             self.assertEqual(''.join(e['content'] for e in events2 if e.get('content')), '[m|neutral|松口|2|别扭应下] 行吧。')
             state2 = app.get_state(cfg).values
             self.assertEqual(state2['affective_state'], {'mood': '松口', 'tension': 2, 'stance': '别扭应下'})
+
+    def test_advisor_tool_turn_suppresses_preamble_draft_and_strips_second_pass_mind_tag(self):
+        from contextlib import ExitStack
+        from langgraph.checkpoint.memory import MemorySaver
+        from web.chat_runtime import iter_chat_events
+        from web.views.friend.message.chat import graph as graph_mod
+
+        advisor = Character.objects.create(
+            author=self.profile,
+            name='Agent 面试陪练官',
+            profile='模拟大模型应用开发实习面试官。',
+            photo='test.png',
+            background_image='test.png',
+        )
+        advisor_friend = Friend.objects.create(me=self.profile, character=advisor)
+        call_count = {'n': 0}
+
+        def fake_invoke(_msgs):
+            call_count['n'] += 1
+            return AIMessage(
+                content='行，那从 RAG 开始。',
+                tool_calls=[{'id': 'call_rag_1', 'name': 'search_knowledge_base', 'args': {'query': 'RAG 检索'}}],
+            )
+
+        def fake_stream(_msgs):
+            call_count['n'] += 1
+            yield AIMessageChunk(content='[m|neutral|专注|3|好嘞直接问]\n')
+            yield AIMessageChunk(content='你的 RAG 链路里召回和重排是怎么做的？')
+
+        llm = SimpleNamespace(stream=fake_stream, invoke=fake_invoke)
+        llm.bind_tools = lambda _, **kwargs: llm
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(graph_mod, 'ChatOpenAI', return_value=llm))
+            stack.enter_context(patch.object(graph_mod, 'get_checkpointer', return_value=MemorySaver()))
+            stack.enter_context(patch.object(graph_mod, 'get_cached_knowledge_stores', return_value=(object(), object())))
+            stack.enter_context(patch.object(graph_mod, 'published_document_versions', return_value={}))
+            stack.enter_context(patch.object(
+                graph_mod,
+                'hybrid_retrieve',
+                return_value=[{'source': '面试考点.md', 'section': '2. RAG', 'content': 'Hit@3 与 MRR@3 考点'}],
+            ))
+            app = graph_mod.ChatGraph.create_app()
+            cfg = {'configurable': {'thread_id': 'advisor-preamble-leak'}}
+            parser = EmotionPrefixParser()
+            outputs = []
+            for ev in iter_chat_events(app, {
+                'messages': [SystemMessage('sys'), HumanMessage('先从 RAG 问吧')],
+                'steps': 0,
+                'friend_id': advisor_friend.id,
+                'character_id': advisor.id,
+                'mind_monologue_enabled': True,
+            }, cfg):
+                if ev.get('content'):
+                    _, clean = parser.feed(ev['content'])
+                    if clean:
+                        outputs.append(clean)
+            _, tail = parser.flush()
+            if tail:
+                outputs.append(tail)
+
+        rendered = ''.join(outputs)
+        self.assertEqual(rendered, '你的 RAG 链路里召回和重排是怎么做的？')
+        self.assertNotIn('行，那从 RAG 开始', rendered)
+        self.assertNotIn('[m|', rendered)
+        self.assertEqual(app.get_state(cfg).values['messages'][-1].content, '你的 RAG 链路里召回和重排是怎么做的？')
