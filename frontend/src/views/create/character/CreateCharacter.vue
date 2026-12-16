@@ -23,11 +23,18 @@ const backgroundImageRef = useTemplateRef('background-image-ref')
 const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
 const errorMessage = ref('')
+const creating = ref(false)
 
 function resolveCharacterMeta() {
   return {
     name: nameRef.value?.myName || '',
     profile: profileRef.value?.myProfile || '',
+  }
+}
+
+function applySuggestedProfile(text) {
+  if (text && profileRef.value?.setProfile) {
+    profileRef.value.setProfile(text)
   }
 }
 
@@ -66,6 +73,14 @@ async function handleCreate() {
   } else if (!backgroundImage) {
     errorMessage.value = '聊天背景不能为空'
   } else {
+    if (personaSpecRef.value?.prepareForSubmit) {
+      const canProceed = await personaSpecRef.value.prepareForSubmit()
+      if (!canProceed) {
+        return
+      }
+    }
+
+    creating.value = true
     const formData = new FormData()
     formData.append('name', name)
     formData.append('voice_id', voice)
@@ -105,6 +120,8 @@ async function handleCreate() {
     } catch (err) {
       errorMessage.value = '请求失败，请稍后重试'
       console.error(err)
+    } finally {
+      creating.value = false
     }
   }
 }
@@ -119,14 +136,23 @@ async function handleCreate() {
         <Name ref="name-ref" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" />
-        <PersonaSpecField ref="persona-spec-ref" :resolveMeta="resolveCharacterMeta" />
+        <PersonaSpecField
+          ref="persona-spec-ref"
+          :resolveMeta="resolveCharacterMeta"
+          :strictPreviewOnCreate="true"
+          :submitting="creating"
+          @apply-suggested-profile="applySuggestedProfile"
+          @confirm-submit="handleCreate"
+        />
         <BackgroundImage ref="background-image-ref" />
         <KnowledgeBinding ref="knowledge-ref" />
 
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 
         <div class="flex justify-center">
-          <button @click="handleCreate" class="btn btn-neutral w-60 mt-2">创建</button>
+          <button @click="handleCreate" :disabled="creating" class="btn btn-neutral w-60 mt-2">
+            {{ creating ? '创建中...' : '创建' }}
+          </button>
         </div>
       </div>
     </div>

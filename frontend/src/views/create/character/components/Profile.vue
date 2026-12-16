@@ -8,8 +8,13 @@ watch(()=>props.profile,newVal =>{
   myProfile.value = newVal
 })
 
+function setProfile(val) {
+  myProfile.value = val ?? "";
+}
+
 defineExpose({
   myProfile,
+  setProfile,
 })
 
 </script>

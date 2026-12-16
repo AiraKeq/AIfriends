@@ -55,11 +55,18 @@ const backgroundImageRef = useTemplateRef('background-image-ref')
 const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
 const errorMessage = ref('')
+const updating = ref(false)
 
 function resolveCharacterMeta() {
   return {
     name: nameRef.value?.myName || character.value?.name || '',
     profile: profileRef.value?.myProfile || character.value?.profile || '',
+  }
+}
+
+function applySuggestedProfile(text) {
+  if (text && profileRef.value?.setProfile) {
+    profileRef.value.setProfile(text)
   }
 }
 
@@ -82,6 +89,14 @@ async function handleUpdate() {
   } else if (!backgroundImage) {
     errorMessage.value = '聊天背景不能为空'
   } else {
+    if (personaSpecRef.value?.prepareForSubmit) {
+      const canProceed = await personaSpecRef.value.prepareForSubmit()
+      if (!canProceed) {
+        return
+      }
+    }
+
+    updating.value = true
     const formData = new FormData()
     formData.append('character_id', characterId)
     formData.append('name', name)
@@ -116,6 +131,8 @@ async function handleUpdate() {
     } catch (err) {
       errorMessage.value = '请求失败，请稍后重试'
       console.error(err)
+    } finally {
+      updating.value = false
     }
   }
 }
@@ -134,6 +151,10 @@ async function handleUpdate() {
           ref="persona-spec-ref"
           :curSpec="character.persona_spec"
           :resolveMeta="resolveCharacterMeta"
+          :strictPreviewOnCreate="false"
+          :submitting="updating"
+          @apply-suggested-profile="applySuggestedProfile"
+          @confirm-submit="handleUpdate"
         />
         <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />
         <KnowledgeBinding
@@ -145,7 +166,9 @@ async function handleUpdate() {
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 
         <div class="flex justify-center">
-          <button @click="handleUpdate" class="btn btn-neutral w-60 mt-2">更新</button>
+          <button @click="handleUpdate" :disabled="updating" class="btn btn-neutral w-60 mt-2">
+            {{ updating ? '更新中...' : '更新' }}
+          </button>
         </div>
       </div>
     </div>

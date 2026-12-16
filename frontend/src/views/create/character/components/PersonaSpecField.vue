@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import api from "@/js/http/api.js";
+import PersonaAuditPanel from "./PersonaAuditPanel.vue";
+import PersonaAdvancedFields from "./PersonaAdvancedFields.vue";
 
 const props = defineProps({
   curSpec: {
@@ -11,9 +13,20 @@ const props = defineProps({
     type: Function,
     default: null,
   },
+  strictPreviewOnCreate: {
+    type: Boolean,
+    default: false,
+  },
+  submitting: {
+    type: Boolean,
+    default: false,
+  },
 });
 
-const expanded = ref(false);
+const emit = defineEmits(["apply-suggested-profile", "confirm-submit"]);
+
+const advancedExpanded = ref(false);
+const userPrompt = ref("");
 const styleMode = ref("");
 const address = ref("");
 const relationship = ref("");
@@ -24,8 +37,12 @@ const forbiddenText = ref("");
 const examples = ref([]);
 
 const generating = ref(false);
-const genStatus = ref("");
 const genError = ref("");
+const auditReport = ref(null);
+const awaitingConfirm = ref(false);
+const reviewedSignature = ref("");
+const bypassedSignature = ref("");
+const researchedName = ref("");
 
 function splitTags(raw) {
   return String(raw || "")
@@ -74,52 +91,106 @@ const configuredCount = computed(() => {
   return count;
 });
 
-function addExample() {
-  if (examples.value.length >= 3) return;
-  examples.value.push({ user: "", assistant: "" });
+function currentSignature(meta) {
+  return JSON.stringify({
+    name: (meta?.name || "").trim(),
+    profile: (meta?.profile || "").trim(),
+    userPrompt: userPrompt.value.trim(),
+  });
 }
 
-function removeExample(idx) {
-  examples.value.splice(idx, 1);
-}
-
-async function handleGeneratePreview() {
+async function handleGeneratePreview({ forSubmit = false } = {}) {
   genError.value = "";
-  genStatus.value = "";
   const meta = props.resolveMeta ? props.resolveMeta() : {};
   const name = (meta?.name || "").trim();
   const profile = (meta?.profile || "").trim();
   if (!name) {
     genError.value = "请先填写角色名字";
-    return;
-  }
-  if (!profile) {
-    genError.value = "请先填写角色介绍，才能帮你生成说话设定";
-    return;
+    return false;
   }
 
   generating.value = true;
+  const sig = currentSignature(meta);
+  const canReuseResearch = Boolean(auditReport.value?.research?.searched && researchedName.value === name);
+  const currentSpecPayload = configuredCount.value > 0 && userPrompt.value.trim() ? getSpecPayload() : null;
   try {
     const res = await api.post("/api/create/character/persona_preview/", {
       name,
       profile,
+      user_prompt: userPrompt.value.trim(),
       style_mode: styleMode.value,
+      current_spec: currentSpecPayload,
+      prior_research: canReuseResearch ? auditReport.value.research : null,
     });
     const data = res.data;
     if (data.result === "success" && data.persona_spec) {
-      applySpec(data.persona_spec);
-      expanded.value = true;
-      genStatus.value = data.generated
-        ? "已按去 AI 味规范生成草案，你可以直接修改细节"
-        : "模型接口暂未就绪，已先识别风格定位，可手动补充或保存后重试";
-    } else {
-      genError.value = data.result || "生成失败，请稍后重试";
+      if (data.compliance?.status !== "blocked") {
+        applySpec(data.persona_spec);
+      }
+      auditReport.value = {
+        research: data.research || {},
+        compliance: data.compliance || {},
+        integrationNotes: data.integration_notes || "",
+        modifications: Array.isArray(data.modifications) ? data.modifications : [],
+        suggestedProfile: data.suggested_profile || "",
+        assistantSummary: data.assistant_summary || "",
+      };
+      researchedName.value = name;
+      reviewedSignature.value = sig;
+      awaitingConfirm.value = forSubmit && data.compliance?.status !== "blocked";
+      if (!data.generated && data.compliance?.status !== "blocked") {
+        bypassedSignature.value = sig;
+      }
+      return data.compliance?.status !== "blocked";
     }
+    genError.value = data.result || "设定规划失败，请稍后重试";
+    bypassedSignature.value = sig;
+    return false;
   } catch (err) {
-    genError.value = err?.response?.data?.result || "生成请求失败，可先直接保存或手动填写";
+    genError.value = err?.response?.data?.result || "角色设定助手请求失败，可直接调整后继续";
+    bypassedSignature.value = sig;
+    return false;
   } finally {
     generating.value = false;
   }
+}
+
+async function prepareForSubmit() {
+  const meta = props.resolveMeta ? props.resolveMeta() : {};
+  const sig = currentSignature(meta);
+  if (auditReport.value?.compliance?.status === "blocked" && reviewedSignature.value === sig) {
+    genError.value = "自定义提示词未通过合规审核，请先删改后再保存。";
+    return false;
+  }
+  if (awaitingConfirm.value && reviewedSignature.value === sig) {
+    awaitingConfirm.value = false;
+    return true;
+  }
+
+  const hasCustomPromptPending = Boolean(userPrompt.value.trim()) && reviewedSignature.value !== sig;
+  const needsCreatePreview =
+    props.strictPreviewOnCreate &&
+    reviewedSignature.value !== sig &&
+    bypassedSignature.value !== sig &&
+    configuredCount.value <= 1;
+
+  if (hasCustomPromptPending || needsCreatePreview) {
+    const ok = await handleGeneratePreview({ forSubmit: true });
+    if (!ok) {
+      return bypassedSignature.value === sig && !hasCustomPromptPending;
+    }
+    return false;
+  }
+  return true;
+}
+
+function handleApplySuggestedProfile(text) {
+  emit("apply-suggested-profile", text);
+}
+
+function handleConfirmSubmit() {
+  awaitingConfirm.value = false;
+  emit("confirm-submit");
 }
 
 function getSpecPayload() {
@@ -145,172 +216,91 @@ function getSpecPayload() {
 
 defineExpose({
   getSpecPayload,
+  prepareForSubmit,
 });
 </script>
 
 <template>
   <fieldset class="fieldset w-full mt-2">
-    <div class="rounded-box border border-base-content/15 bg-base-200/55">
-      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5">
+    <div class="rounded-box border border-base-content/15 bg-base-200/55 p-3.5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-sm font-semibold text-base-content">角色设定 AI 助手</span>
+          <span
+            class="badge badge-xs shrink-0"
+            :class="auditReport?.compliance?.status === 'blocked' ? 'badge-error' : (auditReport ? 'badge-success' : 'badge-ghost')"
+          >
+            {{
+              auditReport?.compliance?.status === "blocked"
+                ? "存在违规项"
+                : auditReport
+                  ? "已调研规划"
+                  : configuredCount > 0
+                    ? `已设 ${configuredCount} 项`
+                    : "自动联网 + 审核"
+            }}
+          </span>
+        </div>
+
         <button
           type="button"
-          class="flex items-center gap-2 text-left text-sm font-medium text-base-content hover:opacity-80 cursor-pointer flex-1 min-w-0"
-          @click="expanded = !expanded"
+          class="btn btn-xs btn-neutral shrink-0"
+          :disabled="generating"
+          @click="handleGeneratePreview({ forSubmit: false })"
         >
-          <span class="truncate">高级说话设定（可选）</span>
-          <span class="badge badge-sm badge-ghost shrink-0">
-            {{ configuredCount > 0 ? `已设 ${configuredCount} 项` : "不填则自动生成" }}
-          </span>
+          <span v-if="generating" class="loading loading-spinner loading-xs"></span>
+          {{
+            generating
+              ? "AI 助手规划中..."
+              : auditReport && userPrompt.trim()
+                ? "按意见微调当前草案"
+                : "联网查资料并生成 / 审核设定"
+          }}
         </button>
-
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            class="btn btn-xs btn-outline"
-            :disabled="generating"
-            @click="handleGeneratePreview"
-          >
-            <span v-if="generating" class="loading loading-spinner loading-xs"></span>
-            {{ generating ? "生成中..." : "AI 生成一份" }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost"
-            @click="expanded = !expanded"
-          >
-            {{ expanded ? "收起" : "展开" }}
-          </button>
-        </div>
       </div>
 
-      <div v-if="genStatus" class="px-3.5 pb-2 text-xs text-success">{{ genStatus }}</div>
-      <div v-if="genError" class="px-3.5 pb-2 text-xs text-error">{{ genError }}</div>
+      <div>
+        <textarea
+          v-model="userPrompt"
+          rows="2"
+          placeholder="可选：贴入你的提示词，或写修改意见（如：别叫我主人、吐槽再犀利点）。点右上角按钮后会联网生成并汇报怎么融入。"
+          class="textarea textarea-sm textarea-bordered w-full bg-base-100 text-xs leading-relaxed"
+        ></textarea>
+      </div>
 
-      <div v-show="expanded" class="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-base-content/10">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="label text-xs text-base-content/75 py-1">说话风格定位</label>
-            <select v-model="styleMode" class="select select-sm select-bordered w-full bg-base-100">
-              <option value="">自动判断（按角色定位）</option>
-              <option value="companion">日常陪伴（随性短句节奏）</option>
-              <option value="advisor">知识顾问（清晰完整答疑）</option>
-            </select>
-          </div>
+      <div v-if="genError" class="text-xs text-error">{{ genError }}</div>
 
-          <div>
-            <label class="label text-xs text-base-content/75 py-1">对你的称呼</label>
-            <input
-              v-model="address"
-              type="text"
-              maxlength="24"
-              placeholder="如：老板、喂（留空则不固定）"
-              class="input input-sm input-bordered w-full bg-base-100"
-            />
-          </div>
-        </div>
+      <PersonaAuditPanel
+        v-if="auditReport"
+        :report="auditReport"
+        :spec="getSpecPayload()"
+        :awaitingConfirm="awaitingConfirm"
+        :submitting="submitting"
+        @apply-suggested-profile="handleApplySuggestedProfile"
+        @confirm-submit="handleConfirmSubmit"
+        @dismiss-confirm="awaitingConfirm = false"
+      />
 
-        <div>
-          <label class="label text-xs text-base-content/75 py-1">双方关系</label>
-          <input
-            v-model="relationship"
-            type="text"
-            maxlength="80"
-            placeholder="如：熟到不用找话题的老同学、一起踩坑的后端同事"
-            class="input input-sm input-bordered w-full bg-base-100"
-          />
-        </div>
+      <div>
+        <button
+          type="button"
+          class="btn btn-xs btn-ghost px-1 text-base-content/70"
+          @click="advancedExpanded = !advancedExpanded"
+        >
+          {{ advancedExpanded ? "收起底层细节 ▲" : "手动微调底层设定（可选） ▼" }}
+        </button>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="label text-xs text-base-content/75 py-1">说话语气（顿号/逗号分隔）</label>
-            <input
-              v-model="toneText"
-              type="text"
-              placeholder="如：直白松弛、嘴硬心软"
-              class="input input-sm input-bordered w-full bg-base-100"
-            />
-          </div>
-
-          <div>
-            <label class="label text-xs text-base-content/75 py-1">口头禅（最多 2 个，可留空）</label>
-            <input
-              v-model="catchphrasesText"
-              type="text"
-              placeholder="如：行吧、少来"
-              class="input input-sm input-bordered w-full bg-base-100"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label class="label text-xs text-base-content/75 py-1">情绪与收尾方式</label>
-          <input
-            v-model="emotionStyle"
-            type="text"
-            maxlength="160"
-            placeholder="如：吐槽后直接停住，不用鸡汤开导或每句末尾反问"
-            class="input input-sm input-bordered w-full bg-base-100"
-          />
-        </div>
-
-        <div>
-          <label class="label text-xs text-base-content/75 py-1">说话禁区（顿号/逗号分隔）</label>
-          <input
-            v-model="forbiddenText"
-            type="text"
-            placeholder="如：别用客服腔、不要叫小朋友"
-            class="input input-sm input-bordered w-full bg-base-100"
-          />
-        </div>
-
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <label class="label text-xs text-base-content/75 py-1">
-              示范对话（最多 3 组，让 TA 学你的真实节奏）
-            </label>
-            <button
-              v-if="examples.length < 3"
-              type="button"
-              class="btn btn-xs btn-ghost"
-              @click="addExample"
-            >
-              + 添加一组
-            </button>
-          </div>
-
-          <div
-            v-for="(ex, idx) in examples"
-            :key="idx"
-            class="rounded-lg border border-base-content/10 bg-base-100/80 p-2.5 space-y-1.5"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs text-base-content/60">示范 {{ idx + 1 }}</span>
-              <button
-                type="button"
-                class="btn btn-xs btn-ghost text-error"
-                @click="removeExample(idx)"
-              >
-                删除
-              </button>
-            </div>
-            <input
-              v-model="ex.user"
-              type="text"
-              placeholder="用户说（例如：今天好累）"
-              class="input input-xs input-bordered w-full bg-base-100"
-            />
-            <input
-              v-model="ex.assistant"
-              type="text"
-              placeholder="角色回（例如：那早点睡）"
-              class="input input-xs input-bordered w-full bg-base-100"
-            />
-          </div>
-
-          <p v-if="!examples.length" class="text-xs text-base-content/55">
-            暂未填写示范对话；可点上方「AI 生成一份」快速生成，或直接提交由系统在后台补齐。
-          </p>
-        </div>
+        <PersonaAdvancedFields
+          v-show="advancedExpanded"
+          v-model:styleMode="styleMode"
+          v-model:address="address"
+          v-model:relationship="relationship"
+          v-model:toneText="toneText"
+          v-model:catchphrasesText="catchphrasesText"
+          v-model:emotionStyle="emotionStyle"
+          v-model:forbiddenText="forbiddenText"
+          v-model:examples="examples"
+        />
       </div>
     </div>
   </fieldset>
