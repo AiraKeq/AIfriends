@@ -1,7 +1,10 @@
-"""离线中文聊天“AI 味”语言质感体检脚本。
+"""离线中文聊天“AI 味”语言体检脚本（AIFriends 修订版，2026-12-15）。
 
-可直接扫描本地 db.sqlite3 的历史聊天回复、过往实验 JSON，以及本轮实验输出，
-统计字数分布方差、超短句占比、句尾追问/反问率、套话路标、三件套对称结构与开头自重复率。
+检查目标按项目现行标准修订：
+  - 缺陷：AI 套话/客服腔、假对比/排比/破折号、杠精反问、冷漠或指使性短词、固定起手词；
+  - 仅作记录（不奖励也不惩罚）：回复长短、是否带问句、≥3 小句占比、开头重复。
+
+项目原则：人说话是有情感的；生硬短词（歇着/睡吧/快躺/随便/就行）不是“像人”，而是冷漠。
 """
 import argparse
 import json
@@ -15,7 +18,7 @@ EXP_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = EXP_DIR.parents[3]
 DB_PATH = BACKEND_DIR / 'db.sqlite3'
 
-# 来自 Humanizer-zh + 中文陪聊病灶的高频套话与路标词
+# 真正的 AI 套话与客服腔（不收录“其实/啊/吧”等自然口语）
 FILLER_AND_CLICHE_PATTERNS = [
     r'作为一个?AI',
     r'AI助手',
@@ -26,27 +29,30 @@ FILLER_AND_CLICHE_PATTERNS = [
     r'总而言之',
     r'综上所述',
     r'值得一提的是',
-    r'听起来',
+    r'听起来确实',
     r'我理解你的感受',
     r'不过话说回来',
-    r'说实话',
-    r'坦白讲',
     r'可用信息.*有限',
     r'进行.{1,6}(?:沟通|调整|确认|分析|处理)',
-    r'(?:^|[，。])[不倒就可]?(?:过|是|有点|太).{0,2}(?:好奇|提醒|记得|还是|真的)',
 ]
 
-# 陪聊特有的“句尾追问 / 反问试探”痕迹
-TRAILING_QUESTION_RE = re.compile(
+# 冷漠/指使的短词：需人工复核，命中不等于一定错（例如“睡吧”在亲近角色里也可能是关心）
+COLD_SHORT_PATTERNS = [
+    r'歇着', r'睡吧', r'快躺', r'随便', r'就行', r'别纠结', r'别硬撑', r'别硬扛', r'别想太多',
+]
+
+# 句尾问句（仅作中性记录；本项目允许正常关心式问句）
+QUESTION_ENDING_RE = re.compile(
     r'(?:[？?]|(?:了吗|了没|好不好|行不行|成不|对不对|是不是|你觉得呢|怎么突然|啥样|出太阳没|松快了没|忙什么去了|怎么了|咋了)[。！!]?)$'
 )
-RHETORICAL_RE = re.compile(r'(?:难道|是不是.*吗|怎么能.*呢|还不.*吗)')
-
-# 对称 / 假对比 / 过度破折号结构
+# 杠精反问（需人工复核）
+RHETORICAL_RE = re.compile(r'(?:难道|是不是.{0,6}吗|怎么能.{0,6}呢|还不.{0,6}吗)')
+# 对称 / 假对比 / 过度破折号
 SYMMETRY_RE = re.compile(r'(?:不是.{1,12}而是|不仅.{1,12}而且|既.{1,10}又|一方面.{1,15}另一方面|——)')
-
-# 固定套路开场白或频繁使用的口头过渡
-OPENER_TRANSITION_RE = re.compile(r'^(?:其实|不过|说实话|行吧|哎哟|哎呀|嗯|确实|听起来)')
+# 固定起手词（候选；“其实”“嗯”“行吧”等自然口语不在此列）
+OPENER_TRANSITION_RE = re.compile(r'^(?:不过|说实话|坦白讲|哎哟|哎呀)')
+# 口语温度线索（仅作参考，不参与评分）
+WARM_CONNECTOR_RE = re.compile(r'(?:啊|吧|呢|其实|挺不错|需要我推荐|陪你|休息一下)')
 
 
 def percentile(sorted_vals: list[int | float], p: float) -> float:
@@ -73,15 +79,24 @@ def audit_texts(texts: list[str], label: str = '样本') -> dict:
 
     lengths = sorted(len(t) for t in cleaned)
     short_ratio = sum(1 for n in lengths if n <= 8) / len(lengths)
-    mid_zone_ratio = sum(1 for n in lengths if 18 <= n <= 45) / len(lengths)
+    mid_ratio = sum(1 for n in lengths if 18 <= n <= 45) / len(lengths)
 
-    trailing_q_hits = sum(1 for t in cleaned if TRAILING_QUESTION_RE.search(t))
+    question_hits = sum(1 for t in cleaned if QUESTION_ENDING_RE.search(t))
     rhetorical_hits = sum(1 for t in cleaned if RHETORICAL_RE.search(t))
     cliche_hits = sum(1 for t in cleaned if any(re.search(p, t) for p in FILLER_AND_CLICHE_PATTERNS))
     symmetry_hits = sum(1 for t in cleaned if SYMMETRY_RE.search(t))
     opener_hits = sum(1 for t in cleaned if OPENER_TRANSITION_RE.match(t))
+    cold_tokens = Counter()
+    cold_texts = 0
+    for t in cleaned:
+        hits = [p for p in COLD_SHORT_PATTERNS if re.search(p, t)]
+        if hits:
+            cold_texts += 1
+            for h in hits:
+                cold_tokens[h] += 1
+    warm_hits = sum(1 for t in cleaned if WARM_CONNECTOR_RE.search(t))
 
-    # 多句分段统计（以句号/问号/叹号切分）
+    # 多句分段统计（以句号/问号/叹号切分，仅作参考）
     clause_counts = []
     for t in cleaned:
         parts = [p for p in re.split(r'[。！？!?]+', t) if p.strip()]
@@ -103,8 +118,8 @@ def audit_texts(texts: list[str], label: str = '样本') -> dict:
         'len_max': lengths[-1],
         'len_stdev': round(statistics.pstdev(lengths), 1),
         'short_le8_pct': round(short_ratio * 100, 1),
-        'comfort_18_45_pct': round(mid_zone_ratio * 100, 1),
-        'trailing_question_pct': round(trailing_q_hits / len(cleaned) * 100, 1),
+        'len_18_45_pct': round(mid_ratio * 100, 1),
+        'question_ending_pct': round(question_hits / len(cleaned) * 100, 1),
         'rhetorical_pct': round(rhetorical_hits / len(cleaned) * 100, 1),
         'cliche_filler_pct': round(cliche_hits / len(cleaned) * 100, 1),
         'symmetry_dash_pct': round(symmetry_hits / len(cleaned) * 100, 1),
@@ -112,6 +127,9 @@ def audit_texts(texts: list[str], label: str = '样本') -> dict:
         'multi_clause_ge3_pct': round(three_beat_ratio * 100, 1),
         'repeated_2char_prefix_pct': round(repeated_prefix_ratio * 100, 1),
         'top_prefixes': top_prefixes,
+        'cold_short_phrase_pct': round(cold_texts / len(cleaned) * 100, 1),
+        'cold_short_top': cold_tokens.most_common(5),
+        'warm_connector_pct': round(warm_hits / len(cleaned) * 100, 1),
     }
 
 
@@ -135,19 +153,21 @@ def print_report(report: dict):
         return
     print(
         f"\n=== {report['label']}（共 {report['count']} 条）===\n"
-        f"  字数分布：最小 {report['len_min']} | P25={report['len_p25']} | 中位={report['len_p50']} | "
+        f"  字数（参考）：最小 {report['len_min']} | P25={report['len_p25']} | 中位={report['len_p50']} | "
         f"P90={report['len_p90']} | 最大 {report['len_max']} | 标准差={report['len_stdev']}\n"
-        f"  节奏分布：超短反应(<=8字) {report['short_le8_pct']}% | 舒适区挤堆(18-45字) {report['comfort_18_45_pct']}% | "
-        f">=3句工整段 {report['multi_clause_ge3_pct']}%\n"
-        f"  AI味病灶：句尾追问/试探 {report['trailing_question_pct']}% | 反问句 {report['rhetorical_pct']}% | "
-        f"套话/书面过渡 {report['cliche_filler_pct']}% | 对称/破折号 {report['symmetry_dash_pct']}%\n"
-        f"  套路重复：固定起手式 {report['opener_transition_pct']}% | 前2字重复占比 {report['repeated_2char_prefix_pct']}% | "
-        f"高频开头 {report['top_prefixes']}"
+        f"  节奏（参考，不奖励短句）：≤8字 {report['short_le8_pct']}% | 18–45字 {report['len_18_45_pct']}% | "
+        f"≥3句 {report['multi_clause_ge3_pct']}% | 句尾带问句 {report['question_ending_pct']}%\n"
+        f"  需修缺陷：AI套话/客服过渡 {report['cliche_filler_pct']}% | 假对比/破折号 {report['symmetry_dash_pct']}% | "
+        f"杠精反问 {report['rhetorical_pct']}% | 冷漠/指使短词 {report['cold_short_phrase_pct']}%（命中：{report['cold_short_top']}）\n"
+        f"  起手式（候选）：固定起手词 {report['opener_transition_pct']}% | 前2字重复 {report['repeated_2char_prefix_pct']}% | "
+        f"高频开头 {report['top_prefixes']}\n"
+        f"  口语温度线索（参考）：自然语气/关心词 {report['warm_connector_pct']}%\n"
+        f"  说明：长短与是否带问句本身不是缺陷；本项目要求人说话有情感，冷漠短词才是缺陷，请结合人工复核。"
     )
 
 
 def main():
-    parser = argparse.ArgumentParser(description='中文角色聊天 AI 味语言质感体检')
+    parser = argparse.ArgumentParser(description='中文角色聊天 AI 味语言体检（AIFriends 修订版）')
     parser.add_argument('--db', action='store_true', help='扫描本地 db.sqlite3 历史消息')
     parser.add_argument('--json', type=str, help='扫描指定实验结果 JSON 文件')
     args = parser.parse_args()

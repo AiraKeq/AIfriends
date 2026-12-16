@@ -9,6 +9,13 @@
   - 首字可见延迟（ms）、总耗时、Token 开销、[m|...] 标签泄漏、RAG 正负例与 4 题探针触发率
   - 调用 audit_ai_flavor.py 计算“短反应占比 / 舒适区挤堆 / 句尾追问率 / 套话命中 / 前缀自重复”
   - 匿名三盲裁判对比（随机打乱 X/Y/Z 顺序，避免先入为主偏见）
+
+2026-12-15 修订（退役）：
+  本文件的 arm1/arm2 采用“短句=真人感”的 HUMANIZER_CHAT_GLOBAL_STYLE，且盲评 Prompt 偏向
+  “像微信/群聊/B 站短消息”。这与 AIFriends 现行风格冲突：人说话是有情感的，生硬短词只会体现冷漠
+  （见同目录 chat_humanizer_guide.md 修订版）。这两个短句臂与旧盲评口径已退役，仅保留用于历史复现；
+  不要再把它们当作线上风格或评测基线。现行复用方式：chat_humanizer_guide.md（离线规则）
+  + audit_ai_flavor.py（离线体检）+ web/persona_generator.py（离线 persona_spec 校准）。
 """
 import json
 import os
@@ -36,7 +43,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 from web.documents.experiments.humanizer_zh_20261215.audit_ai_flavor import audit_texts  # noqa: E402
 from web.documents.experiments.persona_humanlikeness_20261214.run_ablation import evaluate_turn_checks  # noqa: E402
 
-# 基于 op7418/Humanizer-zh 提炼的“中文实时语音聊天去 AI 味”精简风格提示（L1 替代版）
+# 【已退役 2026-12-15】旧版短句风格提示：仅保留作历史复现。
+# 它把“1~8 字短句、少问句”当成真人感，与 AIFriends 现行暖风格冲突，不要再作为 L1 替代或评测对照。
 HUMANIZER_CHAT_GLOBAL_STYLE = """【说话风格（真人聊天节奏）】
 像熟人在微信里随手发语音或打字，不写台词，不写说明书。
 一、长短必须有真实起伏
@@ -340,6 +348,8 @@ def main():
     import socket
     import django
     from dotenv import load_dotenv
+
+    print('注意：本文件中的短句风格实验臂已退役（2026-12-15），仅作历史复现，请勿用作线上风格或评测基线。', flush=True)
 
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'backend.settings')
     load_dotenv(ROOT_DIR / '.env', override=True)
