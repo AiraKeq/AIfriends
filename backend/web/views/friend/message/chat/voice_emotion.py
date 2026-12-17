@@ -65,6 +65,165 @@ _INLINE_MIND_TAG_RE = re.compile(r'\[[mM]\|([^\[\]\r\n]+)\](?:[ \t]+|\r?\n)?')
 _MAX_SIMPLE_PREFIX_LEN = 16
 _MAX_MIND_PREFIX_LEN = 72
 
+_OPENER_STIFF_RE = re.compile(
+    r'^\s*(?:那挺好|挺好的|挺好|还行吧|还行|挺不错|不错的|那行|行行行|好好好|对对对|是是是)[，,！!。.\s]+(.+)$',
+    re.DOTALL,
+)
+_OPENER_CHOPPY_GREETING_RE = re.compile(r'^\s*你好你好([，,！!、\s]*)')
+_OPENER_CHOPPY_DENIAL_RE = re.compile(r'^\s*没有没有([，,！!、\s]*)')
+_OPENER_CS_SELF_RE = re.compile(r'^\s*我这边(?=[也先在刚去就正看给帮])')
+_OPENER_PREFIX_CANDIDATES = (
+    '那挺好', '挺好的', '挺好', '还行吧', '还行', '挺不错', '不错的', '那行',
+    '行行行', '好好好', '对对对', '是是是', '你好你好', '没有没有', '我这边',
+)
+_MAX_OPENER_GUARD_LEN = 18
+_ALIAS_SUFFIX_RE = re.compile(r'[\u4e00-\u9fff]{1,4}(?:娘|姬|酱|君|喵)')
+_GENERIC_ALIAS_SKIP = {'姑娘', '大娘', '新娘', '老娘', '小娘', '红娘', '伴娘'}
+
+
+def collect_character_aliases(character) -> tuple[str, ...]:
+    """收集角色名及其衍生昵称（如大肥鱼/鲸鱼娘），用于拦截“我+角色名”双主语叠词。"""
+    if character is None:
+        return ()
+    aliases: list[str] = []
+    name = str(getattr(character, 'name', '') or '').strip()
+    if len(name) >= 2:
+        aliases.append(name)
+    text_pool = [str(getattr(character, 'profile', '') or '')]
+    spec = getattr(character, 'persona_spec', None)
+    if isinstance(spec, dict):
+        text_pool.append(str(spec.get('relationship') or ''))
+        text_pool.append(str(spec.get('emotion_style') or ''))
+        text_pool.extend(str(item) for item in (spec.get('catchphrases') or []))
+        for ex in (spec.get('examples') or []):
+            if isinstance(ex, dict):
+                text_pool.append(str(ex.get('assistant') or ''))
+    for match in _ALIAS_SUFFIX_RE.findall(' '.join(text_pool)):
+        if match not in aliases and match not in _GENERIC_ALIAS_SKIP:
+            aliases.append(match)
+    return tuple(sorted(aliases, key=len, reverse=True))
+
+
+def strip_stacked_self_subject(text: str, self_aliases: tuple[str, ...] | list[str] = ()) -> str:
+    """将分句开头的「我+角色名」双主语或直接用「角色名+自述动作」替换成单个“我”，保留“我叫XX/喊我XX”。"""
+    if not text or not self_aliases:
+        return text
+    clean_aliases = sorted(
+        {str(a).strip() for a in self_aliases if len(str(a).strip()) >= 2},
+        key=len,
+        reverse=True,
+    )
+    if not clean_aliases:
+        return text
+    escaped = '|'.join(re.escape(a) for a in clean_aliases)
+    if '我' in text:
+        stacked_pat = re.compile(rf'(^|[，,。\.！!？?、\s~～])我\s*(?:{escaped})')
+        text = stacked_pat.sub(r'\1我', text)
+    third_person_pat = re.compile(
+        rf'(^|[，,。\.！!？?、\s~～])(?:{escaped})'
+        r'(?=(?:刚|才刚|正|先|现在|刚才|已经|本来|打算|准备|还在|也在|也想|也刚|要去|想去|先去|睡醒|饿了|困了))'
+    )
+    return third_person_pat.sub(r'\1我', text)
+
+
+def sanitize_reply_opener(text: str, *, self_aliases: tuple[str, ...] | list[str] = ()) -> str:
+    """代码层清理回复句首生硬短词、敷衍叠词、“我这边”客服腔以及“我+角色名”双主语。"""
+    cleaned = text or ''
+    if not cleaned:
+        return ''
+    cleaned = _OPENER_CHOPPY_GREETING_RE.sub(r'你好呀\1', cleaned)
+    cleaned = _OPENER_CHOPPY_DENIAL_RE.sub(r'没有啦\1', cleaned)
+    m_stiff = _OPENER_STIFF_RE.match(cleaned)
+    if m_stiff:
+        rest = m_stiff.group(1).lstrip()
+        if len(re.sub(r'[，,。\.！!？?、\s~～…]', '', rest)) >= 4:
+            cleaned = rest
+    cleaned = _OPENER_CS_SELF_RE.sub('我', cleaned)
+    cleaned = strip_stacked_self_subject(cleaned, self_aliases)
+    return cleaned
+
+
+class ChatOpenerGuard:
+    """流式首句与双主语门禁：正常文本零延迟透传，命中生硬前缀或分句“我+角色名”时微缓冲并自动清洗。"""
+
+    def __init__(self, *, self_aliases: tuple[str, ...] | list[str] = ()):
+        self._buf = ''
+        self._resolved = False
+        self._aliases = tuple(sorted(
+            {str(a).strip() for a in self_aliases if len(str(a).strip()) >= 2},
+            key=len,
+            reverse=True,
+        ))
+        self._alias_max_len = max((len(a) for a in self._aliases), default=0)
+        self._subj_buf = ''
+
+    def _can_match_candidate(self, trimmed: str) -> bool:
+        if any(cand.startswith(trimmed) for cand in _OPENER_PREFIX_CANDIDATES):
+            return True
+        for cand in _OPENER_PREFIX_CANDIDATES:
+            if trimmed.startswith(cand) and len(trimmed) < _MAX_OPENER_GUARD_LEN:
+                # 命中目标词后多看几个续句字符，确保剔除后仍有完整句子再放行
+                tail = trimmed[len(cand):]
+                meaningful_tail = re.sub(r'[，,。\.！!？?、\s~～…]', '', tail)
+                if cand == '我这边' and len(tail) == 0:
+                    return True
+                if cand != '我这边' and len(meaningful_tail) < 4:
+                    return True
+        return False
+
+    def _filter_stacked_subject_stream(self, chunk: str) -> str:
+        if not self._aliases:
+            return chunk
+        if not self._subj_buf and '我' not in chunk and not any(a[0] in chunk for a in self._aliases):
+            return chunk
+        buf = self._subj_buf + chunk
+        self._subj_buf = ''
+        # 先把已完整出现的双主语或第三人称自述主语替换掉
+        buf = strip_stacked_self_subject(buf, self._aliases)
+        # 若末尾以可能构成“我+别名”或“别名+自述动作”的不完整前缀结尾，暂留尾巴等待下个 chunk
+        hold_wo = re.search(r'(?:^|[，,。\.！!？?、\s~～])(我[^\s，,。\.！!？?、~～]{0,' + str(self._alias_max_len) + r'})$', buf)
+        if hold_wo:
+            suffix = hold_wo.group(1)
+            after_wo = suffix[1:].lstrip()
+            if after_wo == '' or any(a.startswith(after_wo) for a in self._aliases):
+                self._subj_buf = suffix
+                return buf[:-len(suffix)]
+        hold_alias = re.search(r'(?:^|[，,。\.！!？?、\s~～])([^\s，,。\.！!？?、~～]{1,' + str(self._alias_max_len + 2) + r'})$', buf)
+        if hold_alias:
+            suffix = hold_alias.group(1)
+            if any(a.startswith(suffix) or (suffix.startswith(a) and len(suffix) <= len(a) + 2) for a in self._aliases):
+                self._subj_buf = suffix
+                return buf[:-len(suffix)]
+        return buf
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ''
+        if self._resolved:
+            return self._filter_stacked_subject_stream(chunk)
+        self._buf += chunk
+        trimmed = self._buf.lstrip()
+        if not trimmed and len(self._buf) <= 8:
+            return ''
+        if self._can_match_candidate(trimmed) and len(self._buf) < _MAX_OPENER_GUARD_LEN:
+            return ''
+        self._resolved = True
+        out = sanitize_reply_opener(self._buf, self_aliases=self._aliases)
+        self._buf = ''
+        return self._filter_stacked_subject_stream(out) if out else ''
+
+    def flush(self) -> str:
+        out = ''
+        if not self._resolved and self._buf:
+            self._resolved = True
+            out = sanitize_reply_opener(self._buf, self_aliases=self._aliases)
+            self._buf = ''
+        elif self._subj_buf:
+            out = strip_stacked_self_subject(self._subj_buf, self._aliases)
+            self._subj_buf = ''
+        self._resolved = True
+        return out
+
 
 def normalize_emotion(raw: str | None, *, allow_auto: bool = False) -> str:
     value = (raw or '').strip().lower()

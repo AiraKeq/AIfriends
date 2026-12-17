@@ -319,3 +319,45 @@ class SinglePassMindAndDedupeTests(TestCase):
         self.assertNotIn('行，那从 RAG 开始', rendered)
         self.assertNotIn('[m|', rendered)
         self.assertEqual(app.get_state(cfg).values['messages'][-1].content, '你的 RAG 链路里召回和重排是怎么做的？')
+
+    def test_opener_guard_rewrites_stiff_openers_without_delaying_normal_text(self):
+        from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, sanitize_reply_opener
+
+        # 普通文本首块零缓冲直接放行
+        g_normal = ChatOpenerGuard()
+        self.assertEqual(g_normal.feed('我刚才还在想这事'), '我刚才还在想这事')
+        self.assertEqual(g_normal.flush(), '')
+
+        # 分片推入“那挺好，我这边也...” -> 去掉“那挺好，”并顺滑“我这边”成“我”
+        g_stiff = ChatOpenerGuard()
+        chunks = ['那', '挺好，', '我去盛碗', '白饭。']
+        out = [g_stiff.feed(c) for c in chunks]
+        out.append(g_stiff.flush())
+        self.assertEqual(''.join(out), '我去盛碗白饭。')
+
+        # 客服前缀与仅有孤立短词时的边界保底
+        self.assertEqual(sanitize_reply_opener('我这边也去弄点吃的'), '我也去弄点吃的')
+        self.assertEqual(sanitize_reply_opener('行行行，我知道了'), '我知道了')
+        self.assertEqual(sanitize_reply_opener('行吧。'), '行吧。')
+
+        # 双主语“我+角色名”流式与整句过滤（保留“我叫XX”和“喊我XX”）
+        g_alias = ChatOpenerGuard(self_aliases=('大肥鱼', '鲸鱼娘'))
+        streamed = [
+            g_alias.feed('你好呀，我'),
+            g_alias.feed('鲸鱼'),
+            g_alias.feed('娘刚睡醒，别老喊我大肥鱼。'),
+            g_alias.flush(),
+        ]
+        self.assertEqual(''.join(streamed), '你好呀，我刚睡醒，别老喊我大肥鱼。')
+        self.assertEqual(
+            sanitize_reply_opener('你好呀，我叫鲸鱼娘，只是尾巴大一点。', self_aliases=('大肥鱼', '鲸鱼娘')),
+            '你好呀，我叫鲸鱼娘，只是尾巴大一点。',
+        )
+        # 日常分句直接拿角色名当自述主语时也自动纠正为单个“我”
+        g_third = ChatOpenerGuard(self_aliases=('大肥鱼', '鲸鱼娘'))
+        third_out = [
+            g_third.feed('今天啊，鲸鱼'),
+            g_third.feed('娘刚睡醒，准备出门逛逛。'),
+            g_third.flush(),
+        ]
+        self.assertEqual(''.join(third_out), '今天啊，我刚睡醒，准备出门逛逛。')
