@@ -134,6 +134,15 @@ async function handleUpdate(){
           <div>绑定 QQ：<strong>{{ qqBinding.qq_id }}</strong></div>
           <div>当前状态：<strong>{{ qqBinding.status_display }}</strong></div>
           <div v-if="qqBinding.active_character">当前角色：{{ qqBinding.active_character }}</div>
+          <div
+            v-if="qqBinding.status === 'approved'"
+            class="mt-2 pt-2 border-t border-base-content/15 text-xs space-y-1 text-base-content/80"
+          >
+            <div class="font-semibold text-base-content">QQ 私聊可用指令：</div>
+            <div><code>/角色列表</code> 查看角色 · <code>/切换 角色名</code> 换人聊天</div>
+            <div><code>/语音 on</code> / <code>/语音 off</code> 开关语音条（开启后仅发语音）</div>
+            <div><code>/记忆</code> / <code>/清空记忆</code> 管理记忆 · <code>/状态</code> · <code>/指令</code></div>
+          </div>
         </div>
         <div v-else class="text-sm opacity-75">当前尚未绑定 QQ 号。</div>
 

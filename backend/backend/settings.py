@@ -83,6 +83,15 @@ if _env_bool('DJANGO_BEHIND_HTTPS_PROXY', default=False):
 BOT_API_SECRET = (os.getenv('BOT_API_SECRET') or '').strip()
 ADMIN_QQ_IDS = set(_env_list('ADMIN_QQ_IDS', default=[]))
 GPT_SOVITS_API_URL = (os.getenv('GPT_SOVITS_API_URL') or '').strip().rstrip('/')
+PUBLIC_WEB_URL = (
+    os.getenv('AIFRIENDS_WEB_URL')
+    or os.getenv('PUBLIC_WEB_URL')
+    or next(
+        (origin for origin in _env_list('DJANGO_CORS_ORIGINS', default=[]) if 'localhost' not in origin and '127.0.0.1' not in origin),
+        '',
+    )
+    or (f'https://{ALLOWED_HOSTS[0]}' if ALLOWED_HOSTS and ALLOWED_HOSTS[0] not in ('127.0.0.1', 'localhost') else 'https://lorrie.ltd')
+).strip().rstrip('/')
 
 # QQ 邮箱 SMTP 发信配置（未配置授权码时在本地 DEBUG 模式退回控制台输出，便于开发测试）
 EMAIL_HOST = (os.getenv('EMAIL_HOST') or 'smtp.qq.com').strip()

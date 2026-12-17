@@ -20,6 +20,17 @@ logger = logging.getLogger('aifriends.qqbot')
 NAPCAT_WS_URL = os.getenv('NAPCAT_WS_URL', 'ws://127.0.0.1:3001').strip()
 NAPCAT_TOKEN = os.getenv('NAPCAT_TOKEN', '').strip()
 AIFRIENDS_API_BASE = os.getenv('AIFRIENDS_API_BASE', 'http://127.0.0.1:8000').strip().rstrip('/')
+AIFRIENDS_WEB_URL = (
+    os.getenv('AIFRIENDS_WEB_URL')
+    or os.getenv('PUBLIC_WEB_URL')
+    or next(
+        (origin.strip() for origin in os.getenv('DJANGO_CORS_ORIGINS', '').split(',')
+         if origin.strip() and 'localhost' not in origin and '127.0.0.1' not in origin),
+        '',
+    )
+    or 'https://lorrie.ltd'
+).strip().rstrip('/')
+BIND_PAGE_URL = f'{AIFRIENDS_WEB_URL}/user/profile/'
 BOT_API_SECRET = os.getenv('BOT_API_SECRET', '').strip()
 ADMIN_QQ_IDS = {
     item.strip() for item in os.getenv('ADMIN_QQ_IDS', '').split(',') if item.strip()
@@ -44,14 +55,6 @@ def extract_plain_text(message) -> str:
 
 
 async def send_private_msg(ws, user_id: str, text: str = '', audio_base64: str | None = None):
-    if text:
-        await ws.send(json.dumps({
-            'action': 'send_private_msg',
-            'params': {
-                'user_id': int(user_id),
-                'message': text,
-            },
-        }, ensure_ascii=False))
     if audio_base64:
         await ws.send(json.dumps({
             'action': 'send_private_msg',
@@ -60,6 +63,15 @@ async def send_private_msg(ws, user_id: str, text: str = '', audio_base64: str |
                 'message': [
                     {'type': 'record', 'data': {'file': f'base64://{audio_base64}'}},
                 ],
+            },
+        }, ensure_ascii=False))
+        return
+    if text:
+        await ws.send(json.dumps({
+            'action': 'send_private_msg',
+            'params': {
+                'user_id': int(user_id),
+                'message': text,
             },
         }, ensure_ascii=False))
 
@@ -81,27 +93,58 @@ async def api_request(client: httpx.AsyncClient, method: str, path: str, **kwarg
     return resp.status_code, data
 
 
+_CHAT_GUIDE_LINES = (
+    '1. 开始聊天：直接发文字，就会和当前角色对话（记忆确认提示时回「记住」或「不用」）',
+    '2. 查/换角色：先发 /角色列表 查看可用角色，再发 /切换 角色名（例：/切换 大肥鱼）',
+    '3. 语音模式：发 /语音 on 开启语音回复（仅发语音条）；发 /语音 off 恢复文字回复',
+    '4. 长期记忆：发 /记忆 查看已记住的信息；发 /清空记忆 清空当前角色记忆',
+    '5. 绑定状态：发 /状态 查看已绑账号、当前角色和语音开关',
+    '6. 指令菜单：随时发 /指令 或 /帮助 查看本操作说明',
+)
+
+
+def _admin_command_lines() -> list[str]:
+    return [
+        '',
+        '【管理员指令】',
+        '/待审核 — 查看待审批申请',
+        '/通过 <QQ号> [备注] — 审批通过（例：/通过 2478765067）',
+        '/拒绝 <QQ号> [备注] — 拒绝申请',
+        '/停用 <QQ号> [备注] — 停用已有权限',
+    ]
+
+
 def build_help_text(is_admin: bool) -> str:
     lines = [
-        '【AIFriends QQ 助手指令】',
-        '/绑定 <绑定码> — 使用网站个人页生成的一次性绑定码绑定',
-        '/绑定 <用户名> <密码> — 验证网页账号后申请开通',
-        '/状态 — 查看当前绑定与角色状态',
-        '/角色列表 — 查看可聊天的角色',
-        '/切换 <角色ID或名称> — 切换当前聊天角色',
-        '/记忆 — 查看当前角色的长期记忆',
-        '/清空记忆 — 清空当前角色的长期记忆',
-        '/语音 on | /语音 off — 开关语音条回复',
+        '【AIFriends QQ 助手操作指令】',
+        f'绑定账号：先打开 {BIND_PAGE_URL} 登录并生成绑定码，再私聊发 /绑定 <绑定码>（例：/绑定 A1B2C3D4）或 /绑定 <用户名> <密码>',
+        '',
+        '【日常使用】',
+        *_CHAT_GUIDE_LINES,
     ]
     if is_admin:
-        lines.extend([
-            '',
-            '【管理员指令】',
-            '/待审核 — 查看待审批申请',
-            '/通过 <QQ号> [备注] — 审批通过',
-            '/拒绝 <QQ号> [备注] — 拒绝申请',
-            '/停用 <QQ号> [备注] — 停用已有权限',
-        ])
+        lines.extend(_admin_command_lines())
+    return '\n'.join(lines)
+
+
+def build_approved_welcome_text(
+    username: str,
+    *,
+    already_bound: bool = False,
+    is_admin: bool = False,
+    active_character: str | None = None,
+) -> str:
+    header = (
+        f'你的 QQ 已通过审核并绑定账号 {username}，可以直接开始聊天。'
+        if already_bound
+        else f'你的 AIFriends（{username}）QQ 私聊权限已审核通过！'
+    )
+    lines = [header]
+    if active_character:
+        lines.append(f'当前默认角色：{active_character}（直接发消息即可开始对话）')
+    lines.extend(['', '【常用交互指令】', *_CHAT_GUIDE_LINES])
+    if is_admin:
+        lines.extend(_admin_command_lines())
     return '\n'.join(lines)
 
 
@@ -114,12 +157,25 @@ async def handle_bind_command(ws, client: httpx.AsyncClient, user_id: str, args:
         await send_private_msg(
             ws,
             user_id,
-            '用法：\n/绑定 <网站绑定码>\n或\n/绑定 <AIFriends用户名> <密码>',
+            f'请先前往网站生成绑定码：{BIND_PAGE_URL}\n'
+            '（登录后在「编辑资料 -> QQ 机器人绑定」点击「生成绑定码」），然后私聊发送：\n'
+            '/绑定 <网站绑定码>\n'
+            '或直接验证账号：\n'
+            '/绑定 <AIFriends用户名> <密码>',
         )
         return
 
     status_code, data = await api_request(client, 'POST', '/api/bot/bind/apply/', json=payload)
-    await send_private_msg(ws, user_id, data.get('message') or '申请处理异常')
+    if status_code == 200 and data.get('result') == 'already_approved':
+        msg = build_approved_welcome_text(
+            data.get('username') or '',
+            already_bound=True,
+            is_admin=user_id in ADMIN_QQ_IDS,
+            active_character=data.get('active_character'),
+        )
+    else:
+        msg = data.get('message') or '申请处理异常'
+    await send_private_msg(ws, user_id, msg)
 
     if status_code == 200 and data.get('result') == 'success' and data.get('status') == 'pending':
         notice = (
@@ -185,8 +241,12 @@ async def handle_admin_command(
         await send_private_msg(
             ws,
             target_qq,
-            f'你的 AIFriends（{username}）QQ 私聊权限已审核通过！\n'
-            '现在可以直接发消息聊天，或发送 /角色列表 查看可用角色。',
+            build_approved_welcome_text(
+                username,
+                already_bound=False,
+                is_admin=target_qq in ADMIN_QQ_IDS,
+                active_character=data.get('active_character'),
+            ),
         )
     elif action == 'reject':
         await send_private_msg(
@@ -273,7 +333,7 @@ async def handle_user_command(
             )
         return
 
-    if cmd == '/语音':
+    if cmd in ('/语音', '/语言'):
         flag = (args[0].lower() if args else '')
         if flag not in ('on', 'off', '开', '关'):
             await send_private_msg(ws, user_id, '用法：/语音 on 或 /语音 off')
@@ -288,7 +348,12 @@ async def handle_user_command(
         if code != 200:
             await send_private_msg(ws, user_id, data.get('message') or '设置失败')
             return
-        await send_private_msg(ws, user_id, f'已{"开启" if data.get("tts_enabled") else "关闭"}语音条回复。')
+        status_text = (
+            '已开启语音条回复（仅发送语音，不再附带文字）。'
+            if data.get('tts_enabled')
+            else '已关闭语音条回复。'
+        )
+        await send_private_msg(ws, user_id, status_text)
 
 
 async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
@@ -340,7 +405,7 @@ async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
         if not reply:
             reply = f'是否需要我记住这件事：「{interrupt_payload.get("fact", "")}」？（请回复「记住」或「不用」）'
 
-    if reply:
+    if reply or data.get('audio_base64'):
         await send_private_msg(ws, user_id, reply, data.get('audio_base64'))
 
 
@@ -360,7 +425,7 @@ async def dispatch_event(ws, client: httpx.AsyncClient, event: dict):
         cmd = parts[0]
         args = parts[1:]
 
-        if cmd in ('/帮助', '/help'):
+        if cmd.lower() in ('/指令', '/帮助', '/help', '/菜单', '/commands'):
             await send_private_msg(ws, user_id, build_help_text(user_id in ADMIN_QQ_IDS))
             return
         if cmd == '/绑定':
@@ -369,7 +434,7 @@ async def dispatch_event(ws, client: httpx.AsyncClient, event: dict):
         if cmd in ('/待审核', '/通过', '/拒绝', '/停用'):
             await handle_admin_command(ws, client, user_id, cmd, args)
             return
-        if cmd in ('/状态', '/角色列表', '/切换', '/记忆', '/清空记忆', '/语音'):
+        if cmd in ('/状态', '/角色列表', '/切换', '/记忆', '/清空记忆', '/语音', '/语言'):
             await handle_user_command(ws, client, user_id, cmd, args)
             return
 

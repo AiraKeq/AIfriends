@@ -38,6 +38,11 @@ def _check_bot_secret(request):
     return None
 
 
+def _bind_page_url() -> str:
+    base = (getattr(settings, 'PUBLIC_WEB_URL', '') or 'https://lorrie.ltd').strip().rstrip('/')
+    return f'{base}/user/profile/'
+
+
 def _get_approved_binding(qq_id: str):
     if not qq_id:
         return None, Response(
@@ -51,13 +56,15 @@ def _get_approved_binding(qq_id: str):
     ).filter(qq_id=qq_id).first()
 
     if binding is None:
+        bind_url = _bind_page_url()
         return None, Response(
             {
                 'result': 'forbidden',
                 'status': 'unbound',
                 'message': (
                     '你尚未绑定 AIFriends 账号，暂不能在 QQ 私聊使用。\n'
-                    '请先前往 AIFriends 网站注册/登录账号，并在个人资料页生成绑定码，然后私聊发送：\n'
+                    f'请先前往网站生成绑定码：{bind_url}\n'
+                    '（登录后在「编辑资料 -> QQ 机器人绑定」点击「生成绑定码」），然后私聊发送：\n'
                     '/绑定 <绑定码>\n'
                     '（或发送 /绑定 <用户名> <密码>）\n'
                     '提交后等待管理员审核通过即可使用；未通过前请使用网页端。'
@@ -81,12 +88,38 @@ def _get_approved_binding(qq_id: str):
             {
                 'result': 'forbidden',
                 'status': binding.status,
-                'message': '当前 QQ 私聊权限未获通过或已停用，请使用 AIFriends 网页端，或重新发起 /绑定 申请。',
+                'message': (
+                    f'当前 QQ 私聊权限未获通过或已停用，请先使用网页端（{_bind_page_url()}），'
+                    '或前往生成新绑定码后重新发起 /绑定 申请。'
+                ),
             },
             status=http_status.HTTP_403_FORBIDDEN,
         )
 
     return binding, None
+
+
+DEFAULT_QQ_CHARACTER_NAME = '大肥鱼'
+
+
+def _find_preferred_character(preferred_name: str = DEFAULT_QQ_CHARACTER_NAME) -> Character | None:
+    return (
+        Character.objects.filter(name=preferred_name).order_by('id').first()
+        or Character.objects.filter(name__icontains=preferred_name).order_by('id').first()
+    )
+
+
+def _assign_default_friend(binding: QQBinding) -> Friend | None:
+    if binding.active_friend and binding.active_friend.me_id == binding.user_profile_id:
+        return binding.active_friend
+    preferred = _find_preferred_character()
+    if preferred is None:
+        return _resolve_active_friend(binding)
+    friend, _ = Friend.objects.get_or_create(me=binding.user_profile, character=preferred)
+    binding.active_friend = friend
+    binding.update_time = now()
+    binding.save(update_fields=['active_friend', 'update_time'])
+    return friend
 
 
 def _resolve_active_friend(binding: QQBinding) -> Friend | None:
@@ -98,9 +131,11 @@ def _resolve_active_friend(binding: QQBinding) -> Friend | None:
     ).order_by('-update_time').first()
 
     if friend is None:
-        default_char = Character.objects.filter(
-            author=binding.user_profile,
-        ).order_by('id').first() or Character.objects.order_by('id').first()
+        default_char = (
+            _find_preferred_character()
+            or Character.objects.filter(author=binding.user_profile).order_by('id').first()
+            or Character.objects.order_by('id').first()
+        )
         if default_char is None:
             return None
         friend = Friend.objects.create(me=binding.user_profile, character=default_char)
@@ -165,7 +200,7 @@ class BotBindApplyView(BotBaseAPIView):
                 ).filter(code=code).first()
                 if not bind_code_obj or not bind_code_obj.is_valid():
                     return Response(
-                        {'result': 'error', 'message': '绑定码无效或已过期，请在 AIFriends 网站重新生成。'},
+                        {'result': 'error', 'message': f'绑定码无效或已过期，请前往 {_bind_page_url()} 重新生成。'},
                         status=400,
                     )
                 user_profile = bind_code_obj.user_profile
@@ -183,7 +218,10 @@ class BotBindApplyView(BotBaseAPIView):
                 return Response(
                     {
                         'result': 'error',
-                        'message': '请提供有效绑定码（/绑定 <绑定码>）或账号密码（/绑定 <用户名> <密码>）。',
+                        'message': (
+                            f'请先前往 {_bind_page_url()} 生成绑定码并发送：/绑定 <绑定码>\n'
+                            '（或发送 /绑定 <用户名> <密码>）。'
+                        ),
                     },
                     status=400,
                 )
@@ -194,7 +232,7 @@ class BotBindApplyView(BotBaseAPIView):
                     return Response(
                         {
                             'result': 'error',
-                            'message': f'账号 {user_profile.user.username} 已绑定或正在申请绑定其他 QQ 号，请先在网站解绑。',
+                            'message': f'账号 {user_profile.user.username} 已绑定或正在申请绑定其他 QQ 号，请先前往 {_bind_page_url()} 解绑。',
                         },
                         status=400,
                     )
@@ -211,11 +249,13 @@ class BotBindApplyView(BotBaseAPIView):
 
             binding = QQBinding.objects.filter(qq_id=qq_id, user_profile=user_profile).first()
             if binding and binding.status == QQBinding.STATUS_APPROVED:
+                active_friend = _resolve_active_friend(binding)
                 return Response({
                     'result': 'already_approved',
                     'status': binding.status,
                     'username': user_profile.user.username,
                     'qq_id': qq_id,
+                    'active_character': active_friend.character.name if active_friend else None,
                     'message': f'你的 QQ 已通过审核并绑定账号 {user_profile.user.username}，可以直接开始聊天。',
                 })
 
@@ -310,6 +350,13 @@ class BotAdminReviewView(BotBaseAPIView):
         binding.update_time = current
         binding.save(update_fields=['status', 'reviewed_at', 'review_note', 'update_time'])
 
+        active_friend = None
+        if action == 'approve':
+            if binding.verify_method == QQBinding.VERIFY_CODE:
+                active_friend = _assign_default_friend(binding)
+            else:
+                active_friend = _resolve_active_friend(binding)
+
         if binding.status != prev_status:
             notify_qq_binding_review(binding, status=binding.status, note=note)
 
@@ -319,6 +366,7 @@ class BotAdminReviewView(BotBaseAPIView):
             'username': binding.user_profile.user.username,
             'status': binding.status,
             'status_display': binding.get_status_display(),
+            'active_character': active_friend.character.name if active_friend else None,
         })
 
 

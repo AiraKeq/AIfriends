@@ -1562,3 +1562,50 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         friend.refresh_from_db()
         self.assertEqual(friend.session_summary, '')
         self.assertEqual(friend.memory, '用户喜欢喝拿铁（已授权）')
+
+    def test_qq_bind_code_approval_defaults_to_dafeiyu_character(self):
+        from django.test import override_settings
+        from web.models.character import Character
+        from web.models.friend import Friend
+        from web.models.qq import QQBindCode, QQBinding
+
+        # 即使该用户此前已有别的好友角色，用绑定码绑定并通过审批后也默认先绑到「大肥鱼」
+        other_friend = Friend.objects.create(me=self.owner_profile, character=self.char)
+        dafeiyu = Character.objects.create(
+            author=self.owner_profile,
+            name='大肥鱼',
+            profile='蓝发鲸鱼娘',
+            photo='character/photos/default.png',
+            background_image='character/background_image/default.png',
+        )
+        bind_code = QQBindCode.generate_for_user(self.owner_profile, ttl_minutes=10)
+
+        with override_settings(BOT_API_SECRET='bot-test-secret', ADMIN_QQ_IDS={'888000111'}):
+            apply_res = self.client.post(
+                '/api/bot/bind/apply/',
+                {'qq_id': '2478765067', 'code': bind_code.code},
+                format='json',
+                headers={'X-Bot-Secret': 'bot-test-secret'},
+            )
+            self.assertEqual(apply_res.status_code, 200)
+            self.assertEqual(apply_res.data['status'], QQBinding.STATUS_PENDING)
+
+            review_res = self.client.post(
+                '/api/bot/admin/review/',
+                {'admin_qq_id': '888000111', 'action': 'approve', 'target_qq_id': '2478765067'},
+                format='json',
+                headers={'X-Bot-Secret': 'bot-test-secret'},
+            )
+            self.assertEqual(review_res.status_code, 200)
+            self.assertEqual(review_res.data['active_character'], '大肥鱼')
+
+            status_res = self.client.get(
+                '/api/bot/status/?qq_id=2478765067',
+                headers={'X-Bot-Secret': 'bot-test-secret'},
+            )
+            self.assertEqual(status_res.status_code, 200)
+            self.assertEqual(status_res.data['active_character'], '大肥鱼')
+
+        binding = QQBinding.objects.get(qq_id='2478765067')
+        self.assertEqual(binding.active_friend.character_id, dafeiyu.id)
+        self.assertNotEqual(binding.active_friend_id, other_friend.id)
