@@ -131,12 +131,48 @@ def check_persona_and_graph_invariants(
     return errors
 
 
+def check_safety_guardrail_wiring() -> list[str]:
+    """确保聊天入口、记忆工具、流式SSE和Bot出口均挂载确定性安全、谐音与向量防线。"""
+    errors: list[str] = []
+    required_wiring = (
+        (WEB_DIR / 'safety_lexicon.json', ('unsafe_phrases', 'attack_vector_samples', 'historical_figures')),
+        (WEB_DIR / 'safety_store.py', ('query_safety_store', 'SAFETY_TABLE_NAME')),
+        (WEB_DIR / 'chat_pinyin_table.py', ('get_char_syllables', 'CHAR_TO_SYLLABLES')),
+        (
+            WEB_DIR / 'chat_safety.py',
+            (
+                'contains_homophone_insult',
+                'check_historical_figure_topic',
+                'check_unsafe_user_input',
+                'sanitize_model_output',
+                'UnsafeOutputStreamGuard',
+            ),
+        ),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'graph.py', ('check_unsafe_user_input(', 'pick_refusal_text(')),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'tools.py', ('check_unsafe_user_input(', 'for_memory=True')),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'inference_context.py', ('filter_safe_history_messages(', 'sanitize_model_output(', 'sanitize_memory_lines(')),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'chat.py', ('UnsafeOutputStreamGuard(',)),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'service.py', ('sanitize_model_output(',)),
+        (WEB_DIR / 'views' / 'friend' / 'message' / 'memory' / 'update.py', ('sanitize_memory_lines(', 'contains_unsafe_language(')),
+    )
+    for file_path, tokens in required_wiring:
+        if not file_path.exists():
+            errors.append(f'[安全防线缺失] 缺少关键安全模块：{file_path.relative_to(ROOT)}')
+            continue
+        text = file_path.read_text(encoding='utf-8')
+        for token in tokens:
+            if token not in text:
+                errors.append(f'[安全防线断链] {file_path.relative_to(ROOT)} 未接入 `{token}`。')
+    return errors
+
+
 def run_all_checks() -> list[str]:
     return [
         *find_bare_excepts(),
         *check_ci_test_coverage(),
         *check_management_packages(),
         *check_persona_and_graph_invariants(),
+        *check_safety_guardrail_wiring(),
     ]
 
 

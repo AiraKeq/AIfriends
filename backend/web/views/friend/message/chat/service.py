@@ -1,17 +1,11 @@
 import asyncio
-import base64
-import io
 import json
 import os
 import sys
 import threading
 import time
-import urllib.parse
-import urllib.request
 import uuid
-import wave
 
-import websockets
 from django.conf import settings
 from django.utils.timezone import localtime, now
 from langchain_core.messages import AIMessage, BaseMessageChunk, HumanMessage, SystemMessage
@@ -29,18 +23,11 @@ from web.views.friend.message.chat.graph import (
     build_langfuse_callbacks,
     get_thread_lock,
 )
-from web.views.friend.message.chat.tts_client import (
-    DASHSCOPE_TTS_MODEL,
-    DASHSCOPE_WS_URL,
-    DEEPSEEK_VOICES,
-    TTS_SAMPLE_RATE,
-    model_for_voice,
-    pcm_to_wav_bytes as _pcm_to_wav_bytes,
-    synthesize_wav_base64,
-    wait_tts_started,
-)
+from web.views.friend.message.chat.tts_client import synthesize_wav_base64
+from web.views.friend.message.chat.voice_emotion import collect_character_aliases, sanitize_reply_opener
 from web.views.friend.message.memory.update import update_memory
 from web.chat_runtime import current_turn_messages, iter_chat_events, visible_answer
+from web.chat_safety import sanitize_model_output
 
 
 def build_system_prompt(friend: Friend) -> str:
@@ -315,7 +302,11 @@ def run_bot_chat(friend: Friend, message: str) -> dict:
             trace_snapshot = None
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
-    full_output = ''.join(chunks).strip()
+    full_output = sanitize_reply_opener(
+        ''.join(chunks).strip(),
+        self_aliases=collect_character_aliases(getattr(friend, 'character', None)),
+    )
+    full_output, _ = sanitize_model_output(full_output)
     record_friend_message(friend, message, inputs, full_output, full_usage, channel='qqbot')
     record_chat_trace(
         friend=friend,
@@ -372,7 +363,11 @@ def resume_friend_chat(friend: Friend, approve: bool, *, channel='web') -> dict:
         record_chat_trace(friend, '记忆确认恢复', channel, int((time.perf_counter()-t0)*1000), {**usage, 'complete': False},
                           turn_id=turn_id, stage='resume', status='error', callbacks=config.get('callbacks'))
         raise
-    content = ''.join(chunks).strip()
+    content = sanitize_reply_opener(
+        ''.join(chunks).strip(),
+        self_aliases=collect_character_aliases(getattr(friend, 'character', None)),
+    )
+    content, _ = sanitize_model_output(content)
     record_chat_trace(friend, '记忆确认恢复', channel, int((time.perf_counter()-t0)*1000), usage,
                       trace_snapshot=snapshot, interrupted=bool(pending), turn_id=turn_id,
                       stage='resume', callbacks=config.get('callbacks'))

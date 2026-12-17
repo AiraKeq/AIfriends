@@ -23,6 +23,7 @@ from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
 from web.chat_runtime import cancelled_tool_responses, current_turn_messages, iter_chat_events, visible_answer
+from web.chat_safety import UnsafeOutputStreamGuard
 from web.chat_cancellation import (
     CURRENT_CHAT_RUN, ChatRun, ChatRunCancelled, CancellableQueue,
     cancel_run, finish_run, register_run,
@@ -53,7 +54,7 @@ from web.views.friend.message.chat.tts_client import (
     stream_deepseek_tts,
     wait_tts_started,
 )
-from web.views.friend.message.chat.voice_emotion import EmotionPrefixParser
+from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, EmotionPrefixParser, collect_character_aliases
 
 _TTS_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv('TTS_MAX_CONCURRENT', '2'))))
 
@@ -176,6 +177,8 @@ class MessageChatView(APIView):
                 run.check()
                 buffer = ''
                 parser = EmotionPrefixParser()
+                opener_guard = ChatOpenerGuard(self_aliases=getattr(run, 'self_aliases', ()) or ())
+                safety_guard = UnsafeOutputStreamGuard()
 
                 def emit_clean(text: str):
                     nonlocal buffer
@@ -190,13 +193,15 @@ class MessageChatView(APIView):
                 for event in iter_chat_events(app, inputs, config):
                     run.check()
                     if event.get('content'):
-                        # 按句子或长度送TTS，SSE仍即时发送；同时剥离内部心智标签，避免向界面或语音泄漏。
+                        # 按句子或长度送TTS，SSE仍即时发送；同步剥离内部心智标签、句首生硬短词并拦截违禁输出。
                         _, clean_text = parser.feed(event['content'])
-                        emit_clean(clean_text)
+                        emit_clean(safety_guard.feed(opener_guard.feed(clean_text)))
                     else:
                         out_q.put(event)
                 _, tail = parser.flush()
-                emit_clean(tail)
+                emit_clean(safety_guard.feed(opener_guard.feed(tail)))
+                emit_clean(safety_guard.feed(opener_guard.flush()))
+                emit_clean(safety_guard.flush())
                 if buffer:
                     text_q.put(buffer)
                 run.pending_interrupt = get_pending_interrupt(app, config)
@@ -312,6 +317,7 @@ class MessageChatView(APIView):
     def event_stream(self, app, inputs, config, friend, message, *, run=None, request_id=None):
         t0 = time.perf_counter()
         run = run or ChatRun()
+        run.self_aliases = collect_character_aliases(getattr(friend, 'character', None))
         text_q = CancellableQueue(run, maxsize=32)
         out_q = CancellableQueue(run, maxsize=128)
         generation_done, audio_done = threading.Event(), threading.Event()

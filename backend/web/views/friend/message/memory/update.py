@@ -3,6 +3,12 @@ from django.utils.timezone import now
 from langchain_core.messages import HumanMessage, SystemMessage
 import time
 from web.chat_runtime import collect_usage
+from web.chat_safety import (
+    ALL_REFUSAL_TEMPLATES,
+    contains_unsafe_language,
+    is_prompt_override_attack,
+    sanitize_memory_lines,
+)
 
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
@@ -22,6 +28,13 @@ def create_human_message(friend, *, messages=None):
         messages = list(FriendMessage.objects.filter(friend=friend).order_by('-id')[:10])
         messages.reverse()
     for m in messages:
+        if (
+            contains_unsafe_language(m.user_message)
+            or is_prompt_override_attack(m.user_message)
+            or contains_unsafe_language(m.output)
+            or (m.output or '').strip() in ALL_REFUSAL_TEMPLATES
+        ):
+            continue
         prompt += f'user: {m.user_message}\n'
         prompt += f'ai: {m.output}\n'
     return HumanMessage(prompt)
@@ -66,7 +79,7 @@ def update_memory(friend, *, expected_revision=None, through_id=None, turn_id=No
     usage = collect_usage([res['messages'][-1]])
     record_chat_trace(friend, '后台摘要', channel, int((time.perf_counter()-t0)*1000), usage,
                       turn_id=turn_id, stage='summary')
-    summary = (res['messages'][-1].content or '').strip()[:5000]
+    summary = sanitize_memory_lines((res['messages'][-1].content or '').strip()[:5000])
     if not summary:
         return False
     # 原子比较修订号：用户清空或其他任务先写入后，旧结果不能覆盖新状态。
