@@ -2,10 +2,18 @@
 # .env 里放 DEEPSEEK_API_KEY。一旦提交，key 就永久留在历史里了，
 # 删除文件也没用 —— 只能去后台作废重发。
 .env
-!.env.example
+.env.*
 *.env
-# 知识库代码、评测集、基线评测报告与原始文档纳入 Git，仅忽略本地生成的向量索引存储
+*.bak
+*.bak-*
+*.pem
+*.key
+*.p12
+*.pfx
+!.env.example
+# 知识库与独立安全向量索引运行时存储目录，不进 Git
 backend/web/documents/lancedb_storage/
+backend/safety_lancedb/
 
 # ── Python ────────────────────────────────────────────────────
 .venv/
