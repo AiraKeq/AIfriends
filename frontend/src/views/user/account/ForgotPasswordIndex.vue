@@ -59,7 +59,7 @@ async function handleSendCode() {
     })
     const data = res.data
     if (data?.result === 'success') {
-      successMessage.value = `验证码已发送至 ${data.masked_email}，10 分钟内有效（请查收邮箱）`
+      successMessage.value = `若该 QQ 邮箱已绑定有效账号，验证码已发送至 ${data.masked_email}，10 分钟内有效（请查收邮箱）`
       startCooldown(data.cooldown || 60)
     } else {
       errorMessage.value = data?.result || '验证码发送失败'

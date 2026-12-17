@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import re
 import secrets
@@ -5,6 +6,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.utils.timezone import now
@@ -349,7 +351,7 @@ class ChangePasswordView(APIView):
 
 
 class SendResetPasswordCodeView(APIView):
-    """未登录忘记密码：向已关联的 QQ 邮箱发送重置密码验证码（接口不回传验证码）。"""
+    """未登录忘记密码：向已关联的 QQ 邮箱发送重置密码验证码（防账号枚举，响应与限频保持一致）。"""
 
     permission_classes = []
 
@@ -361,72 +363,81 @@ class SendResetPasswordCodeView(APIView):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
-        user_profile = (
-            UserProfile.objects.filter(qq_email=qq_email)
-            .select_related('user')
-            .first()
-        )
-        if not user_profile or not user_profile.user.is_active:
-            return Response(
-                {'result': '未找到关联该 QQ 邮箱的账号，请核对邮箱地址'},
-                status=http_status.HTTP_400_BAD_REQUEST,
-            )
-
         ts = now()
-        recent = EmailVerificationCode.objects.filter(
-            user_profile=user_profile,
-            purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
-            is_used=False,
-            create_time__gt=ts - timedelta(seconds=_SEND_COOLDOWN_SECONDS),
-        ).order_by('-create_time').first()
-        if recent:
-            wait_sec = max(1, int(_SEND_COOLDOWN_SECONDS - (ts - recent.create_time).total_seconds()))
+        cd_key = f'forgot_pwd_cd:{hashlib.sha256(qq_email.encode("utf-8")).hexdigest()[:24]}'
+        expires_ts = cache.get(cd_key)
+        if expires_ts and expires_ts > ts.timestamp():
+            wait_sec = max(1, int(expires_ts - ts.timestamp()))
             return Response(
                 {'result': f'发送过于频繁，请 {wait_sec} 秒后再试'},
                 status=http_status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
-        EmailVerificationCode.objects.filter(
-            user_profile=user_profile,
-            purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
-            is_used=False,
-        ).update(is_used=True)
-
-        code = f'{secrets.randbelow(1000000):06d}'
-        EmailVerificationCode.objects.create(
-            user_profile=user_profile,
-            email=qq_email,
-            purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
-            code=code,
-            expires_at=ts + timedelta(minutes=_CODE_TTL_MINUTES),
-            create_time=ts,
+        user_profile = (
+            UserProfile.objects.filter(qq_email=qq_email)
+            .select_related('user')
+            .first()
         )
+        if user_profile and user_profile.user.is_active:
+            recent = EmailVerificationCode.objects.filter(
+                user_profile=user_profile,
+                purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
+                is_used=False,
+                create_time__gt=ts - timedelta(seconds=_SEND_COOLDOWN_SECONDS),
+            ).order_by('-create_time').first()
+            if recent:
+                wait_sec = max(1, int(_SEND_COOLDOWN_SECONDS - (ts - recent.create_time).total_seconds()))
+                cache.set(cd_key, ts.timestamp() + wait_sec, timeout=wait_sec)
+                return Response(
+                    {'result': f'发送过于频繁，请 {wait_sec} 秒后再试'},
+                    status=http_status.HTTP_429_TOO_MANY_REQUESTS,
+                )
 
-        ok, _is_dev_fallback, err_msg = _send_verification_email(qq_email, code, '找回并重置密码')
-        if not ok:
             EmailVerificationCode.objects.filter(
                 user_profile=user_profile,
                 purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
-                code=code,
                 is_used=False,
             ).update(is_used=True)
-            return Response({'result': err_msg}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+            code = f'{secrets.randbelow(1000000):06d}'
+            EmailVerificationCode.objects.create(
+                user_profile=user_profile,
+                email=qq_email,
+                purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
+                code=code,
+                expires_at=ts + timedelta(minutes=_CODE_TTL_MINUTES),
+                create_time=ts,
+            )
+
+            ok, _is_dev_fallback, err_msg = _send_verification_email(qq_email, code, '找回并重置密码')
+            if not ok:
+                EmailVerificationCode.objects.filter(
+                    user_profile=user_profile,
+                    purpose=EmailVerificationCode.PURPOSE_RESET_PASSWORD,
+                    code=code,
+                    is_used=False,
+                ).update(is_used=True)
+                logger.warning('forgot_password email delivery failed: %s', err_msg)
+
+        # 不管邮箱是否已绑定账号，均写入一致冷却并统一返回相同 200 结构，杜绝账号存在性探测
+        cache.set(cd_key, ts.timestamp() + _SEND_COOLDOWN_SECONDS, timeout=_SEND_COOLDOWN_SECONDS)
+        masked = _mask_email(qq_email)
         return Response({
             'result': 'success',
-            'masked_email': _mask_email(qq_email),
+            'message': f'若该 QQ 邮箱已绑定有效账号，验证码已发送至 {masked}，请注意查收',
+            'masked_email': masked,
             'cooldown': _SEND_COOLDOWN_SECONDS,
         })
 
 
 class ResetPasswordByEmailView(APIView):
-    """未登录忘记密码：验证 QQ 邮箱验证码后重置登录密码并吊销旧 Refresh Token。"""
+    """未登录忘记密码：验证 QQ 邮箱验证码后重置登录密码并吊销旧 Refresh Token（统一错误文案防枚举）。"""
 
     permission_classes = []
 
     def post(self, request):
         qq_email = _normalize_email(request.data.get('qq_email'))
-        code = request.data.get('code') or ''
+        code = (request.data.get('code') or '').strip()
         new_password = (request.data.get('new_password') or '').strip()
         confirm_password = (request.data.get('confirm_password') or '').strip()
 
@@ -435,30 +446,32 @@ class ResetPasswordByEmailView(APIView):
                 {'result': '请输入有效的 QQ 邮箱地址（如 123456@qq.com）'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-
-        user_profile = (
-            UserProfile.objects.filter(qq_email=qq_email)
-            .select_related('user')
-            .first()
-        )
-        if not user_profile or not user_profile.user.is_active:
+        if not code or not code.isdigit() or len(code) != 6:
             return Response(
-                {'result': '未找到关联该 QQ 邮箱的账号'},
+                {'result': '请输入 6 位数字验证码'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-
         if not new_password:
             return Response({'result': '新密码不能为空'}, status=http_status.HTTP_400_BAD_REQUEST)
         if new_password != confirm_password:
             return Response({'result': '两次输入的新密码不一致'}, status=http_status.HTTP_400_BAD_REQUEST)
 
         try:
-            validate_password(new_password, user=user_profile.user)
+            validate_password(new_password)
         except ValidationError as exc:
             return Response(
                 {'result': exc.messages[0] if exc.messages else '新密码不符合安全要求'},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
+
+        generic_invalid = '邮箱或验证码无效，请核对后重试'
+        user_profile = (
+            UserProfile.objects.filter(qq_email=qq_email)
+            .select_related('user')
+            .first()
+        )
+        if not user_profile or not user_profile.user.is_active:
+            return Response({'result': generic_invalid}, status=http_status.HTTP_400_BAD_REQUEST)
 
         err = _verify_and_consume_code(
             user_profile,
@@ -467,7 +480,15 @@ class ResetPasswordByEmailView(APIView):
             code,
         )
         if err:
-            return Response({'result': err}, status=http_status.HTTP_400_BAD_REQUEST)
+            return Response({'result': generic_invalid}, status=http_status.HTTP_400_BAD_REQUEST)
+
+        try:
+            validate_password(new_password, user=user_profile.user)
+        except ValidationError as exc:
+            return Response(
+                {'result': exc.messages[0] if exc.messages else '新密码不符合安全要求'},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
 
         user_profile.user.set_password(new_password)
         user_profile.user.save(update_fields=['password'])

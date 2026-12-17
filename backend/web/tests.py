@@ -817,13 +817,15 @@ class AccountSecurityAPITests(TestCase):
     def test_forgot_password_reset_via_qq_email(self):
         from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
-        # 未绑定的 QQ 邮箱被拒绝
+        # 未绑定的 QQ 邮箱不暴露账号不存在：与已绑定邮箱返回一致 200 结构且不落库验证码
         missing_resp = self.client.post(
             '/api/user/security/forgot_password/send_code/',
             {'qq_email': 'nobody@qq.com'},
             format='json',
         )
-        self.assertEqual(missing_resp.status_code, 400)
+        self.assertEqual(missing_resp.status_code, 200)
+        self.assertEqual(missing_resp.json()['result'], 'success')
+        self.assertFalse(EmailVerificationCode.objects.filter(email='nobody@qq.com').exists())
 
         # 为 alice 绑定 QQ 邮箱并先登录签发 token
         self.alice_profile.qq_email = 'alice99@qq.com'
@@ -834,7 +836,7 @@ class AccountSecurityAPITests(TestCase):
             format='json',
         )
 
-        # 未登录发送找回密码验证码，响应绝不泄露 dev_code
+        # 未登录发送找回密码验证码，响应与未绑定邮箱保持同构且绝不泄露 dev_code
         send_resp = self.client.post(
             '/api/user/security/forgot_password/send_code/',
             {'qq_email': 'alice99@qq.com'},
@@ -842,6 +844,7 @@ class AccountSecurityAPITests(TestCase):
         )
         self.assertEqual(send_resp.status_code, 200)
         self.assertNotIn('dev_code', send_resp.json())
+        self.assertEqual(set(missing_resp.json().keys()), set(send_resp.json().keys()))
 
         reset_record = EmailVerificationCode.objects.filter(
             user_profile=self.alice_profile,
@@ -850,7 +853,17 @@ class AccountSecurityAPITests(TestCase):
         ).first()
         self.assertIsNotNone(reset_record)
 
-        # 错码失败
+        # 错码失败与未绑定邮箱重置失败返回完全一致的错误提示，防止重置口子反查账号
+        missing_reset_resp = self.client.post(
+            '/api/user/security/forgot_password/reset/',
+            {
+                'qq_email': 'nobody@qq.com',
+                'code': '123456',
+                'new_password': 'ResetPassword888!',
+                'confirm_password': 'ResetPassword888!',
+            },
+            format='json',
+        )
         wrong_resp = self.client.post(
             '/api/user/security/forgot_password/reset/',
             {
@@ -861,7 +874,9 @@ class AccountSecurityAPITests(TestCase):
             },
             format='json',
         )
+        self.assertEqual(missing_reset_resp.status_code, 400)
         self.assertEqual(wrong_resp.status_code, 400)
+        self.assertEqual(missing_reset_resp.json(), wrong_resp.json())
 
         # 正确验证码重置密码，吊销旧 token 且新密码可登录
         ok_resp = self.client.post(
