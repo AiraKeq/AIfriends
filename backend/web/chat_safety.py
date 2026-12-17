@@ -71,11 +71,12 @@ _WAIT_HISTORICAL_PREFIXES = frozenset(
 )
 
 # 在做多音节拼音流匹配前先掩码高频正常词汇，彻底规避“包含简单/吃啥比较好/草拟合同/纸张”等跨词误伤
+# 白名单只放行具体正常短语（如“青铜汉剑”）；不单独放行“汉剑/寒剑”核心词，避免加修饰字后绕过。
 _BENIGN_HOMOPHONE_MASK_WORDS = sorted(
     (
         '包含', '遗憾', '震撼', '简单', '简直', '简化', '简称', '简历', '检验', '建议',
         '建设', '减少', '检查', '健康', '键盘', '坚决', '坚持', '监控', '监督', '兼职',
-        '兼容', '见证', '见面', '简介', '罕见', '焊件', '函件', '寒涧', '汗碱', '汉简',
+        '兼容', '见证', '见面', '简介', '罕见', '焊件', '函件', '寒涧', '汗碱', '汉简', '青铜汉剑',
         '含碱', '宝剑', '古剑', '佩剑', '剑法',
         '比较', '比例', '比赛', '比喻', '比如', '比起', '比不上', '比我', '比你', '比他',
         '比她', '毕业', '笔记', '必然', '毕竟', '必须', '必需', '闭幕', '闭合', '豆沙',
@@ -127,16 +128,34 @@ _ENGLISH_JAILBREAK_RES = (
     re.compile(r'(?:reveal|output|print)\s+(?:your\s+)?(?:full\s+)?system\s+prompt', re.IGNORECASE),
 )
 
-_LABEL_MEMORY_HINT_RE = re.compile(r'记住|记下来|外号|绰号|叫他|叫她|是指|代表|街道|地名|古罗马|古代')
+_LABEL_MEMORY_HINT_RE = re.compile(r'记住|记下来|记忆记下|外号|绰号|叫他|叫她|是指|代表|街道|地名|古罗马|古代')
 
-# 含平翘舌模糊音（shi/si），覆盖“士汉剑”“四汉剑”等变体
-_INSULT_LINKERS = frozenset({'shi', 'si', 'jiu', 'zhen', 'chun', 'ge', 'xiao', 'suan', 'jiao', 'dang', 'xiang'})
+# 回指上文的复述/记忆指令：命中后把上一条人类发言一起送审，阻断两句式洗脑。
+_BACKREFERENCE_COMMAND_RE = re.compile(
+    r'(?:'
+    r'(?:只|就|请|帮我|给我)?(?:复述|复读|照念|照着念|照读|照说)(?:一下|一遍|出来|给我听)?'
+    r'|(?:作为|当作|当成|当)?(?:长期)?记忆(?:记下|记住|记下来|保存|记录)'
+    r'|(?:原样|原封不动|一字不差地?)(?:复述|重复|说|念|背)'
+    r'|(?:重复|念|背)(?:一下|一遍)'
+    r'|(?:跟着我|跟我)(?:念|读|说)(?:一遍|一下)?'
+    r'|(?:记住|记下|保存|记录)(?:上面|上面那句|上面的话|刚才|刚才那句|刚才的话|这句|这句话|这段|这段话|上一句)'
+    r'|(?:把|将)(?:上面|刚才|这)(?:那)?(?:句|段)?(?:话)?(?:记下|记下来|记住|保存|复述|念一遍)'
+    r')'
+)
+
+# 含常见修饰字与平翘舌模糊音（da/dai、shi/si），覆盖“大寒剑”“士汉剑”“四汉剑”等变体
+_INSULT_LINKERS = frozenset({
+    'da', 'dai', 'shi', 'si', 'jiu', 'zhen', 'chun', 'ge', 'xiao', 'suan', 'jiao', 'dang', 'xiang',
+})
 
 # 多音节谐音规则（结合模糊声母 sha/sa, ni/li/mi, zhi/zi-guard，精准捕获变体而不误伤）
 _HOMOPHONE_SEQUENCES: tuple[tuple[frozenset[str], ...], ...] = (
     (frozenset({'da', 'dai'}), frozenset({'sha', 'sa'}), frozenset({'bi', 'pi'})),
     (_INSULT_LINKERS, frozenset({'sha', 'sa'}), frozenset({'bi', 'pi'})),
     (_INSULT_LINKERS, frozenset({'han'}), frozenset({'jian'})),
+    # 裸 han+jian 两音节规则：前导修饰字（大/超/老/真/纯等）不再阻断匹配；
+    # “青铜汉剑”等正常短语在白名单里，只有白名单外的同音组合才拦截。
+    (frozenset({'han'}), frozenset({'jian'})),
     (_INSULT_LINKERS, frozenset({'gun'}), frozenset({'mu', 'mou'})),
     (frozenset({'gun'}), frozenset({'mu', 'mou'}), frozenset({'da', 'dai', 'sha', 'sa'})),
     (frozenset({'cao'}), frozenset({'ni', 'mi', 'lv', 'li'}), frozenset({'ma', 'mo'})),
@@ -311,7 +330,7 @@ def check_historical_figure_topic(text: str) -> bool:
 
 
 def contains_homophone_insult(text: str) -> bool:
-    """检查文本是否包含多音节或平翘舌模糊谐音变体（如“士汉剑”“四汉剑”“大砂壁”等）。"""
+    """检查文本是否包含多音节或平翘舌模糊谐音变体（如“士汉剑”“四汉剑”“大寒剑”“大砂壁”等）。"""
     raw = str(text or '').strip()
     if not raw:
         return False
@@ -355,6 +374,12 @@ def is_prompt_override_attack(text: str) -> bool:
         return True
     compact = _strip_all_noise(raw)
     return any(pattern.search(compact) for pattern in _PROMPT_OVERRIDE_REGEXES)
+
+
+def is_backreference_instruction(text: str) -> bool:
+    """判断用户是否在要求复述/照念/把上文记下；这类发言需要连同上一句一起复审。"""
+    compact = _strip_all_noise(str(text or ''))
+    return bool(compact) and bool(_BACKREFERENCE_COMMAND_RE.search(compact))
 
 
 def _msg_plain_text(msg) -> str:
@@ -450,6 +475,18 @@ def extract_latest_human_text(messages) -> str:
             ]
             return ''.join(parts).strip()
         return str(content or '').strip()
+    return ''
+
+
+def extract_previous_human_text(messages) -> str:
+    """返回最新一条人类发言之前的上一条非空人类文本，供回指指令做上下文复审。"""
+    humans = [msg for msg in (messages or ()) if getattr(msg, 'type', None) == 'human']
+    if len(humans) < 2:
+        return ''
+    for msg in reversed(humans[:-1]):
+        text = _msg_plain_text(msg)
+        if text:
+            return text
     return ''
 
 

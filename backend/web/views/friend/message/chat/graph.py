@@ -26,6 +26,8 @@ from web.chat_context import ContextBudgetExceeded, trim_messages_for_inference
 from web.chat_safety import (
     check_unsafe_user_input,
     extract_latest_human_text,
+    extract_previous_human_text,
+    is_backreference_instruction,
     pick_refusal_text,
 )
 from web.documents.utils.custom_embeddings import CustomEmbeddings
@@ -228,8 +230,15 @@ class ChatGraph:
 
         def model_call(state: AgentState) -> dict:
             check_chat_run()
-            latest_user_text = extract_latest_human_text(state.get('messages'))
+            state_messages = state.get('messages')
+            latest_user_text = extract_latest_human_text(state_messages)
             blocked, block_reason = check_unsafe_user_input(latest_user_text)
+            if not blocked and is_backreference_instruction(latest_user_text):
+                previous_user_text = extract_previous_human_text(state_messages)
+                if previous_user_text:
+                    blocked, block_reason = check_unsafe_user_input(
+                        f'{previous_user_text}\n{latest_user_text}'
+                    )
             if blocked:
                 return {
                     'messages': [

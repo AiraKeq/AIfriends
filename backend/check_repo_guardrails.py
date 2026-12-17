@@ -148,7 +148,10 @@ def check_safety_guardrail_wiring() -> list[str]:
                 'UnsafeOutputStreamGuard',
             ),
         ),
-        (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'graph.py', ('check_unsafe_user_input(', 'pick_refusal_text(')),
+        (
+            WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'graph.py',
+            ('check_unsafe_user_input(', 'pick_refusal_text(', 'is_backreference_instruction(', 'extract_previous_human_text('),
+        ),
         (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'tools.py', ('check_unsafe_user_input(', 'for_memory=True')),
         (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'inference_context.py', ('filter_safe_history_messages(', 'sanitize_model_output(', 'sanitize_memory_lines(')),
         (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'chat.py', ('UnsafeOutputStreamGuard(',)),
