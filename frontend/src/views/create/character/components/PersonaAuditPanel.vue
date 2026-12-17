@@ -1,4 +1,6 @@
 <script setup>
+import { computed, ref } from "vue";
+
 const props = defineProps({
   report: {
     type: Object,
@@ -16,9 +18,49 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  generating: {
+    type: Boolean,
+    default: false,
+  },
 });
 
-const emit = defineEmits(["apply-suggested-profile", "confirm-submit", "dismiss-confirm"]);
+const emit = defineEmits([
+  "apply-suggested-profile",
+  "confirm-submit",
+  "dismiss-confirm",
+  "update-research-habits",
+  "regenerate-from-research",
+]);
+
+const editingHabits = ref(false);
+
+const habits = computed(() => props.report?.research?.habits || {});
+const hasStructuredHabits = computed(() => {
+  const h = habits.value;
+  return Boolean(
+    h.identity ||
+    h.self_reference ||
+    (Array.isArray(h.speech_habits) && h.speech_habits.length) ||
+    (Array.isArray(h.catchphrases) && h.catchphrases.length) ||
+    (Array.isArray(h.taboos) && h.taboos.length) ||
+    (Array.isArray(h.sample_quotes) && h.sample_quotes.length)
+  );
+});
+
+function splitListInput(raw) {
+  return String(raw || "")
+    .split(/[，,、；;\n]+/)
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+function updateHabitField(field, value, asList = false) {
+  const nextHabits = {
+    ...habits.value,
+    [field]: asList ? splitListInput(value) : String(value || "").trim(),
+  };
+  emit("update-research-habits", nextHabits);
+}
 
 const complianceBadgeClass = {
   pass: "badge-success",
@@ -36,19 +78,92 @@ const complianceBadgeText = {
 <template>
   <div class="rounded-lg border border-base-content/15 bg-base-100/90 p-3 space-y-3 text-xs">
     <!-- 1. 联网调研结果 -->
-    <div class="space-y-1">
+    <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-semibold text-base-content">1. 网络公开背景核查</span>
-        <span
-          class="badge badge-xs"
-          :class="report.research?.found ? 'badge-info' : 'badge-ghost'"
-        >
-          {{ report.research?.found ? "已查到公开资料" : "按原创角色处理" }}
-        </span>
+        <span class="font-semibold text-base-content">1. 网络公开背景与说话习惯核查</span>
+        <div class="flex items-center gap-1.5">
+          <button
+            v-if="report.research?.found"
+            type="button"
+            class="btn btn-xs btn-ghost text-primary px-1.5"
+            @click="editingHabits = !editingHabits"
+          >
+            {{ editingHabits ? "收起习惯修订" : "核对 / 修订习惯" }}
+          </button>
+          <span
+            class="badge badge-xs"
+            :class="report.research?.found ? 'badge-info' : 'badge-ghost'"
+          >
+            {{ report.research?.found ? "已查到公开资料" : "按原创角色处理" }}
+          </span>
+        </div>
       </div>
       <p class="text-base-content/80 leading-relaxed whitespace-pre-line break-words">
         {{ report.research?.summary || "暂无联网资料摘要。" }}
       </p>
+
+      <div
+        v-if="hasStructuredHabits || editingHabits"
+        class="rounded-md border border-base-content/10 bg-base-200/50 p-2 space-y-1.5"
+      >
+        <template v-if="!editingHabits">
+          <div v-if="habits.identity" class="text-base-content/80">
+            <span class="font-medium text-base-content">出处身份：</span>{{ habits.identity }}
+          </div>
+          <div v-if="habits.self_reference" class="text-base-content/80">
+            <span class="font-medium text-base-content">自称习惯：</span>{{ habits.self_reference }}
+          </div>
+          <div v-if="habits.speech_habits?.length" class="text-base-content/80">
+            <span class="font-medium text-base-content">说话方式：</span>{{ habits.speech_habits.join("；") }}
+          </div>
+          <div v-if="habits.catchphrases?.length" class="text-base-content/80">
+            <span class="font-medium text-base-content">口癖 / 梗：</span>{{ habits.catchphrases.join("、") }}
+          </div>
+          <div v-if="habits.taboos?.length" class="text-base-content/80">
+            <span class="font-medium text-base-content">避讳雷区：</span>{{ habits.taboos.join("；") }}
+          </div>
+          <div v-if="habits.sample_quotes?.length" class="text-base-content/75">
+            <span class="font-medium text-base-content">参考原话：</span>{{ habits.sample_quotes.join(" / ") }}
+          </div>
+        </template>
+
+        <div v-else class="space-y-1.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <input
+              :value="habits.self_reference || ''"
+              type="text"
+              placeholder="自称习惯（如：我 / 鲸鱼娘 / 咱）"
+              class="input input-xs input-bordered w-full bg-base-100"
+              @input="updateHabitField('self_reference', $event.target.value, false)"
+            />
+            <input
+              :value="(habits.catchphrases || []).join('、')"
+              type="text"
+              placeholder="口癖/梗（顿号分隔）"
+              class="input input-xs input-bordered w-full bg-base-100"
+              @input="updateHabitField('catchphrases', $event.target.value, true)"
+            />
+          </div>
+          <input
+            :value="(habits.speech_habits || []).join('、')"
+            type="text"
+            placeholder="说话习惯与语气（顿号分隔）"
+            class="input input-xs input-bordered w-full bg-base-100"
+            @input="updateHabitField('speech_habits', $event.target.value, true)"
+          />
+          <div class="flex justify-end">
+            <button
+              type="button"
+              class="btn btn-xs btn-primary"
+              :disabled="generating"
+              @click="emit('regenerate-from-research')"
+            >
+              按核定习惯重新生成草案
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="report.research?.sources?.length" class="flex flex-wrap gap-1.5 pt-0.5">
         <template v-for="(src, idx) in report.research.sources" :key="idx">
           <a

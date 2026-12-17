@@ -56,7 +56,7 @@ class LayeredPromptTests(TestCase):
         self.assertIn('不要列点', prompt)
         self.assertIn('作为一个AI', prompt)  # 禁用词表里出现
         self.assertIn('可以只回一两个字', prompt)
-        self.assertIn('那早点睡', prompt)
+        self.assertIn('主谓完整', prompt)
         self.assertNotIn('30%概率', prompt)
         self.assertNotIn('60%概率', prompt)
         self.assertNotIn('平均两三句', prompt)
@@ -632,3 +632,153 @@ class LayeredPromptTests(TestCase):
         self.assertIn('当前已有设定草案', captured_prompts[0])
         self.assertEqual(res.data['persona_spec']['address'], '')
         self.assertIn('我叫鲸鱼娘', res.data['persona_spec']['examples'][0]['assistant'])
+
+    def test_structured_research_auto_supplements_and_lint_retries_stiff_draft(self):
+        import json
+        import os
+        from types import SimpleNamespace
+        from langchain_core.messages import AIMessage, HumanMessage
+        from web import persona_generator
+        from web.views.friend.message.chat.inference_context import build_inference_messages
+        from web.views.friend.message.chat.grounding import with_grounding_rules
+
+        # 1. 首次联网只查到基础摘要但缺自称/说话习惯时，代码自动补搜口语特征
+        post_calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            post_calls.append(json['messages'][-1]['content'])
+            if len(post_calls) == 1:
+                body = {
+                    'choices': [{'message': {'content': '{"found": true, "identity": "同人鲸鱼娘", "summary": "蓝色长发鲸鱼娘"}'}}],
+                    'search_info': {'search_results': [{'title': '百科', 'url': 'https://baike.baidu.com/item/大肥鱼/1'}]},
+                }
+            else:
+                body = {
+                    'choices': [{'message': {'content': '{"self_reference": "鲸鱼娘", "speech_habits": ["有点小傲娇"], "catchphrases": ["尾巴大而已"], "taboos": ["别喊大肥鱼"], "sample_quotes": ["叫鲸鱼娘啦"]}'}}],
+                    'search_info': {'search_results': []},
+                }
+            return SimpleNamespace(status_code=200, json=lambda: body)
+
+        with patch.dict(os.environ, {'DASHSCOPE_API_KEY': 'test-key'}), \
+             patch('web.persona_generator.requests.post', side_effect=fake_post):
+            ds_res = persona_generator._search_dashscope_web('大肥鱼')
+
+        self.assertEqual(len(post_calls), 2)
+        self.assertEqual(ds_res['habits']['self_reference'], '鲸鱼娘')
+        self.assertEqual(ds_res['habits']['speech_habits'], ['有点小傲娇'])
+        self.assertEqual(ds_res['habits']['catchphrases'], ['尾巴大而已'])
+
+        # 2. 建角大模型首轮产出含生硬短词/串戏模板且缺少主语“我”时，代码质检打回并触发重生成
+        llm_calls = []
+
+        def retry_llm_invoke(msgs):
+            llm_calls.append(msgs[-1].content)
+            if len(llm_calls) == 1:
+                return SimpleNamespace(content=json.dumps({
+                    'assistant_summary': '初版',
+                    'compliance': {'status': 'pass', 'reason': 'ok'},
+                    'persona_spec': {
+                        'address': '',
+                        'relationship': '熟人',
+                        'tone': ['随性'],
+                        'catchphrases': ['啊'],
+                        'emotion_style': '轻松',
+                        'forbidden': [],
+                        'examples': [
+                            {'user': '晚上干嘛', 'assistant': '刚把今天的活收尾，不知道吃啥'},
+                            {'user': '吃饭', 'assistant': '那挺好，去吃吧'},
+                        ],
+                    },
+                }, ensure_ascii=False))
+            return SimpleNamespace(content=json.dumps({
+                'assistant_summary': '重写版已按角色习惯与完整主谓校准。',
+                'compliance': {'status': 'pass', 'reason': '已按要求修正'},
+                'persona_spec': {
+                    'address': '',
+                    'relationship': '互怼又护短的熟人',
+                    'tone': ['有点小傲娇', '嘴硬心软'],
+                    'catchphrases': ['尾巴大而已'],
+                    'emotion_style': '平时爱顶嘴，熟了会护短',
+                    'forbidden': ['别喊大肥鱼'],
+                    'examples': [
+                        {'user': '晚上干嘛', 'assistant': '我还在池边发呆呢，我今晚也正愁去哪找点好吃的'},
+                        {'user': '吃饭', 'assistant': '我才刚把尾巴甩干，你今晚自己下厨还是出去吃呀？'},
+                    ],
+                },
+            }, ensure_ascii=False))
+
+        research_stub = lambda _n, _p: {
+            'searched': True,
+            'found': True,
+            'summary': '鲸鱼娘设定',
+            'sources': [],
+            'habits': ds_res['habits'],
+        }
+        plan = persona_generator.plan_character_persona(
+            '大肥鱼',
+            '大肥鱼',
+            llm_client=SimpleNamespace(invoke=retry_llm_invoke),
+            search_client=research_stub,
+        )
+        self.assertEqual(len(llm_calls), 2)
+        self.assertIn('未通过程序质量门禁', llm_calls[1])
+        self.assertEqual(plan['lint_warnings'], [])
+        self.assertIn('我才刚把尾巴甩干', plan['persona_spec']['examples'][1]['assistant'])
+
+        # 3. 第3轮以上短消息对话仍持续锚定角色示例，并注入短消息接话约束
+        self.character.persona_spec = plan['persona_spec']
+        self.character.save(update_fields=['persona_spec'])
+        msgs_turn3 = build_inference_messages(
+            {
+                'messages': [
+                    HumanMessage('你好'), AIMessage('我叫鲸鱼娘'),
+                    HumanMessage('晚上干嘛'), AIMessage('我还在发呆呢'),
+                    HumanMessage('吃饭'),
+                ],
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        self.assertIn('【短消息接话】', msgs_turn3[0].content)
+        primed_ai = [m.content for m in msgs_turn3 if isinstance(m, AIMessage)]
+        self.assertTrue(any('我才刚把尾巴甩干' in txt for txt in primed_ai))
+
+        # 4. 显式拦截双主语“我+角色名”，并支持自动清洗还原单个“我”
+        bad_issues = persona_generator.lint_persona_draft(
+            {
+                'examples': [
+                    {'user': '你好', 'assistant': '你好呀，我鲸鱼娘刚睡醒呢'},
+                    {'user': '晚上干嘛', 'assistant': '鲸鱼娘刚睡醒，待会儿想出门晃晃呢'},
+                    {'user': '吃饭', 'assistant': '我才刚收拾好桌面呢，你晚上打算吃啥呀'},
+                ]
+            },
+            style_mode='companion',
+            name='大肥鱼',
+            research={'found': False, 'habits': {'self_reference': '鲸鱼娘'}},
+        )
+        self.assertTrue(any('双主语' in item for item in bad_issues))
+        self.assertTrue(any('直接用角色名当主语' in item for item in bad_issues))
+        self.assertEqual(
+            persona_generator._clean_example_reply('你好呀，我鲸鱼娘刚睡醒呢', self_aliases=('鲸鱼娘',)),
+            '你好呀，我刚睡醒呢',
+        )
+        self.assertEqual(
+            persona_generator._clean_example_reply('今天啊，鲸鱼娘刚睡醒呢', self_aliases=('鲸鱼娘',)),
+            '今天啊，我刚睡醒呢',
+        )
+
+        # 5. “不是冰冷的客服 / 不要写大量括号动作”等否定句不应误判为 advisor 或强加括号冲突
+        plan_neg = persona_generator.plan_character_persona(
+            '大肥鱼',
+            '蓝发鲸鱼娘，不是冰冷的客服，不要写大量括号动作',
+            llm_client=None,
+            search_client=research_stub,
+        )
+        self.assertEqual(plan_neg['persona_spec']['style_mode'], 'companion')
+        self.assertTrue(any('完全禁止' in c.get('adjusted', '') for c in plan_neg['modifications']))

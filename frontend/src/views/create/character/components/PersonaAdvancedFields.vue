@@ -135,7 +135,7 @@ function removeExample(idx) {
         <input
           v-model="ex.assistant"
           type="text"
-          placeholder="角色回（例如：都忙到这会儿了，先歇会儿）"
+          placeholder="角色回（例如：我也刚忙完这一阵，你要是累了就早点洗漱休息吧）"
           class="input input-xs input-bordered w-full bg-base-100"
         />
       </div>

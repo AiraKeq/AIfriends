@@ -193,6 +193,17 @@ function handleConfirmSubmit() {
   emit("confirm-submit");
 }
 
+function handleUpdateResearchHabits(nextHabits) {
+  if (!auditReport.value?.research) return;
+  auditReport.value = {
+    ...auditReport.value,
+    research: {
+      ...auditReport.value.research,
+      habits: nextHabits,
+    },
+  };
+}
+
 function getSpecPayload() {
   const cleanExamples = examples.value
     .map(ex => ({
@@ -276,9 +287,12 @@ defineExpose({
         :spec="getSpecPayload()"
         :awaitingConfirm="awaitingConfirm"
         :submitting="submitting"
+        :generating="generating"
         @apply-suggested-profile="handleApplySuggestedProfile"
         @confirm-submit="handleConfirmSubmit"
         @dismiss-confirm="awaitingConfirm = false"
+        @update-research-habits="handleUpdateResearchHabits"
+        @regenerate-from-research="handleGeneratePreview({ forSubmit: false })"
       />
 
       <div>

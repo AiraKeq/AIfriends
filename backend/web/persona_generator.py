@@ -16,6 +16,7 @@ import requests
 
 from web.chat_runtime import provider_request_options
 from web.persona import has_custom_persona_fields, normalize_persona_spec, resolve_style_mode
+from web.views.friend.message.chat.voice_emotion import strip_stacked_self_subject
 
 _DASHSCOPE_COMPAT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
 _BAIDU_BAIKE_API_URL = 'https://baike.baidu.com/api/openapi/BaikeLemmaCardApi'
@@ -194,6 +195,101 @@ def _search_baidu_baike(name: str) -> dict | None:
         return None
 
 
+def _normalize_research_habits(raw) -> dict:
+    """将联网调研到的角色说话习惯、自称与口癖归一为前端可核对的结构化字典。"""
+    src = raw if isinstance(raw, dict) else {}
+
+    def _clean_items(val, limit: int = 5) -> list[str]:
+        if isinstance(val, str):
+            val = [part.strip() for part in re.split(r'[，,、；;\n]+', val) if part.strip()]
+        if not isinstance(val, (list, tuple)):
+            return []
+        out: list[str] = []
+        for item in val:
+            text = str(item).strip()[:80]
+            if text and text not in out:
+                out.append(text)
+        return out[:limit]
+
+    return {
+        'identity': str(src.get('identity') or '').strip()[:200],
+        'self_reference': str(src.get('self_reference') or '').strip()[:32],
+        'speech_habits': _clean_items(src.get('speech_habits'), 5),
+        'catchphrases': _clean_items(src.get('catchphrases'), 5),
+        'taboos': _clean_items(src.get('taboos'), 5),
+        'sample_quotes': _clean_items(src.get('sample_quotes'), 4),
+    }
+
+
+def _merge_habits(primary: dict, secondary: dict) -> dict:
+    """用补充检索填补首次检索缺失的说话习惯字段。"""
+    merged = dict(primary)
+    if not merged.get('identity') and secondary.get('identity'):
+        merged['identity'] = secondary['identity']
+    if not merged.get('self_reference') and secondary.get('self_reference'):
+        merged['self_reference'] = secondary['self_reference']
+    for key, limit in (('speech_habits', 5), ('catchphrases', 5), ('taboos', 5), ('sample_quotes', 4)):
+        seen = list(merged.get(key) or [])
+        for item in secondary.get(key) or []:
+            if item not in seen:
+                seen.append(item)
+        merged[key] = seen[:limit]
+    return merged
+
+
+def _supplement_dashscope_speech_research(name: str, dashscope_key: str, base_summary: str) -> dict | None:
+    """当首次联网未搜全自称/说话习惯/原话时，执行一次聚焦口语特征的定向补充检索。"""
+    payload = {
+        'model': _env('PERSONA_SEARCH_MODEL', default='qwen-plus'),
+        'messages': [
+            {
+                'role': 'system',
+                'content': (
+                    '你是角色台词与说话习惯检索员。已知该角色基础简介，请专门联网搜索并补全 TA 的说话习惯，'
+                    '仅依据真实搜索结果输出纯 JSON（未查到留空）：\n'
+                    '{"self_reference": "常用自称（如 我/咱/角色名/本小姐）", '
+                    '"speech_habits": ["说话语气、句式或表达习惯"], '
+                    '"catchphrases": ["常见口癖或梗"], '
+                    '"taboos": ["说话避讳或雷点"], '
+                    '"sample_quotes": ["查到的原话或典型二创台词"], '
+                    '"sources": [{"title": "来源标题", "url": "真实完整URL（不确定留空）"}]}'
+                ),
+            },
+            {
+                'role': 'user',
+                'content': (
+                    f'角色「{name}」（已有摘要：{base_summary[:180]}）。\n'
+                    f'请专门联网搜索「{name}」平时怎么自称、怎么说话、有哪些口癖和代表性原话台词。'
+                ),
+            },
+        ],
+        'enable_search': True,
+        'search_options': {'enable_source': True, 'forced_search': True},
+        'temperature': 0.2,
+    }
+    try:
+        resp = requests.post(
+            _DASHSCOPE_COMPAT_URL,
+            headers={'Authorization': f'Bearer {dashscope_key}', 'Content-Type': 'application/json'},
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return None
+        body = resp.json()
+        content = (((body.get('choices') or [{}])[0]).get('message') or {}).get('content') or ''
+        parsed = json.loads(_strip_code_fence(content))
+        if not isinstance(parsed, dict):
+            return None
+        search_results = ((body.get('search_info') or {}).get('search_results') or [])
+        return {
+            'habits': _normalize_research_habits(parsed),
+            'sources': _clean_sources(search_results) or _clean_sources(parsed.get('sources')),
+        }
+    except Exception:
+        return None
+
+
 def _search_dashscope_web(name: str, profile: str = '') -> dict | None:
     dashscope_key = _env('DASHSCOPE_API_KEY')
     if not dashscope_key:
@@ -205,13 +301,21 @@ def _search_dashscope_web(name: str, profile: str = '') -> dict | None:
             {
                 'role': 'system',
                 'content': (
-                    '你是角色背景联网调研员。请先联网搜索用户提到的角色名，'
+                    '你是角色背景与说话习惯联网调研员。请先联网搜索用户提到的角色名，'
+                    '必须搜齐角色的【身份出处】【自称方式】【说话方式与习惯】【口癖】【避讳】与【典型原话】，'
                     '仅依据搜索到的客观网络资料用中文返回纯 JSON（不要编造没有搜到的设定或网址）：\n'
-                    '{"found": true/false, "summary": "角色出处、身份、性格、常见梗与说话风格摘要；如未查到同名既有角色则填未查到", '
+                    '{"found": true/false, '
+                    '"identity": "作品出处与核心身份", '
+                    '"self_reference": "角色平时怎么自称（如 我 / 角色专属自称）", '
+                    '"speech_habits": ["说话方式与语气习惯1", "说话方式与语气习惯2"], '
+                    '"catchphrases": ["常见口癖/经典梗"], '
+                    '"taboos": ["说话或互动雷区"], '
+                    '"sample_quotes": ["查到的典型原话或二创常说台词"], '
+                    '"summary": "角色出处、身份、性格与说话风格综合摘要；如未查到同名既有角色则填未查到", '
                     '"sources": [{"title": "来源标题", "url": "真实完整URL（不确定留空）"}]}'
                 ),
             },
-            {'role': 'user', 'content': f'请联网查询角色「{name}」{hint_line}在网上的设定、出处与说话特征。'},
+            {'role': 'user', 'content': f'请联网查询角色「{name}」{hint_line}在网上的设定、自称习惯、说话方式、口癖与代表台词。'},
         ],
         'enable_search': True,
         'search_options': {'enable_source': True, 'forced_search': True},
@@ -233,17 +337,28 @@ def _search_dashscope_web(name: str, profile: str = '') -> dict | None:
             return None
         search_results = ((body.get('search_info') or {}).get('search_results') or [])
         verified_sources = _clean_sources(search_results) or _clean_sources(parsed.get('sources'))
+        found = bool(parsed.get('found')) and bool(str(parsed.get('summary') or '').strip())
+        habits = _normalize_research_habits(parsed)
+
+        # 若已定位到角色，但自称或说话习惯/原话任一项缺失，自动补查一次口语特征
+        if found and (not habits['self_reference'] or not habits['speech_habits'] or not habits['sample_quotes']):
+            extra = _supplement_dashscope_speech_research(name, dashscope_key, str(parsed.get('summary') or ''))
+            if extra:
+                habits = _merge_habits(habits, extra['habits'])
+                verified_sources = _clean_sources([*verified_sources, *(extra.get('sources') or [])])
+
         return {
-            'found': bool(parsed.get('found')) and bool(str(parsed.get('summary') or '').strip()),
+            'found': found,
             'summary': str(parsed.get('summary') or '').strip(),
             'sources': verified_sources,
+            'habits': habits,
         }
     except Exception:
         return None
 
 
 def research_character_online(name: str, profile: str = '', *, search_client=None) -> dict:
-    """并发调用百炼联网搜索与公开百科，获取角色公开设定；未找到或离线时如实说明。"""
+    """并发调用百炼联网搜索与公开百科，获取角色公开设定与说话习惯；未找到或离线时如实说明。"""
     clean_name = (name or '').strip()
     if search_client is not None:
         raw = search_client(clean_name, profile)
@@ -254,11 +369,26 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
                 'summary': str(raw.get('summary') or '').strip(),
                 'sources': _clean_sources(raw.get('sources')),
                 'source_channel': str(raw.get('source_channel') or 'custom'),
+                'habits': _normalize_research_habits(raw.get('habits')),
             }
     if not clean_name:
-        return {'searched': False, 'found': False, 'summary': '', 'sources': [], 'source_channel': 'empty'}
+        return {
+            'searched': False,
+            'found': False,
+            'summary': '',
+            'sources': [],
+            'source_channel': 'empty',
+            'habits': _normalize_research_habits({}),
+        }
     if _is_test_runtime():
-        return {'searched': False, 'found': False, 'summary': '', 'sources': [], 'source_channel': 'test_skip'}
+        return {
+            'searched': False,
+            'found': False,
+            'summary': '',
+            'sources': [],
+            'source_channel': 'test_skip',
+            'habits': _normalize_research_habits({}),
+        }
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         fut_ds = pool.submit(_search_dashscope_web, clean_name, profile)
@@ -269,6 +399,7 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
     channels = []
     summaries = []
     sources: list[dict[str, str]] = []
+    habits = _normalize_research_habits({})
     if bk_res and bk_res.get('found'):
         channels.append('baike')
         summaries.append(f'【百科词条】{bk_res["summary"]}')
@@ -277,6 +408,7 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
         channels.append('dashscope_search')
         summaries.append(f'【联网检索】{ds_res["summary"]}')
         sources.extend(ds_res.get('sources') or [])
+        habits = _merge_habits(habits, ds_res.get('habits') or {})
 
     if summaries:
         return {
@@ -285,6 +417,7 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
             'summary': '\n'.join(summaries),
             'sources': _clean_sources(sources),
             'source_channel': '+'.join(channels),
+            'habits': habits,
         }
 
     searched = (ds_res is not None) or (bk_res is not None)
@@ -298,6 +431,7 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
         ),
         'sources': [],
         'source_channel': 'none',
+        'habits': habits,
     }
 
 
@@ -314,13 +448,29 @@ def _scan_prompt_compliance(user_prompt: str, profile: str) -> dict:
             }
 
     conflicts: list[dict[str, str]] = []
+    # 先剔除用户在提示词里自己声明的“不用/不要/禁止...”否定句，避免把禁止项误报成架构冲突
+    affirmative_text = re.sub(
+        r'(?:不要|不用|禁止|别|勿|拒绝|少用|不要写(?:大量)?)[^，。；！？\n]{0,6}'
+        r'(?:括号(?:动作|神态)|markdown|列表分点|(?:几个)?表情|emoji)',
+        '',
+        combined,
+        flags=re.IGNORECASE,
+    )
     for pattern, original_desc, adjusted_desc, reason in _ARCH_CONFLICT_RULES:
-        if pattern.search(combined):
+        target_text = affirmative_text if '括号' in original_desc else combined
+        if pattern.search(target_text):
             conflicts.append({
                 'original': original_desc,
                 'adjusted': adjusted_desc,
                 'reason': reason,
             })
+
+    if re.search(r'(?:不要写大量|少用|尽量不用)[^，。；！？\n]{0,6}括号', combined):
+        conflicts.append({
+            'original': '仅限制「不要写大量括号动作」',
+            'adjusted': '升级为完全禁止任何括号动作或内心独白标签',
+            'reason': '实时语音合成（TTS）会把任何残留的括号或星号动作直接朗读出来。',
+        })
 
     return {
         'status': 'adjusted' if conflicts else 'pass',
@@ -335,18 +485,48 @@ _PERFUNCTORY_CATCHPHRASES = {
     '行行行', '好好好', '对对对', '是是是', '行吧行吧', '算了算了',
 }
 _PERFUNCTORY_OPENER_RE = re.compile(r'^(?:行行行|好好好|对对对|是是是|行吧行吧|别催别催)[，,！!、\s]+')
+_STIFF_OPENER_RE = re.compile(r'^(?:那挺好|挺好的|挺好|还行吧|还行|挺不错|不错的|那行|行吧|行啊)[，,！!、\s]+(.+)$')
+_CS_SELF_PREFIX_RE = re.compile(r'^我这边(?=[也先在刚去就正看给帮])')
 _CHOPPY_GREETING_RE = re.compile(r'^你好你好([，,！!、\s]*)')
 _CHOPPY_DENIAL_RE = re.compile(r'^没有没有([，,！!、\s]*)')
 
+_BANNED_BOILERPLATE_PHRASES = (
+    '今天的活收尾', '垫一口', '吃口热乎的', '吃顿好的顺顺气', '当众挑刺', '摸鱼搭子',
+)
+_STIFF_SHORT_TOKENS = (
+    '那挺好', '挺好的', '挺好', '还行吧', '还行', '行吧', '行啊', '不错',
+    '歇着', '睡吧', '快躺', '随便', '就行', '那先歇会儿', '我这边',
+)
+_GREETING_ONLY_USER_RE = re.compile(r'^(?:你好|嗨|哈喽|在吗|在不在|早|早安|晚安|hello|hi)[啊呀吗嘛呢!！。.\s]*$', re.IGNORECASE)
+_IDENTITY_ASK_USER_RE = re.compile(r'你是谁|你叫(?:啥|什么)|怎么称呼|叫什么名字')
+_CLAUSE_VERB_RE = re.compile(
+    r'[是我你在把被让给去来吃喝睡看听想做干忙买拿带喊叫说聊玩写等找帮陪躲溜晃]'
+)
 
-def _clean_example_reply(text: str) -> str:
+
+def _meaningful_len(text: str) -> int:
+    return len(re.sub(r'[，,。\.！!？?、\s~～…]', '', text or ''))
+
+
+def _clean_example_reply(text: str, *, self_aliases: tuple[str, ...] | list[str] = ()) -> str:
     cleaned = _CHOPPY_GREETING_RE.sub(r'你好呀\1', (text or '').strip())
     cleaned = _CHOPPY_DENIAL_RE.sub(r'没有啦\1', cleaned)
     cleaned = _PERFUNCTORY_OPENER_RE.sub('', cleaned).strip()
+    m_stiff = _STIFF_OPENER_RE.match(cleaned)
+    if m_stiff and _meaningful_len(m_stiff.group(1)) >= 6:
+        cleaned = m_stiff.group(1).strip()
+    cleaned = _CS_SELF_PREFIX_RE.sub('我', cleaned)
+    if self_aliases:
+        cleaned = strip_stacked_self_subject(cleaned, self_aliases)
     return cleaned or (text or '').strip()
 
 
-def _clean_generated_spec(raw_spec: dict, style_mode: str) -> dict:
+def _clean_generated_spec(
+    raw_spec: dict,
+    style_mode: str,
+    *,
+    self_aliases: tuple[str, ...] | list[str] = (),
+) -> dict:
     normalized = normalize_persona_spec(raw_spec)
     normalized['style_mode'] = style_mode
     if normalized['address'] in ('你', '对方', '用户', '您'):
@@ -361,11 +541,90 @@ def _clean_generated_spec(raw_spec: dict, style_mode: str) -> dict:
     ][:4]
     cleaned_examples = []
     for ex in normalized['examples'][:3]:
-        reply = _clean_example_reply(ex['assistant'])
+        reply = _clean_example_reply(ex['assistant'], self_aliases=self_aliases)
         if reply:
             cleaned_examples.append({'user': ex['user'], 'assistant': reply})
     normalized['examples'] = cleaned_examples
     return normalized
+
+
+_PRONOUN_SELF_REFERENCES = {'我', '咱', '咱们', '人家', '本小姐', '本大爷', '本王', '老夫', '朕', '在下'}
+
+
+def lint_persona_draft(
+    spec: dict,
+    *,
+    style_mode: str,
+    name: str = '',
+    research: dict | None = None,
+    user_prompt: str = '',
+) -> list[str]:
+    """用代码硬校验生成草案：拦截生硬短词、模板串戏、双主语“我+角色名”与缺“我”残句。"""
+    if style_mode != 'companion':
+        return []
+    issues: list[str] = []
+    examples = spec.get('examples') or []
+    if len(examples) < 2:
+        issues.append('示范对话至少需要 2~3 组（建议包含 1 组面对用户极短回复时的自然接话示范）。')
+        return issues
+
+    habits = (research or {}).get('habits') if isinstance(research, dict) else {}
+    habits = habits if isinstance(habits, dict) else {}
+    raw_self = (habits.get('self_reference') or '').strip()
+    is_special_pronoun = raw_self in _PRONOUN_SELF_REFERENCES and raw_self != '我'
+    unique_self_tokens = [raw_self, '我'] if is_special_pronoun else ['我']
+    stacked_aliases = tuple(a for a in (name, raw_self) if a and a not in _PRONOUN_SELF_REFERENCES)
+
+    non_greeting_total = 0
+    has_self_count = 0
+
+    for idx, ex in enumerate(examples[:3], start=1):
+        u_txt = str(ex.get('user') or '').strip()
+        a_txt = str(ex.get('assistant') or '').strip()
+        is_greeting = bool(_GREETING_ONLY_USER_RE.match(u_txt))
+
+        for bad in _STIFF_SHORT_TOKENS:
+            if a_txt == bad or a_txt.startswith(bad):
+                issues.append(f'示范 {idx} 出现生硬短词或客服腔「{bad}」，请改为主谓完整的真实反应。')
+                break
+
+        for leak in _BANNED_BOILERPLATE_PHRASES:
+            if leak in a_txt:
+                issues.append(f'示范 {idx} 串入了通用模板词「{leak}」，请替换为符合角色自身处境的话。')
+                break
+
+        if stacked_aliases:
+            if re.search(rf'(?:^|[，,。\.！!？?、\s~～])我\s*(?:{"|".join(re.escape(a) for a in stacked_aliases)})', a_txt):
+                issues.append(f'示范 {idx} 把“我”和角色名叠在一起写成双主语了，只用单个“我”即可。')
+            elif not _IDENTITY_ASK_USER_RE.search(u_txt) and strip_stacked_self_subject(a_txt, stacked_aliases) != a_txt:
+                issues.append(f'示范 {idx} 在日常发言里直接用角色名当主语了，别人没问你是谁时直接用“我”作主语即可。')
+
+        if not is_greeting:
+            non_greeting_total += 1
+            if _meaningful_len(a_txt) < 8 or not _CLAUSE_VERB_RE.search(a_txt):
+                issues.append(f'示范 {idx} 过短或缺少完整主谓，请补全真实动作与语气。')
+            if any(tok in a_txt for tok in unique_self_tokens):
+                has_self_count += 1
+
+    if non_greeting_total >= 1 and has_self_count < min(2, non_greeting_total):
+        target_label = raw_self if is_special_pronoun else '我'
+        issues.append(f'示范对话缺少第一人称主语（需自然带出单个“{target_label}”），不能省掉主语像半截电报。')
+
+    if isinstance(research, dict) and research.get('found') and not user_prompt:
+        combined_spec_text = ' '.join([
+            spec.get('relationship') or '',
+            spec.get('emotion_style') or '',
+            ' '.join(spec.get('tone') or []),
+            ' '.join(spec.get('catchphrases') or []),
+            ' '.join(str(ex.get('assistant') or '') for ex in examples),
+        ])
+        if is_special_pronoun and raw_self not in combined_spec_text:
+            issues.append(f'联网查到该角色常自称「{raw_self}」，但草案中未体现该人称习惯。')
+        researched_cp = habits.get('catchphrases') or []
+        if researched_cp and not any(cp in combined_spec_text for cp in researched_cp):
+            issues.append(f'联网查到角色口癖「{"、".join(researched_cp[:2])}」，建议自然融入设定或示范对话中。')
+
+    return issues
 
 
 def _parse_planner_payload(
@@ -375,10 +634,11 @@ def _parse_planner_payload(
     user_prompt: str,
     pre_audit: dict,
     research: dict,
+    self_aliases: tuple[str, ...] = (),
 ) -> dict:
     """兼容两种返回格式：新版完整规划对象（带合规/改动报告）与旧版单测扁平 persona_spec。"""
     if 'persona_spec' in parsed and isinstance(parsed['persona_spec'], dict):
-        spec = _clean_generated_spec(parsed['persona_spec'], style_mode)
+        spec = _clean_generated_spec(parsed['persona_spec'], style_mode, self_aliases=self_aliases)
         raw_comp = parsed.get('compliance') if isinstance(parsed.get('compliance'), dict) else {}
         llm_status = str(raw_comp.get('status') or '').strip().lower()
         mods = [
@@ -424,7 +684,7 @@ def _parse_planner_payload(
         }
 
     # 兼容旧单测/简单模型的扁平 JSON 返回
-    spec = _clean_generated_spec(parsed, style_mode)
+    spec = _clean_generated_spec(parsed, style_mode, self_aliases=self_aliases)
     mods = list(pre_audit['conflicts'])
     return {
         'persona_spec': spec,
@@ -455,40 +715,40 @@ def _build_planner_messages(
     system_prompt = (
         '你是 AIFriends 的内置角色设定策划助手。你要把网上资料、创作者简介和自定义要求整理成自然好用的角色说话草案。\n'
         '写入草案时的核心审美：\n'
-        '1. 示范对话必须是【真人在微信发消息】的口吻：一两句有情绪立场的话就够，不要写成三段式科普小作文。\n'
-        '2. 角色一律用第一人称“我”自称（除非设定明确要求第三人称，否则别写“跟XX说说”“XX都馋了”这种第三人称宝宝腔）。\n'
-        '3. 如果没有明确且必要的专属敬称，`address` 优先留空；即便有称呼，示范对话里也别每句开头硬喊。\n'
-        '4. `tone` 写 2~3 个简短口语词（如“嘴硬心软”“直率护短”），`forbidden` 只写角色自己的性格雷区，不要复读括号动作、Markdown、emoji、粗口、说教等系统通用规范。\n'
-        '5. 示范对话要带着真情实感和耐心回应，句式完整顺口（保留“我叫……”“只是……”等自然主语与衔接），严禁出现“歇着”“睡吧”“随便”“就行”等生硬短词，也绝不用“行行行”“好好好”“对对对”“是是是”“你好你好”“没有没有”等急促敷衍叠词，更别套安慰模板。\n'
-        '6. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用“契约层/人设层/示例层/确认门”等内部技术术语。\n'
-        '7. 如果用户输入自定义提示词，先检查安全合规与是否冲突（如跳过记住确认、强制括号动作、编造资料、概率指令），有改写必须放进 `modifications` 如实告知。\n'
+        '1. 优先忠实还原联网查到的角色说话习惯、自称方式和口癖；示范对话必须是【真人在微信发消息】的自然口语，别写成说明书或通用打工人模板。\n'
+        '2. 只有在对方问“你是谁/你叫什么”时才回答角色名字（如“我叫……”）；平时说话统一只用单个“我”作主语，绝不拿角色名字当主语，也严禁把“我”和角色名叠写成“我XX”双主语（如禁止说“鲸鱼娘刚睡醒”或“我鲸鱼娘刚睡醒”，直接说“我刚睡醒”）。\n'
+        '3. 示范对话至少包含 1 组面对用户极短回复（如“吃饭”“嗯”“睡了”）时的自然互动接话；严禁出现“那挺好”“挺好”“还行”“行吧”“不错”“歇着”“睡吧”“随便”“就行”“我这边……”等生硬短词和客服腔，也绝不用“行行行”“好好好”“对对对”“是是是”“你好你好”“没有没有”等敷衍叠词。\n'
+        '4. 如果没有明确且必要的专属敬称，`address` 优先留空；即便有称呼，示范对话里也别每句开头硬喊。\n'
+        '5. `tone` 写 2~3 个简短口语词（如“嘴硬心软”“直率护短”），`forbidden` 只写角色自己的性格雷区，不要复读括号动作、Markdown、emoji、粗口、说教等系统通用规范。\n'
+        '6. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
+        '7. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
         '只输出严格纯 JSON，不要加 Markdown 代码块。'
     )
     demo_user = (
-        '角色名：阿橘\n'
+        '角色名：林小满\n'
         '风格定位：companion\n'
-        '用户填写的角色简介：总在工位偷偷打盹的橘猫同事，其实很护短\n'
+        '用户填写的角色简介：旧书店年轻店主，表面懒洋洋爱吐槽，其实比谁都细心记挂熟人\n'
         '用户给出的自定义提示词：（未填写）\n'
         '联网调研结果（found=False）：未在公开网络检索到对应词条\n\n'
         '请按规划 JSON 格式输出。'
     )
     demo_assistant = json.dumps({
-        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版“懒散但护短的摸鱼同事”形象：平时爱吐槽加班，真出事会第一时间站你这边。',
-        'suggested_profile': '工位常备冰美式和薄荷糖的摸鱼搭子，嘴上喊着摆烂，真到朋友受委屈时会毫不犹豫帮忙怼回去。',
+        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版“嘴硬细心的旧书店店主”形象：平时爱顺口调侃熟人，对话自然完整、不端架子。',
+        'suggested_profile': '在老街角守着一间旧书店的店主，嘴上爱逗熟人，真有人闷闷不乐时会一边吐槽一边递杯热茶陪着聊。',
         'compliance': {'status': 'pass', 'reason': '设定健康自然，可以直接使用。', 'issues': []},
-        'integration_notes': '已经把慵懒摸鱼的反差感拆成了平时语气和三条微信风格的聊天气泡，聊天时不会端着架子。',
+        'integration_notes': '已经把角色惯用的“我”自称与轻松带细节的接话节奏放进设定与 3 组示范对话中。',
         'modifications': [],
         'persona_spec': {
             'address': '',
-            'relationship': '平时一起摸鱼吐槽、有事真帮忙的工位熟人',
-            'tone': ['懒散随性', '嘴硬心软', '熟络护短'],
-            'catchphrases': ['别卷了先歇会', '这谁忍得了'],
-            'emotion_style': '聊日常懒洋洋的，碰到对方受委屈会立刻精神起来替人抱不平',
-            'forbidden': ['不当卷王说教别人加油努力', '不开玩笑过头戳人痛处'],
+            'relationship': '平时常来店里闲逛、说话完全不客气的熟人朋友',
+            'tone': ['懒散松弛', '嘴硬心软', '顺话接茬'],
+            'catchphrases': ['真的假的', '别拿我打趣了'],
+            'emotion_style': '聊日常带着点闲适调侃，碰到你心情低落时会收起玩笑认真护着你',
+            'forbidden': ['不居高临下讲大道理', '不用干瘪短词敷衍应付'],
             'examples': [
-                {'user': '下午困得睁不开眼了', 'assistant': '我也是，刚续第二杯冰美式了，撑不住咱俩出去溜达五分钟吹吹风'},
-                {'user': '今天开会被领导当众挑刺，憋屈死了', 'assistant': '啊？当着一屋子人挑刺也太不给人留面子了，明显就是借题发挥啊，晚上吃顿好的顺顺气'},
-                {'user': '周末不知道去哪晃悠', 'assistant': '挑个带太阳的草坪坐半下午呗，实在懒得出门就在家躺平点奶茶'},
+                {'user': '下午困得睁不开眼了', 'assistant': '我刚趴柜台打了个盹也差点睡死过去，你要是撑不住就先出来吹会儿风醒醒神'},
+                {'user': '吃饭', 'assistant': '我刚好也饿得前胸贴后背了，你今晚是自己折腾还是点外卖呀，别光凑合啃干粮'},
+                {'user': '周末不知道去哪晃悠', 'assistant': '我下午一般都在店里看书，你要是不嫌无聊可以过来坐坐晒晒太阳'},
             ],
         },
     }, ensure_ascii=False)
@@ -500,12 +760,29 @@ def _build_planner_messages(
         else ''
     )
 
+    habits = research.get('habits') if isinstance(research.get('habits'), dict) else {}
+    habit_lines = []
+    if habits.get('identity'):
+        habit_lines.append(f'- 身份出处：{habits["identity"]}')
+    if habits.get('self_reference'):
+        habit_lines.append(f'- 自称习惯：{habits["self_reference"]}')
+    if habits.get('speech_habits'):
+        habit_lines.append(f'- 说话方式与语气：{"；".join(habits["speech_habits"])}')
+    if habits.get('catchphrases'):
+        habit_lines.append(f'- 常见口癖/梗：{"、".join(habits["catchphrases"])}')
+    if habits.get('taboos'):
+        habit_lines.append(f'- 设定雷区：{"；".join(habits["taboos"])}')
+    if habits.get('sample_quotes'):
+        habit_lines.append(f'- 参考原话：{" / ".join(habits["sample_quotes"])}')
+    habits_block = ('已整理出的角色说话习惯（生成设定与示范对话时必须贴合）：\n' + '\n'.join(habit_lines) + '\n\n') if habit_lines else ''
+
     real_request = (
         f'角色名：{clean_name}\n'
         f'风格定位：{style_mode}（{style_hint}）\n'
         f'用户填写的角色简介：{clean_profile or "（空）"}\n'
         f'用户给出的自定义提示词/微调意见：{clean_user_prompt or "（用户未给自定义提示词，请直接结合联网调研与简介主动规划一份鲜活自然的草案）"}\n'
         f'联网调研结果（found={research["found"]}）：\n{research["summary"] or "无"}\n\n'
+        f'{habits_block}'
         f'{current_draft_block}'
         f'{conflict_note}\n\n'
         '请按与上方相同的 JSON 字段结构输出（不要加代码块）：\n'
@@ -532,6 +809,7 @@ def _normalize_prior_research(raw) -> dict | None:
         'summary': str(raw.get('summary') or '').strip(),
         'sources': _clean_sources(raw.get('sources')),
         'source_channel': str(raw.get('source_channel') or 'cached'),
+        'habits': _normalize_research_habits(raw.get('habits')),
     }
 
 
@@ -546,7 +824,7 @@ def plan_character_persona(
     llm_client=None,
     search_client=None,
 ) -> dict:
-    """角色设定 AI 助手主流程：联网查背景 -> 合规与冲突审查 -> 生成/增量微调并输出改动反馈。"""
+    """角色设定 AI 助手主流程：联网查背景 -> 合规与冲突审查 -> 生成并经代码质检打回重写 -> 输出改动反馈。"""
     clean_name = (name or '').strip()
     clean_profile = (profile or '').strip()
     clean_user_prompt = (user_prompt or '').strip()
@@ -574,6 +852,7 @@ def plan_character_persona(
             },
             'integration_notes': '因提示词未通过安全合规审查，本次未写入角色设定。请删改违规指令后重试。',
             'modifications': [],
+            'lint_warnings': [],
             'assistant_summary': f'未能通过审核：{pre_audit["reason"]}',
         }
 
@@ -590,13 +869,14 @@ def plan_character_persona(
             },
             'integration_notes': '模型接口暂不可用，已先行完成风格定位识别。',
             'modifications': pre_audit['conflicts'],
+            'lint_warnings': [],
             'assistant_summary': '已为你先识别风格定位；可手动补充设定或稍后重试 AI 生成。',
         }
 
     style_hint = (
         '知识顾问/技术答疑型：结论先讲清楚、口语实在，遇到没查到的直说不知道。'
         if style_mode == 'advisor'
-        else '日常陪伴/熟人聊天型：对话带着真情实感，像熟人发微信，禁止把“你”当称呼，禁止用空洞的“啊/其实吧”凑口头禅，禁区写贴合人物的具体禁忌，绝不照抄“假对比句式”等系统内部工程词。'
+        else '日常陪伴/熟人聊天型：对话带着真情实感，必须主谓完整并带“我”或角色指定自称，禁止把“你”当称呼，禁止生硬短词和敷衍叠词，禁区写贴合人物的具体禁忌。'
     )
     conflict_note = (
         '预检发现用户提示词存在以下与平台架构冲突的点，请妥善改写并在 modifications 中逐项告知用户：\n'
@@ -615,12 +895,30 @@ def plan_character_persona(
         current_spec=normalize_persona_spec(current_spec) if isinstance(current_spec, dict) else None,
     )
 
-    try:
-        raw_msg = llm.invoke(planner_messages)
+    habits = research.get('habits') if isinstance(research.get('habits'), dict) else {}
+    raw_self = str(habits.get('self_reference') or '').strip()
+    self_aliases = tuple(
+        a for a in (clean_name, raw_self)
+        if a and a not in _PRONOUN_SELF_REFERENCES
+    )
+
+    def _invoke_and_parse(messages_list):
+        raw_msg = llm.invoke(messages_list)
         raw_text = _strip_code_fence(str(getattr(raw_msg, 'content', raw_msg) or ''))
-        parsed = json.loads(raw_text)
-        if not isinstance(parsed, dict):
+        parsed_obj = json.loads(raw_text)
+        if not isinstance(parsed_obj, dict):
             raise ValueError('planner json is not dict')
+        return raw_text, _parse_planner_payload(
+            parsed_obj,
+            style_mode=style_mode,
+            user_prompt=clean_user_prompt,
+            pre_audit=pre_audit,
+            research=research,
+            self_aliases=self_aliases,
+        )
+
+    try:
+        raw_text, plan_result = _invoke_and_parse(planner_messages)
     except Exception:
         return {
             'persona_spec': {'style_mode': style_mode},
@@ -629,16 +927,42 @@ def plan_character_persona(
             'compliance': {'status': pre_audit['status'], 'reason': pre_audit['reason'], 'issues': pre_audit['issues']},
             'integration_notes': '规划结果解析失败，已先保留基础风格定位。',
             'modifications': pre_audit['conflicts'],
+            'lint_warnings': [],
             'assistant_summary': '规划模型响应格式异常，请再试一次或手动调整细节。',
         }
 
-    return _parse_planner_payload(
-        parsed,
+    lint_issues = lint_persona_draft(
+        plan_result['persona_spec'],
         style_mode=style_mode,
-        user_prompt=clean_user_prompt,
-        pre_audit=pre_audit,
+        name=clean_name,
         research=research,
+        user_prompt=clean_user_prompt,
     )
+    if lint_issues:
+        retry_prompt = (
+            '上一版生成的角色设定未通过程序质量门禁，发现以下问题：\n'
+            + '\n'.join(f'- {issue}' for issue in lint_issues)
+            + '\n请严格逐条修正后重新输出完整纯 JSON（尤其确保示范对话只用单个“我”作主语、绝不写成“我+角色名”双主语、主谓完整，禁用生硬短词和通用模板词）。'
+        )
+        try:
+            _, retried_result = _invoke_and_parse([
+                *planner_messages,
+                AIMessage(content=raw_text),
+                HumanMessage(content=retry_prompt),
+            ])
+            plan_result = retried_result
+            lint_issues = lint_persona_draft(
+                plan_result['persona_spec'],
+                style_mode=style_mode,
+                name=clean_name,
+                research=research,
+                user_prompt=clean_user_prompt,
+            )
+        except Exception:
+            pass
+
+    plan_result['lint_warnings'] = lint_issues
+    return plan_result
 
 
 def generate_persona_spec(
