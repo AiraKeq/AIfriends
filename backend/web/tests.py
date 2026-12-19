@@ -1409,7 +1409,10 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         self.assertEqual(obs.data['summary']['total_turns'], 1)
         self.assertEqual(obs.data['summary']['kb_hits'], 1)
         self.assertEqual(obs.data['summary']['total_tokens'], 165)
-        self.assertEqual(obs.data['recent_traces'][0]['kb_sources'], ['sample.pdf·第 1 页'])
+        self.assertEqual(obs.data['recent_traces'], [])
+        self.assertIsNone(obs.data['langfuse'])
+        if obs.data.get('eval_report'):
+            self.assertNotIn('generation_eval', obs.data['eval_report'])
         self.assertEqual(obs.data['scope'], 'mine')
 
         # 测试普通用户即使传 scope=all 仍隔离于自己的数据，管理员可看全站汇总
@@ -1430,6 +1433,11 @@ class KnowledgeAndObservabilityAPITests(TestCase):
         self.assertEqual(admin_all.status_code, 200)
         self.assertEqual(admin_all.data['scope'], 'all')
         self.assertEqual(admin_all.data['summary']['total_turns'], 2)
+        self.assertIsNotNone(admin_all.data['langfuse'])
+        self.assertTrue(any(
+            'sample.pdf·第 1 页' in trace['kb_sources']
+            for trace in admin_all.data['recent_traces']
+        ))
 
         # 测试超过 500 字的长回答不会在 FriendMessage 中被截断
         from web.models.friend import FriendMessage

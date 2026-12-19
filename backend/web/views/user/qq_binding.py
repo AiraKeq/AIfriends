@@ -8,6 +8,7 @@ from web.models.user import UserProfile
 
 
 def _serialize_binding(user_profile: UserProfile) -> dict:
+    """绑定码是给当前登录用户拿到 QQ 侧发送 /绑定 的自助凭据；只返回给本人，并另行限频。"""
     binding = QQBinding.objects.filter(user_profile=user_profile).select_related(
         'active_friend__character'
     ).first()
@@ -50,7 +51,11 @@ class QQBindingStatusView(APIView):
 
 
 class QQBindingGenerateCodeView(APIView):
-    """在网站个人页生成 10 分钟有效的一次性 QQ 绑定码。"""
+    """在网站个人页生成 10 分钟有效的一次性 QQ 绑定码。
+
+    绑定码必须由本人拿给 QQ 机器人消费，因此响应体返回 code 是设计的一部分；
+    安全性依赖登录态、短有效期、一次性消费与生成接口限频。
+    """
 
     permission_classes = [IsAuthenticated]
 

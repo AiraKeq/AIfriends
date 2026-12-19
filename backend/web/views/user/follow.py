@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from django.utils.timezone import now
 from rest_framework import status as http_status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -76,6 +76,8 @@ class FollowToggleView(APIView):
 class FollowListView(APIView):
     """分页查看指定用户的关注或粉丝列表（受用户隐私设置控制，本人始终可看）。"""
 
+    permission_classes = [AllowAny]
+
     def get(self, request):
         try:
             target_user_id = int(request.query_params.get('user_id'))
@@ -93,6 +95,10 @@ class FollowListView(APIView):
 
         target_user = User.objects.filter(id=target_user_id).first()
         if not target_user:
+            return Response({'result': '用户不存在'}, status=http_status.HTTP_404_NOT_FOUND)
+        if (target_user.is_superuser or target_user.is_staff) and not (
+            request.user.is_superuser or request.user.is_staff
+        ):
             return Response({'result': '用户不存在'}, status=http_status.HTTP_404_NOT_FOUND)
 
         target_profile, _ = UserProfile.objects.get_or_create(user=target_user)

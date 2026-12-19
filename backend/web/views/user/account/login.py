@@ -1,10 +1,12 @@
 import logging
 
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.conf import settings
 
+from web.account_security import blacklist_outstanding_refresh_tokens, is_trivial_weak_password
 from web.models.user import UserProfile
 from web.views.user.profile.backgrounds import serialize_user_backgrounds
 from web.views.utils.cookie import clear_legacy_refresh_cookie
@@ -13,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 
 class LoginViews(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
     def post(self, request, *args, **kwargs):
         username = request.data.get("username")
         password = request.data.get("password")
@@ -27,6 +32,12 @@ class LoginViews(APIView):
             from django.contrib.auth import authenticate
             user = authenticate(username=username, password=password)
             if user:
+                if is_trivial_weak_password(user, password):
+                    logger.warning('blocked legacy weak-password login (username=%r)', username)
+                    blacklist_outstanding_refresh_tokens(user)
+                    return Response({
+                        'result': '检测到弱密码，该账号已暂不允许登录，请联系管理员重置密码',
+                    })
                 user_profile = UserProfile.objects.get(user=user)
                 refresh = RefreshToken.for_user(user)
                 response = Response({
@@ -45,7 +56,7 @@ class LoginViews(APIView):
                     value=str(refresh),
                     httponly=True,
                     samesite='Lax',
-                    secure=getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
+                    secure=request.is_secure() or getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
                     max_age=86400 * 7,
                     path='/api/',
                 )

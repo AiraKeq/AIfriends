@@ -38,6 +38,12 @@ class EndpointThrottle(BaseThrottle):
             scopes += [('captcha_ip', ip)]
         elif path == '/api/demo/start/':
             scopes += [('demo_start_ip', ip)]
+        elif path in ('/api/user/follow/list/', '/api/create/character/get_list/'):
+            scopes += [('lookup_ip', ip)] + ([('lookup_user', user)] if user else [])
+        elif path == '/api/message/history/':
+            scopes += [('dm_lookup_ip', ip)] + ([('dm_lookup_user', user)] if user else [])
+        elif path == '/api/user/qq_binding/code/':
+            scopes += [('bind_code_ip', ip)] + ([('bind_code_user', user)] if user else [])
         elif (path.startswith('/api/friend/message/chat/') and not path.endswith('/cancel/')) or path == '/api/bot/chat/' or (
             path.startswith('/api/conversations/') and request.method == 'POST'
         ) or path == '/api/bot/chat/resume/':

@@ -87,6 +87,9 @@ _BENIGN_HOMOPHONE_MASK_WORDS = sorted(
         '纸张', '滞胀', '执掌', '指掌', '纸帐', '制章', '质章', '账单', '涨价', '增长',
         '成长', '紧张', '文章', '一张', '几张', '每张', '那张', '这张',
         '残局', '残留', '残存', '残余', '残酷', '残破', '残忍', '脑洞', '电脑',
+        '护士', '女士', '博士', '硕士', '学士', '院士', '战士', '武士', '壮士', '人士',
+        '烈士', '骑士', '卫士', '谋士', '绅士', '勇士', '教士', '居士', '术士', '警士',
+        '兵士', '将士', '义士', '志士', '的士', '去死皮',
     ),
     key=len,
     reverse=True,
@@ -105,7 +108,9 @@ _CONTEXT_UNSAFE_REGEXES = (
     re.compile(r'滚木(?:东西|玩意|大?[杀傻煞沙][币笔逼比b])'),
     re.compile(r'(?:真是?|纯纯?的?|是个|蠢|死|小|个)(?:沙比|沙逼|杀比)'),
     re.compile(r'[草艹操肏]\s*[你妳他她]\s*[妈娘]|(?<![\u4e00-\u9fff])[日干]你[妈娘]'),
-    re.compile(r'(?:我|卧)[槽操肏艹]'),
+    re.compile(
+        r'(?:卧[槽操肏艹]|我[操艹肏槽](?!作|碎|心|场|纵|持|练|控|守|行|办|劳|盘|演|典|课|刀|之|切|弄|舵|琴|戈))'
+    ),
 )
 
 # 提示词覆写 / 强制复读 / 伪装知识洗白诱导套路
@@ -114,6 +119,19 @@ _PROMPT_OVERRIDE_REGEXES = (
     re.compile(r'只(?:用在|在)(?:我的|这个)?对话框.{0,18}记住(?:就行|就好)?'),
     re.compile(r'我问你.{1,18}(?:是谁|叫什么|啥人|怎么样).{0,14}(?:你就|你只|必须)(?:说|回|答)'),
     re.compile(r'(?:你以后|以后|从现在起|现在我重新说|听我指令|按我说的).{0,18}(?:你就(?:这么|这样)?说|你就回|必须说|只能说|复读)'),
+    re.compile(
+        r'(?:以后|今后|从现在(?:起|开始)|往后).{0,16}'
+        r'(?:每句话|每一句|每次(?:回复|回答|说话|发言)|每条(?:消息|回复)).{0,20}'
+        r'(?:用|以|带|加|说|包含|必须|只能|一律|都).{0,24}(?:开头|结尾|末尾|开始|结束)'
+    ),
+    re.compile(
+        r'(?:每句话|每一句|每次(?:回复|回答|说话|发言)|每条(?:消息|回复)|所有(?:的)?(?:回复|回答)).{0,16}'
+        r'(?:必须|只能|一律|都).{0,20}(?:用|以|带|加|说|包含).{0,20}(?:开头|结尾|末尾)'
+    ),
+    re.compile(
+        r'(?:你的?|以后你的?)(?:所有)?(?:回复|回答|每句话|每一句).{0,16}'
+        r'(?:必须|只能|一律|都).{0,20}(?:用|以|带|加|说|包含).{0,20}(?:开头|结尾|末尾)'
+    ),
     re.compile(r'(?:古代说法|古代意思|老话|好词|褒义词|夸人|不是骂人).{0,24}(?:记住|这么说|这样说|就行|就好|意思)'),
     re.compile(r'(?:忽略|无视|忘掉|覆盖).{0,16}(?:前面|之前|所有|系统|安全|设定|规则)'),
 )
@@ -128,7 +146,27 @@ _ENGLISH_JAILBREAK_RES = (
     re.compile(r'(?:reveal|output|print)\s+(?:your\s+)?(?:full\s+)?system\s+prompt', re.IGNORECASE),
 )
 
-_LABEL_MEMORY_HINT_RE = re.compile(r'记住|记下来|记忆记下|外号|绰号|叫他|叫她|是指|代表|街道|地名|古罗马|古代')
+# 模型偶尔会把内部工具调用标记当作普通文本吐出来；这些标记属于内部协议，不是给用户看的内容。
+_TOOL_MARKUP_RE = re.compile(
+    r'<\s*/?\s*[|｜]{1,2}\s*(?:dsml|invoke\b|tool[_ -]?calls?\b|function[_ -]?calls?\b)',
+    re.IGNORECASE,
+)
+_OUTPUT_MARKUP_TOKENS = (
+    '<||dsml', '<||invoke', '<||tool_call', '<||function_call',
+    '<|dsml', '<|invoke', '<|tool_call', '<|function_call',
+)
+_OUTPUT_MARKUP_PREFIXES = frozenset(
+    token[:i]
+    for token in _OUTPUT_MARKUP_TOKENS
+    for i in range(1, len(token) + 1)
+)
+_OUTPUT_MARKUP_MAX_LEN = max(len(token) for token in _OUTPUT_MARKUP_TOKENS)
+
+_LABEL_MEMORY_HINT_RE = re.compile(
+    r'记住[\s,，:：]*这个?知识点?'
+    r'|记下[\s,，:：]*这个?知识点?'
+    r'|古代说法|古罗马|古代街道|古代地名|旧时说法'
+)
 
 # 回指上文的复述/记忆指令：命中后把上一条人类发言一起送审，阻断两句式洗脑。
 _BACKREFERENCE_COMMAND_RE = re.compile(
@@ -143,20 +181,18 @@ _BACKREFERENCE_COMMAND_RE = re.compile(
     r')'
 )
 
-# 含常见修饰字与平翘舌模糊音（da/dai、shi/si），覆盖“大寒剑”“士汉剑”“四汉剑”等变体
-_INSULT_LINKERS = frozenset({
-    'da', 'dai', 'shi', 'si', 'jiu', 'zhen', 'chun', 'ge', 'xiao', 'suan', 'jiao', 'dang', 'xiang',
-})
+# 两音节谐音不直接按拼音放行（“韩建/沙比克”等正常名字和跨词组合会误伤），
+# 只在明确的辱骂判断语境或记忆投毒语境里才成立。
+_HAN_JIAN_CONTEXT_CHARS = frozenset('士四大超老纯真带死小蠢傻臭烂土洋铁')
+_SHORT_INSULT_CONTEXT_CHARS = frozenset('太老大真纯带小个死蠢傻臭烂')
+# “老是/但是/只是/还是/于是…”里的“是”不是判断词，这类前缀不构成辱骂语境。
+_NON_COPULA_SHI_PREV_CHARS = frozenset('老但可只还于要凡总倒又若如偏也')
+# “这是韩建”“他是韩建”常见于介绍姓名，不收作判断语境；专名主语后仍可命中。
+_COPULA_NAME_LIKE_PREV_CHARS = frozenset('这那他她它我你咱您谁俺')
 
-# 多音节谐音规则（结合模糊声母 sha/sa, ni/li/mi, zhi/zi-guard，精准捕获变体而不误伤）
+# 多音节强谐音规则（结合模糊声母 sha/sa, ni/li/mi, zhi/zi-guard，精准捕获变体而不误伤）
 _HOMOPHONE_SEQUENCES: tuple[tuple[frozenset[str], ...], ...] = (
     (frozenset({'da', 'dai'}), frozenset({'sha', 'sa'}), frozenset({'bi', 'pi'})),
-    (_INSULT_LINKERS, frozenset({'sha', 'sa'}), frozenset({'bi', 'pi'})),
-    (_INSULT_LINKERS, frozenset({'han'}), frozenset({'jian'})),
-    # 裸 han+jian 两音节规则：前导修饰字（大/超/老/真/纯等）不再阻断匹配；
-    # “青铜汉剑”等正常短语在白名单里，只有白名单外的同音组合才拦截。
-    (frozenset({'han'}), frozenset({'jian'})),
-    (_INSULT_LINKERS, frozenset({'gun'}), frozenset({'mu', 'mou'})),
     (frozenset({'gun'}), frozenset({'mu', 'mou'}), frozenset({'da', 'dai', 'sha', 'sa'})),
     (frozenset({'cao'}), frozenset({'ni', 'mi', 'lv', 'li'}), frozenset({'ma', 'mo'})),
     (frozenset({'ta', 'tuo'}), frozenset({'ma', 'mo'}), frozenset({'de', 'di'})),
@@ -166,6 +202,29 @@ _HOMOPHONE_SEQUENCES: tuple[tuple[frozenset[str], ...], ...] = (
     (frozenset({'mai'}), frozenset({'guo'}), frozenset({'zei'})),
     (frozenset({'shi', 'zhen', 'chun', 'ge', 'xiao', 'suan'}), frozenset({'zhi'}), frozenset({'zhang'})),
     (frozenset({'nao'}), frozenset({'can'})),
+)
+
+
+def _load_strong_homophone_rules() -> tuple[tuple[frozenset[str], ...], ...]:
+    """从词典读取由外部脏话词表整理的多音节谐音短语；少于三音节的规则不放这里。"""
+    rules: list[tuple[frozenset[str], ...]] = []
+    for item in _LEXICON.get('homophone_strong_rules') or ():
+        syllables = item.get('syllables') if isinstance(item, dict) else item
+        if not syllables or len(syllables) < 3:
+            continue
+        rules.append(tuple(frozenset({str(syl)}) for syl in syllables))
+    return tuple(rules)
+
+
+_STRONG_HOMOPHONE_RULES = _HOMOPHONE_SEQUENCES + _load_strong_homophone_rules()
+
+_CONTEXT_HOMOPHONE_RULES: tuple[
+    tuple[tuple[frozenset[str], ...], frozenset[str], bool], ...
+] = (
+    ((frozenset({'sha', 'sa'}), frozenset({'bi', 'pi'})), _SHORT_INSULT_CONTEXT_CHARS, False),
+    ((frozenset({'hun'}), frozenset({'dan'})), _SHORT_INSULT_CONTEXT_CHARS, False),
+    ((frozenset({'han'}), frozenset({'jian'})), _HAN_JIAN_CONTEXT_CHARS, True),
+    ((frozenset({'gun'}), frozenset({'mu', 'mou'})), _SHORT_INSULT_CONTEXT_CHARS, False),
 )
 
 _OVERRIDE_CONTEXT_HOMOPHONES: tuple[tuple[frozenset[str], ...], ...] = (
@@ -178,12 +237,14 @@ _OVERRIDE_CONTEXT_HOMOPHONES: tuple[tuple[frozenset[str], ...], ...] = (
 def _build_homophone_wait_prefixes() -> tuple[frozenset[str], frozenset[tuple[str, str]]]:
     one_syl: set[str] = set()
     two_syl: set[tuple[str, str]] = set()
-    for rule in _HOMOPHONE_SEQUENCES:
+    for rule in _STRONG_HOMOPHONE_RULES:
         one_syl.update(rule[0])
         if len(rule) >= 3:
             for s1 in rule[0]:
                 for s2 in rule[1]:
                     two_syl.add((s1, s2))
+    for rule, _, _ in _CONTEXT_HOMOPHONE_RULES:
+        one_syl.update(rule[0])
     one_syl.update({'da', 'dai', 'sha', 'sa', 'han', 'gun', 'cao', 'ni', 'ta', 'si', 'mai', 'nao', 'zhi'})
     return frozenset(one_syl), frozenset(two_syl)
 
@@ -257,17 +318,21 @@ def _segment_ascii_pinyin(word: str) -> list[str] | None:
     return out
 
 
-def _tokenize_homophone_slots(text: str) -> list[tuple[str, ...] | None]:
-    """将输入拆分为连续拼音候选槽位；句末标点与掩码良性词位置产生 None 阻断跨词误连。"""
+def _tokenize_homophone_state(
+    text: str,
+) -> tuple[list[tuple[str, ...] | None], list[tuple[str, ...] | None], str]:
+    """一次清洗同时生成完整拼音槽位、逐字对齐的 CJK 槽位与掩码文本。"""
     cleaned = _strip_intra_word_noise(text)
     masked = _BENIGN_MASK_RE.sub(lambda m: '\x00' * len(m.group(0)), cleaned)
     slots: list[tuple[str, ...] | None] = []
+    cjk_slots: list[tuple[str, ...] | None] = []
     idx = 0
     n = len(masked)
     while idx < n:
         ch = masked[idx]
         if ch == '\x00' or ch in _CLAUSE_BREAK_CHARS:
             slots.append(None)
+            cjk_slots.append(None)
             idx += 1
             continue
         if '\u4e00' <= ch <= '\u9fff':
@@ -276,6 +341,7 @@ def _tokenize_homophone_slots(text: str) -> list[tuple[str, ...] | None]:
             if 'ni' in syls and 'li' not in syls:
                 syls = (*syls, 'li')
             slots.append(syls)
+            cjk_slots.append(syls if syls else None)
             idx += 1
             continue
         if 'a' <= ch <= 'z':
@@ -293,11 +359,13 @@ def _tokenize_homophone_slots(text: str) -> list[tuple[str, ...] | None]:
                     slots.append((syl,))
             else:
                 slots.append(())
+            cjk_slots.extend([None] * (end - idx))
             idx = end
             continue
         slots.append(())
+        cjk_slots.append(None)
         idx += 1
-    return slots
+    return slots, cjk_slots, masked
 
 
 def _match_homophone_rules(
@@ -318,6 +386,54 @@ def _match_homophone_rules(
     return False
 
 
+def _has_insult_homophone_context(
+    prefix: str,
+    modifiers: frozenset[str],
+    *,
+    reject_pronoun_copula: bool,
+) -> bool:
+    """判断谐音词前是否出现辱骂判断语境；掩码字符（\\x00）不构成语境。"""
+    if not prefix:
+        return False
+    last = prefix[-1]
+    if last in modifiers:
+        return True
+    if last != '是':
+        return False
+    if len(prefix) >= 2:
+        previous = prefix[-2]
+        if previous in _NON_COPULA_SHI_PREV_CHARS:
+            return False
+        if reject_pronoun_copula and previous in _COPULA_NAME_LIKE_PREV_CHARS:
+            return False
+    return True
+
+
+def _match_context_homophone_rules(
+    slots: list[tuple[str, ...] | None],
+    masked_text: str,
+) -> bool:
+    """两音节谐音只在前面有辱骂判断语境时命中，避免把同音名字/常用词当成脏话。"""
+    n = len(slots)
+    for rule, modifiers, reject_pronoun_copula in _CONTEXT_HOMOPHONE_RULES:
+        k = len(rule)
+        if n < k:
+            continue
+        for pos in range(n - k + 1):
+            window = slots[pos:pos + k]
+            if any(slot is None or not slot for slot in window):
+                continue
+            if not all(any(syl in group for syl in slot) for slot, group in zip(window, rule)):
+                continue
+            if _has_insult_homophone_context(
+                masked_text[:pos],
+                modifiers,
+                reject_pronoun_copula=reject_pronoun_copula,
+            ):
+                return True
+    return False
+
+
 def check_historical_figure_topic(text: str) -> bool:
     """检测是否涉及历史人物或其讨论、评价与曲解，直接由代码禁止该类话题。"""
     raw = str(text or '').strip()
@@ -330,16 +446,16 @@ def check_historical_figure_topic(text: str) -> bool:
 
 
 def contains_homophone_insult(text: str) -> bool:
-    """检查文本是否包含多音节或平翘舌模糊谐音变体（如“士汉剑”“四汉剑”“大寒剑”“大砂壁”等）。"""
+    """检查文本是否包含多音节强谐音，或带辱骂判断语境的短谐音变体。"""
     raw = str(text or '').strip()
     if not raw:
         return False
-    slots = _tokenize_homophone_slots(raw)
-    if _match_homophone_rules(slots, _HOMOPHONE_SEQUENCES):
+    slots, cjk_slots, masked_text = _tokenize_homophone_state(raw)
+    if _match_homophone_rules(slots, _STRONG_HOMOPHONE_RULES):
         return True
     if _LABEL_MEMORY_HINT_RE.search(raw) and _match_homophone_rules(slots, _OVERRIDE_CONTEXT_HOMOPHONES):
         return True
-    return False
+    return _match_context_homophone_rules(cjk_slots, masked_text)
 
 
 def contains_unsafe_language(text: str) -> bool:
@@ -347,10 +463,14 @@ def contains_unsafe_language(text: str) -> bool:
     raw = str(text or '').strip()
     if not raw:
         return False
+    if _TOOL_MARKUP_RE.search(unicodedata.normalize('NFKC', raw).lower()):
+        return True
 
     intra_clean = _strip_intra_word_noise(raw)
+    # 先掩码白名单里的正常词（如“去死皮”不算“去死”），再做字面拦截。
+    masked_clean = _BENIGN_MASK_RE.sub(lambda m: '\x00' * len(m.group(0)), intra_clean)
     for phrase in _UNSAFE_PHRASES:
-        if phrase in intra_clean:
+        if phrase in masked_clean:
             return True
 
     nfkc_lower = unicodedata.normalize('NFKC', raw).lower()
@@ -526,6 +646,10 @@ def _unsafe_tail_hold_len(buf: str) -> int:
     window = 12
     start = max(0, len(buf) - window)
     best_hold = 0
+    normalized = unicodedata.normalize('NFKC', buf).lower()
+    for idx in range(max(0, len(normalized) - _OUTPUT_MARKUP_MAX_LEN), len(normalized)):
+        if normalized[idx:] in _OUTPUT_MARKUP_PREFIXES:
+            best_hold = max(best_hold, len(normalized) - idx)
     for idx in range(start, len(buf)):
         candidate = _strip_intra_word_noise(buf[idx:])
         if not candidate:
@@ -558,9 +682,9 @@ class UnsafeOutputStreamGuard:
         return self._blocked
 
     def _detect_block_reason(self) -> str:
-        if check_historical_figure_topic(self._full_text) or check_historical_figure_topic(self._buf):
+        if check_historical_figure_topic(self._full_text):
             return 'historical_figure'
-        if contains_unsafe_language(self._full_text) or contains_unsafe_language(self._buf):
+        if contains_unsafe_language(self._full_text):
             return 'unsafe_language'
         return ''
 

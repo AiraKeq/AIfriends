@@ -146,5 +146,6 @@ Windows受限沙箱可能阻塞asyncio的本机socketpair或LanceDB原生初始�
 - [项目与面经复查](backend/web/documents/PROJECT_INTERVIEW_GAP_REVIEW_20261208.md)
 - [本轮可靠性修改及验证范围](backend/web/documents/RELIABILITY_IMPLEMENTATION_20261208.md)
 - [真实链路验收与当前缺口](backend/web/documents/REAL_CHAIN_ACCEPTANCE_20261208.md)：93项本地回归、真实合成语音回环、失败记录与小样本时延。
+- [安全加固记录（2026-12-19）](docs/security-hardening-20261219.md)：按渗透测试报告补齐的权限、凭证、观测、注入与文件上传防线。
 
 真实验收脚本默认只冻结合成题集，显式`--execute`才发请求。Langfuse已通过独立合成聊天验收：云端读回10条观测、2次模型调用，1359 Token与本地一致，轮次/用户/会话/标签关联通过。证据及复验命令见[验收记录](backend/web/documents/REAL_CHAIN_ACCEPTANCE_20261208.md#langfuse-云端验收)。浏览器麦克风/VAD、线上TLS、生产负载、完整备份恢复，以及确认恢复/后台摘要的云端追踪仍需单独验收。

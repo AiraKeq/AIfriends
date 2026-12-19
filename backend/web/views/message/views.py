@@ -29,13 +29,15 @@ def _serialize_message(msg: DirectMessage, me_profile: UserProfile) -> dict:
     }
 
 
-def _serialize_peer(profile: UserProfile, request) -> dict:
-    return {
+def _serialize_peer(profile: UserProfile, request, *, include_profile: bool = True) -> dict:
+    payload = {
         'user_id': profile.user_id,
         'username': profile.user.username,
         'photo': request.build_absolute_uri(profile.photo.url),
-        'profile': profile.profile,
     }
+    if include_profile:
+        payload['profile'] = profile.profile
+    return payload
 
 
 def _unread_dm_count(me_profile: UserProfile) -> int:
@@ -63,6 +65,8 @@ def _resolve_peer(request, raw_peer_user_id):
 
     peer_user = User.objects.filter(id=peer_user_id).first()
     if not peer_user:
+        return None, None, Response({'result': '用户不存在'}, status=http_status.HTTP_404_NOT_FOUND)
+    if (peer_user.is_superuser or peer_user.is_staff) and not (request.user.is_superuser or request.user.is_staff):
         return None, None, Response({'result': '用户不存在'}, status=http_status.HTTP_404_NOT_FOUND)
 
     me_profile, _ = UserProfile.objects.get_or_create(user=request.user)
@@ -141,7 +145,7 @@ class DirectMessageConversationsView(APIView):
             is_muted = bool(setting and setting.is_muted)
             is_pinned = bool(setting and setting.is_pinned)
             conversations.append({
-                'peer': _serialize_peer(peer_profile, request),
+                'peer': _serialize_peer(peer_profile, request, include_profile=False),
                 'last_message': _serialize_message(last_msg, me_profile),
                 'unread_count': unread_by_peer.get(peer_id, 0),
                 'is_mutual': is_mutual,
@@ -187,6 +191,7 @@ class DirectMessageHistoryView(APIView):
         msgs = DirectMessage.objects.filter(
             Q(sender=me_profile, receiver=peer_profile) | Q(sender=peer_profile, receiver=me_profile)
         )
+        has_history = msgs.exists()
         if setting and setting.cleared_at:
             msgs = msgs.filter(create_time__gt=setting.cleared_at)
         msgs = msgs.order_by('create_time', 'id')
@@ -198,7 +203,11 @@ class DirectMessageHistoryView(APIView):
 
         return Response({
             'result': 'success',
-            'peer': _serialize_peer(peer_profile, request),
+            'peer': _serialize_peer(
+                peer_profile,
+                request,
+                include_profile=has_history or i_follow_peer or peer_follows_me,
+            ),
             'is_mutual': is_mutual,
             'i_follow_peer': i_follow_peer,
             'peer_follows_me': peer_follows_me,

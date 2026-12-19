@@ -1,5 +1,6 @@
 import json
 import os
+import unicodedata
 from pathlib import Path
 
 from django.conf import settings
@@ -25,6 +26,31 @@ from web.documents.utils.publication import serialize_knowledge_write
 ALLOWED_KNOWLEDGE_EXTS = {'.md', '.markdown', '.txt', '.pdf'}
 MAX_KNOWLEDGE_FILE_BYTES = 20 * 1024 * 1024
 VALID_SCOPES = {'exclusive', 'hybrid_global', 'global_only'}
+
+
+def _safe_upload_name(raw_name: str) -> str:
+    """去掉路径片段并拒绝编码后的目录穿越，避免异常文件名进入版本组与追踪记录。"""
+    name = unicodedata.normalize('NFKC', str(raw_name or '')).replace('\\', '/').strip()
+    name = Path(name).name.strip()
+    if not name or name in ('.', '..'):
+        return ''
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        return ''
+    if '%2f' in name.casefold() or '%5c' in name.casefold():
+        return ''
+    return name[:200]
+
+
+def _upload_content_is_plausible(uploaded_file, ext: str) -> bool:
+    """轻量魔数/二进制检查：PDF 必须带 PDF 头，文本格式不能是含 NUL 的二进制。"""
+    uploaded_file.seek(0)
+    head = uploaded_file.read(2048)
+    uploaded_file.seek(0)
+    if ext == '.pdf':
+        return b'%PDF-' in head
+    if ext in {'.md', '.markdown', '.txt'}:
+        return b'\x00' not in head
+    return False
 
 
 def _clean_archived_vectors(documents):
@@ -200,12 +226,16 @@ class KnowledgeDocumentUploadView(APIView):
         if uploaded_file is None:
             return Response({'result': '请选择要上传的文档（支持 .md / .txt / .pdf）'}, status=status.HTTP_400_BAD_REQUEST)
 
-        orig_name = Path(uploaded_file.name).name
+        orig_name = _safe_upload_name(uploaded_file.name)
+        if not orig_name:
+            return Response({'result': '文件名不合法'}, status=status.HTTP_400_BAD_REQUEST)
         ext = Path(orig_name).suffix.lower()
         if ext not in ALLOWED_KNOWLEDGE_EXTS:
             return Response({'result': '仅支持 .md / .txt / .pdf 格式文档'}, status=status.HTTP_400_BAD_REQUEST)
         if uploaded_file.size > MAX_KNOWLEDGE_FILE_BYTES:
             return Response({'result': '单个文档不能超过 20MB'}, status=status.HTTP_400_BAD_REQUEST)
+        if not _upload_content_is_plausible(uploaded_file, ext):
+            return Response({'result': '文件内容与扩展名不匹配或不是可解析的文本/PDF'}, status=status.HTTP_400_BAD_REQUEST)
 
         raw_char_id = (request.data.get('character_id') or '').strip()
         character = None
@@ -287,6 +317,7 @@ class KnowledgeDocumentDownloadView(APIView):
             return Response({'result': '原文件不存在'}, status=404)
         response['Cache-Control'] = 'private, no-store'
         response['X-Content-Type-Options'] = 'nosniff'
+        response['Content-Security-Policy'] = "default-src 'none'; sandbox"
         return response
 
 
@@ -420,7 +451,7 @@ class CharacterKnowledgeScopeView(APIView):
         return Response({'result': 'success', 'knowledge_scope': character.knowledge_scope})
 
 
-def _load_eval_report_summary() -> dict | None:
+def _load_eval_report_summary(*, include_details: bool = False) -> dict | None:
     report_path = Path(settings.BASE_DIR) / 'web' / 'documents' / 'eval_report.json'
     if not report_path.exists():
         return None
@@ -442,13 +473,17 @@ def _load_eval_report_summary() -> dict | None:
                 'avg_latency_ms': m.get('retrieval_avg_latency_ms', m.get('avg_latency_ms', 0)),
                 'retrieval_avg_latency_ms': m.get('retrieval_avg_latency_ms', m.get('avg_latency_ms', 0)),
             }
-        return {
+        summary = {
             'dataset_size': raw.get('dataset_size', 0),
             'modes': compact_modes,
-            'closed_loop': raw.get('closed_loop'),
-            'generation_eval': raw.get('generation_eval'),
-            'generation_replay_eval': raw.get('generation_replay_eval'),
         }
+        if include_details:
+            summary.update({
+                'closed_loop': raw.get('closed_loop'),
+                'generation_eval': raw.get('generation_eval'),
+                'generation_replay_eval': raw.get('generation_replay_eval'),
+            })
+        return summary
     except Exception:
         return None
 
@@ -459,8 +494,9 @@ class ObservabilityOverviewView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        is_admin = bool(request.user.is_superuser)
         scope_param = request.query_params.get('scope')
-        if request.user.is_superuser and scope_param == 'all':
+        if is_admin and scope_param == 'all':
             qs = ChatTraceLog.objects.select_related('character', 'user__user').all()
         else:
             qs = ChatTraceLog.objects.select_related('character', 'user__user').filter(user__user=request.user)
@@ -478,56 +514,58 @@ class ObservabilityOverviewView(APIView):
         )
         interrupted_count = qs.filter(interrupted=True).count()
 
-        langfuse_public = (os.getenv('LANGFUSE_PUBLIC_KEY') or '').strip()
-        langfuse_secret = (os.getenv('LANGFUSE_SECRET_KEY') or '').strip()
-        langfuse_host = (
-            os.getenv('LANGFUSE_HOST')
-            or os.getenv('LANGFUSE_BASE_URL')
-            or 'https://cloud.langfuse.com'
-        ).strip().rstrip('/')
-        try:
-            import langfuse  # noqa: F401
-            sdk_installed = True
-        except Exception:
-            sdk_installed = False
-
         recent = []
-        for row in qs[:30]:
-            trace_url = f'{langfuse_host}/trace/{row.langfuse_trace_id}' if row.langfuse_trace_id else ''
-            recent.append({
-                'id': row.id,
-                'username': row.user.user.username,
-                'character_name': row.character.name if row.character_id else '已删除角色',
-                'channel': row.channel,
-                'turn_id': str(row.turn_id or ''), 'stage': row.stage, 'status': row.status,
-                'usage_complete': row.usage_complete, 'model_responses': row.model_responses,
-                'responses_with_usage': row.responses_with_usage, 'timings': row.timings,
-                'kb_references': row.kb_references,
-                'user_query': row.user_query,
-                'tool_calls': row.tool_calls or [],
-                'kb_status': row.kb_status,
-                'kb_scope': row.kb_scope,
-                'kb_sources': row.kb_sources or [],
-                'latency_ms': row.latency_ms,
-                'input_tokens': row.input_tokens,
-                'output_tokens': row.output_tokens,
-                'total_tokens': row.total_tokens,
-                'interrupted': row.interrupted,
-                'langfuse_trace_id': row.langfuse_trace_id,
-                'langfuse_url': trace_url,
-                'create_time': localtime(row.create_time).strftime('%m-%d %H:%M:%S'),
-            })
-
-        return Response({
-            'result': 'success',
-            'is_admin': bool(request.user.is_superuser),
-            'scope': 'all' if (request.user.is_superuser and scope_param == 'all') else 'mine',
-            'langfuse': {
+        langfuse_payload = None
+        if is_admin:
+            langfuse_public = (os.getenv('LANGFUSE_PUBLIC_KEY') or '').strip()
+            langfuse_secret = (os.getenv('LANGFUSE_SECRET_KEY') or '').strip()
+            langfuse_host = (
+                os.getenv('LANGFUSE_HOST')
+                or os.getenv('LANGFUSE_BASE_URL')
+                or 'https://cloud.langfuse.com'
+            ).strip().rstrip('/')
+            try:
+                import langfuse  # noqa: F401
+                sdk_installed = True
+            except Exception:
+                sdk_installed = False
+            langfuse_payload = {
                 'sdk_installed': sdk_installed,
                 'configured': bool(langfuse_public and langfuse_secret),
                 'delivery_verified': False,
                 'host': langfuse_host,
-            },
+            }
+            for row in qs[:30]:
+                trace_url = f'{langfuse_host}/trace/{row.langfuse_trace_id}' if row.langfuse_trace_id else ''
+                recent.append({
+                    'id': row.id,
+                    'username': row.user.user.username,
+                    'character_name': row.character.name if row.character_id else '已删除角色',
+                    'channel': row.channel,
+                    'turn_id': str(row.turn_id or ''), 'stage': row.stage, 'status': row.status,
+                    'usage_complete': row.usage_complete, 'model_responses': row.model_responses,
+                    'responses_with_usage': row.responses_with_usage, 'timings': row.timings,
+                    'kb_references': row.kb_references,
+                    'user_query': row.user_query,
+                    'tool_calls': row.tool_calls or [],
+                    'kb_status': row.kb_status,
+                    'kb_scope': row.kb_scope,
+                    'kb_sources': row.kb_sources or [],
+                    'latency_ms': row.latency_ms,
+                    'input_tokens': row.input_tokens,
+                    'output_tokens': row.output_tokens,
+                    'total_tokens': row.total_tokens,
+                    'interrupted': row.interrupted,
+                    'langfuse_trace_id': row.langfuse_trace_id,
+                    'langfuse_url': trace_url,
+                    'create_time': localtime(row.create_time).strftime('%m-%d %H:%M:%S'),
+                })
+
+        return Response({
+            'result': 'success',
+            'is_admin': is_admin,
+            'scope': 'all' if (is_admin and scope_param == 'all') else 'mine',
+            'langfuse': langfuse_payload,
             'summary': {
                 'total_turns': total_turns,
                 'kb_calls': kb_calls,
@@ -543,5 +581,5 @@ class ObservabilityOverviewView(APIView):
                 'interrupted_count': interrupted_count,
             },
             'recent_traces': recent,
-            'eval_report': _load_eval_report_summary(),
+            'eval_report': _load_eval_report_summary(include_details=is_admin),
         })

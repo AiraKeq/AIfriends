@@ -67,16 +67,22 @@ DEBUG = _env_bool('DJANGO_DEBUG', default=True)
 # 线上纯 HTTP 时，Secure cookie 会被浏览器直接丢弃 —— 页面一刷新就掉登录。
 # 用独立环境变量控制，不跟 DEBUG 绑死：HTTP 部署设 DJANGO_COOKIE_SECURE=False。
 COOKIE_SECURE = _env_bool('DJANGO_COOKIE_SECURE', default=not DEBUG)
+# 会话与 CSRF Cookie 与 refresh_token 使用同一安全开关；HTTPS 部署下都带 Secure。
+SESSION_COOKIE_SECURE = COOKIE_SECURE
+CSRF_COOKIE_SECURE = COOKIE_SECURE
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SAMESITE = 'Lax'
 
 ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
 
-# 当前部署版本：发布脚本写入 .env，/api/health/ 与首页 X-App-Version 头都会带上它
+# 当前部署版本：发布脚本写入 .env，仅用于内部记录，不再对外响应暴露
 APP_VERSION = (os.getenv('APP_VERSION') or 'dev').strip()
 
 # ★ Nginx 终止 TLS 时，让 request.is_secure() 认 X-Forwarded-Proto ★
 # 不开这一项，Django 会把 https 请求当成 http：安全 cookie、绝对 URL、CSRF 判断都可能偏。
-# 仅当请求确实经过可信反代（X-Forwarded-Proto 由 Nginx 覆写）时开启。
-if _env_bool('DJANGO_BEHIND_HTTPS_PROXY', default=False):
+# 生产（DEBUG=False）默认开启；本地 HTTP 开发默认关闭，确需直连 HTTP 时用环境变量关掉。
+if _env_bool('DJANGO_BEHIND_HTTPS_PROXY', default=not DEBUG):
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # QQ Bot 内部接口鉴权与管理员配置
@@ -214,6 +220,9 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'web.auth.ScopedJWTAuthentication',
     ),
+    'DEFAULT_PERMISSION_CLASSES': (
+        'rest_framework.permissions.IsAuthenticated',
+    ),
     'DEFAULT_THROTTLE_CLASSES': ('web.throttling.EndpointThrottle',),
 }
 
@@ -227,6 +236,8 @@ API_THROTTLE_RATES = {
     'anon': '120/min', 'user': '300/min', 'login_ip': '10/min', 'login_account': '30/hour',
     'register_ip': '5/hour', 'captcha_ip': '20/min', 'demo_start_ip': '30/hour', 'chat_ip': '30/min',
     'chat_user': '12/min', 'voice_ip': '30/min', 'voice_user': '12/min', 'upload_ip': '20/hour', 'upload_user': '10/hour',
+    'lookup_ip': '60/min', 'lookup_user': '120/min', 'dm_lookup_ip': '60/min', 'dm_lookup_user': '120/min',
+    'bind_code_ip': '20/hour', 'bind_code_user': '10/hour',
 }
 REGISTRATION_CAPTCHA_REQUIRED = _env_bool('REGISTRATION_CAPTCHA_REQUIRED', default=True)
 
@@ -235,13 +246,10 @@ SIMPLE_JWT = {
     # dual-token：access 短命（拿去请求），refresh 长命（只拿去换 access）
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
-    # ★ 不轮换 refresh ★
-    #   轮换的含义是每次 refresh 都拉黑旧的、发新的。但浏览器快速刷新时，
-    #   两个页面实例可能拿着同一张旧 cookie 先后请求：第一个把旧 token 拉黑，
-    #   第二个拿着已拉黑的旧 token 请求 → 401 → 前端 logout → 掉登录。
-    #   单页面内能用 isRefreshing 防并发，跨页面刷新防不住，所以直接关掉。
-    'ROTATE_REFRESH_TOKENS': False,
-    'BLACKLIST_AFTER_ROTATION': False,
+    # refresh 每次轮换并拉黑旧 token；多标签页并发刷新由
+    # refresh_token 视图里的短期 grace cache 兜底（单 worker 进程内）。
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
     # 让 /auth/refresh/ 的响应也带用户信息，前端刷新后不必再查一次
     'TOKEN_OBTAIN_SERIALIZER': 'web.serializers.LoginSerializer',
     'AUTH_HEADER_TYPES': ('Bearer',),

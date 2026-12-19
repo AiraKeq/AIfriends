@@ -87,8 +87,8 @@ function kbStatusLabel(status) {
 
 <template>
   <div class="space-y-6">
-    <!-- Langfuse 连接状态条 -->
-    <div class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
+    <!-- Langfuse 连接状态条（仅管理员展示内部链路配置） -->
+    <div v-if="isAdmin" class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
       <div class="card-body py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
@@ -244,8 +244,13 @@ function kbStatusLabel(status) {
       </div>
     </div>
 
-    <!-- 最近对话 Trace 明细 -->
-    <div class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
+    <!-- 最近对话 Trace 明细（仅管理员） -->
+    <div v-if="!isAdmin" class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
+      <div class="card-body py-4">
+        <p class="text-sm opacity-70">全链路 Trace 明细与内部检索配置仅管理员可见，当前页面只展示你的汇总指标与检索评测基线。</p>
+      </div>
+    </div>
+    <div v-if="isAdmin" class="card bg-base-100/95 backdrop-blur-xs border border-base-content/20 shadow-sm">
       <div class="card-body space-y-3">
         <h2 class="text-base font-bold">近期对话全链路 Trace 明细（最多 30 条）</h2>
         <div v-if="loading" class="py-6 text-center text-sm opacity-70">加载中...</div>

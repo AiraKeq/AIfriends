@@ -22,7 +22,6 @@ class GetVoiceListView(APIView):
                 {
                     'id': v.id,
                     'name': v.name,
-                    'voice_id': v.voice_id,
                 }
                 for v in sorted(
                     voices,

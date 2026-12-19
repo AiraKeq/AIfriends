@@ -157,8 +157,8 @@ sudo bash /opt/aifriends/deploy/deploy.sh /tmp/aifriends-<版本>.tar.gz <版本
 
 ### 7.3 健康检查与缓存头
 
-- `GET /api/health/` 返回 `{"status":"ok","version":"…","db":true}`；数据库不可用时返回 503 与 `"status":"degraded"`。
-- 首页 `index.html` 由 Django 返回并带 `Cache-Control: no-cache, no-store, must-revalidate` 与 `X-App-Version` 头；`/static/frontend/assets/*` 带内容 hash，Nginx 侧配 `immutable` 长缓存（见 `deploy/nginx.conf`）。更新 Nginx 配置后执行 `sudo nginx -t && sudo systemctl reload nginx`。
+- `GET /api/health/` 只返回 `{"status":"ok"}` 或 `{"status":"degraded"}`（503），不再向匿名调用者暴露版本号与数据库细节；版本号由发布脚本写入的 `APP_VERSION` 保存。
+- 首页 `index.html` 由 Django 返回并带 `Cache-Control: no-cache, no-store, must-revalidate`，不再附带版本响应头；`/static/frontend/assets/*` 带内容 hash，Nginx 侧配 `immutable` 长缓存（见 `deploy/nginx.conf`）。更新 Nginx 配置后执行 `sudo nginx -t && sudo systemctl reload nginx`。
 
 ### 7.4 回滚
 
@@ -168,3 +168,13 @@ sudo systemctl restart aifriends-backend aifriends-qqbot
 ```
 
 回滚包同样包含 `.env`（版本号会一并回退）。
+
+### 7.5 安全加固清单（按渗透测试复查）
+
+- `.env` 必须保持 `DJANGO_DEBUG=False`、强 `DJANGO_SECRET_KEY`、`DJANGO_COOKIE_SECURE=True`、`DJANGO_BEHIND_HTTPS_PROXY=True`；`DJANGO_ALLOWED_HOSTS`、CORS/CSRF 只写正式域名。HTTPS 请求下登录、注册、刷新和登出都会给 Cookie 加 `Secure`。
+- Refresh Token 每次刷新轮换并拉黑旧 token；多标签页并发刷新的 120 秒 grace cache 在单 worker 进程内，多 worker 部署前要把它换成共享缓存/数据库状态。
+- SSH 只保留公钥认证，并在云防火墙/UFW 里把 22 端口限制到自己的管理 IP；不要在服务器上为测试账号设置弱口令。
+- 历史遗留的弱口令账号（例如用户名和密码相同的测试账号）会被登录接口拦截；请在部署后通过管理员重置或删除这些测试账号，不要继续保留。注册与改密继续使用 Django 密码校验器。
+- 入库文件只允许 `.md/.markdown/.txt/.pdf`，限制 20MB，会校验 PDF 头和文本二进制特征；目录穿越与 `%2f/%5c` 文件名会被拒绝。知识库原文件只能经本人/管理员下载接口读取，`/media/knowledge/` 直连恒为 404。
+- 公开接口白名单是首页角色、用户空间角色列表与关注/粉丝列表；它们有独立限流并服从用户隐私开关，管理员账号对普通用户不公开。`/api/observability/overview/` 对普通用户只返回本人汇总指标和检索基线，完整 Trace、Langfuse 配置与生成评测细节仅管理员可见。
+- QQ 绑定码本来就是给本人在 QQ 侧发送 `/绑定 <绑定码>` 的自助凭据，必须返回给当前登录用户；它是一次性、短有效期、生成接口限频的，不等同于应只发到邮箱的验证码。

@@ -1,5 +1,6 @@
 from django.db import DatabaseError
 from django.db.models import Count, Q
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
@@ -8,6 +9,8 @@ from web.models.knowledge import KnowledgeDocument
 
 
 class HomepageIndexView(APIView):
+    permission_classes = [AllowAny]
+
     def get(self, request):
         try:
             items_count = int(request.query_params.get('items_count') or 0)
@@ -18,6 +21,10 @@ class HomepageIndexView(APIView):
                 )
             else:
                 queryset = Character.objects.all()
+            if not (request.user.is_superuser or request.user.is_staff):
+                queryset = queryset.exclude(author__user__is_superuser=True).exclude(
+                    author__user__is_staff=True
+                )
             characters_raw = list(queryset.select_related('author__user').order_by('-is_demo', '-id')[items_count: items_count + 20])
             char_ids = [c.id for c in characters_raw]
             doc_counts = dict(

@@ -308,3 +308,118 @@ class SecurityAndAccountingTests(TestCase):
             result = self.client.post('/api/friend/message/asr/asr/', {'audio': SimpleUploadedFile('test.pcm', b'\x00\x00')})
         self.assertEqual(result.status_code, 502)
         self.assertNotIn('secret', str(result.data))
+
+    def test_legacy_weak_password_login_is_blocked(self):
+        weak = User.objects.create_user(username='legacy_weak', password='legacy_weak')
+        UserProfile.objects.create(user=weak)
+        response = self.client.post(
+            '/api/user/account/login/',
+            {'username': 'legacy_weak', 'password': 'legacy_weak'},
+            format='json',
+        )
+        self.assertNotEqual(response.data.get('result'), 'success')
+        self.assertIn('弱密码', response.data.get('result', ''))
+
+    def test_anonymous_cannot_reach_gated_api_by_default(self):
+        response = self.client.get('/api/observability/overview/')
+        self.assertEqual(response.status_code, 401)
+
+    def test_public_character_list_uses_same_404_for_missing_profile(self):
+        ghost = User.objects.create_user(username='ghost_x', password='StrongPassword123!')
+        response = self.client.get('/api/create/character/get_list/', {'user_id': ghost.id, 'items_count': 0})
+        self.assertEqual(response.status_code, 404)
+
+    def test_upload_rejects_encoded_traversal_and_mislabeled_pdf(self):
+        self.client.force_authenticate(user=self.user)
+        bad_name = SimpleUploadedFile('..%2ftrav.md', b'# ok\n', content_type='text/markdown')
+        response = self.client.post(
+            '/api/knowledge/documents/upload/',
+            {'character_id': str(self.character.id), 'file': bad_name},
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 400)
+        fake_pdf = SimpleUploadedFile('fake.pdf', b'not a pdf', content_type='application/pdf')
+        response = self.client.post(
+            '/api/knowledge/documents/upload/',
+            {'character_id': str(self.character.id), 'file': fake_pdf},
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_voice_list_hides_internal_voice_id_and_custom_api_is_admin_only(self):
+        from web.models.character import Voice
+
+        Voice.objects.create(name='公开音色', voice_id='cosyvoice-secret-account')
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get('/api/create/character/voice/get_list/')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['voices'])
+        for voice in response.data['voices']:
+            self.assertNotIn('voice_id', voice)
+        response = self.client.get('/api/create/character/voice/custom/list/')
+        self.assertEqual(response.status_code, 403)
+
+    def test_message_history_hides_staff_and_omits_stranger_profile(self):
+        staff = User.objects.create_superuser(
+            username='root_x', email='root_x@example.com', password='StrongPassword123!'
+        )
+        UserProfile.objects.create(user=staff)
+        peer = User.objects.create_user(username='peer_x', password='StrongPassword123!')
+        peer_profile = UserProfile.objects.create(user=peer, profile='should not leak to strangers')
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get('/api/message/history/', {'peer_user_id': staff.id})
+        self.assertEqual(response.status_code, 404)
+        response = self.client.get('/api/message/history/', {'peer_user_id': peer.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('profile', response.data['peer'])
+        from web.models.follow import UserFollow
+        UserFollow.objects.create(follower=self.profile, following=peer_profile)
+        response = self.client.get('/api/message/history/', {'peer_user_id': peer.id})
+        self.assertIn('profile', response.data['peer'])
+
+    @override_settings(SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'), COOKIE_SECURE=False)
+    def test_https_login_sets_secure_refresh_cookie(self):
+        response = self.client.post(
+            '/api/user/account/login/',
+            {'username': 'owner', 'password': 'Unit-test-strong-92!'},
+            format='json',
+            HTTP_X_FORWARDED_PROTO='https',
+        )
+        self.assertEqual(response.data.get('result'), 'success')
+        cookie = response.cookies.get('refresh_token')
+        self.assertIsNotNone(cookie)
+        self.assertTrue(cookie['secure'])
+
+    def test_refresh_rotation_grace_then_rejects_old_token(self):
+        login = self.client.post(
+            '/api/user/account/login/',
+            {'username': 'owner', 'password': 'Unit-test-strong-92!'},
+            format='json',
+        )
+        self.assertEqual(login.data.get('result'), 'success')
+        old_refresh = login.cookies['refresh_token'].value
+
+        first = APIClient().post(
+            '/api/user/account/refresh_token/',
+            format='json',
+            HTTP_COOKIE=f'refresh_token={old_refresh}',
+        )
+        self.assertEqual(first.status_code, 200)
+        new_refresh = first.cookies['refresh_token'].value
+        self.assertNotEqual(new_refresh, old_refresh)
+
+        replay = APIClient().post(
+            '/api/user/account/refresh_token/',
+            format='json',
+            HTTP_COOKIE=f'refresh_token={old_refresh}',
+        )
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.cookies['refresh_token'].value, new_refresh)
+
+        cache.clear()
+        rejected = APIClient().post(
+            '/api/user/account/refresh_token/',
+            format='json',
+            HTTP_COOKIE=f'refresh_token={old_refresh}',
+        )
+        self.assertEqual(rejected.status_code, 401)

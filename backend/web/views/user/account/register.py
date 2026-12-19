@@ -57,7 +57,7 @@ class RegisterView(APIView):
                 value=str(refresh),
                 httponly=True,
                 samesite='Lax',
-                secure=getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
+                secure=request.is_secure() or getattr(settings, 'COOKIE_SECURE', not settings.DEBUG),
                 max_age=86400 * 7,
                 path='/api/',
             )

@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
 
@@ -13,12 +14,20 @@ class GetListCharacterView(APIView):
     前端靠 items_count == 已有条数 来判断「还有没有下一页」。
     """
 
+    permission_classes = [AllowAny]
+
     def get(self, request):
         try:
             items_count = int(request.query_params.get('items_count'))
             user_id = int(request.query_params.get('user_id'))
-            user = User.objects.get(id=user_id)
-            user_profile = UserProfile.objects.get(user=user)
+            user = User.objects.filter(id=user_id).first()
+            if user is None:
+                return Response({'result': '用户不存在'}, status=404)
+            if (user.is_superuser or user.is_staff) and not (request.user.is_superuser or request.user.is_staff):
+                return Response({'result': '用户不存在'}, status=404)
+            user_profile = UserProfile.objects.filter(user=user).first()
+            if user_profile is None:
+                return Response({'result': '用户不存在'}, status=404)
             characters_raw = Character.objects.filter(
                 author=user_profile
             ).order_by('-id')[items_count: items_count + 20]
@@ -74,6 +83,8 @@ class GetListCharacterView(APIView):
                 },
                 'characters': characters,
             })
+        except (TypeError, ValueError):
+            return Response({'result': '无效的用户 ID 或分页参数'}, status=400)
         except Exception:
             return Response({
                 'result': '系统异常，请稍后重试'

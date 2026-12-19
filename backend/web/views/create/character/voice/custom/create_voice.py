@@ -14,7 +14,7 @@ import os
 
 import requests
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -62,7 +62,7 @@ class CreateVoiceView(APIView):
     返回：{result, voice_id, raw}
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminUser]
 
     def post(self, request):
         if not os.getenv('DASHSCOPE_API_KEY'):

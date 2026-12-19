@@ -3,7 +3,7 @@ import os
 
 import requests
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -41,7 +41,7 @@ class DeleteVoiceView(APIView):
     点下去就报错的死音色。
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminUser]
 
     def post(self, request):
         voice_id = (request.data.get('voice_id') or '').strip()

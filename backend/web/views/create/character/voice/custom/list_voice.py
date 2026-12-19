@@ -3,7 +3,7 @@ import os
 
 import requests
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -36,7 +36,7 @@ def list_voice():
 class ListVoiceView(APIView):
     """GET /api/create/character/voice/custom/list/"""
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminUser]
 
     def get(self, request):
         if not os.getenv('DASHSCOPE_API_KEY'):

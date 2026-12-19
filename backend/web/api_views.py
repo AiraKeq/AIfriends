@@ -19,7 +19,7 @@ from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import AuthenticationFailed
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.renderers import BaseRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -28,6 +28,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from . import llm
+from .account_security import blacklist_outstanding_refresh_tokens, is_trivial_weak_password
 from .models import Character, Conversation, Message
 from .serializers import (
     ConversationDetailSerializer,
@@ -54,12 +55,12 @@ class SSERenderer(BaseRenderer):
         return data
 
 
-def _set_refresh_cookie(response, refresh_token):
+def _set_refresh_cookie(response, refresh_token, request=None):
     """登录、刷新和退出时使用一致的 Cookie 路径。"""
     cookie_kwargs = {
         'httponly': True,
         'samesite': 'Lax',
-        'secure': not settings.DEBUG,
+        'secure': bool(request is not None and request.is_secure()) or not settings.DEBUG,
         'path': '/api/',
     }
 
@@ -83,15 +84,23 @@ def _set_refresh_cookie(response, refresh_token):
 class LoginView(TokenObtainPairView):
     """POST /api/auth/login/   {username, password} -> {access, refresh, user}"""
 
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
     def post(self, request, *args, **kwargs):
         # ⚠ 传 data=request.data 是必须的:不写的话 serializer 收到 None,
         #   直接报 "may not be null"。
         serializer = LoginSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
+        if is_trivial_weak_password(getattr(serializer, 'user', None), str(request.data.get('password') or '')):
+            blacklist_outstanding_refresh_tokens(serializer.user)
+            return Response({
+                'result': '检测到弱密码，该账号已暂不允许登录，请联系管理员重置密码',
+            }, status=status.HTTP_403_FORBIDDEN)
         data = serializer.validated_data
 
         response = Response(data, status=status.HTTP_200_OK)
-        return _set_refresh_cookie(response, data.get('refresh'))
+        return _set_refresh_cookie(response, data.get('refresh'), request)
 
 
 class RefreshView(TokenRefreshView):
@@ -107,6 +116,9 @@ class RefreshView(TokenRefreshView):
       漏了就会炸成 500 并吐一整页 HTML 堆栈
       (2026-10-09 实测:状态 500、响应体 121742 字节)。
     """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request, *args, **kwargs):
         # refresh 可能来自 body,也可能来自 httpOnly cookie
@@ -129,7 +141,7 @@ class RefreshView(TokenRefreshView):
             payload['refresh'] = data['refresh']
 
         response = Response(payload, status=status.HTTP_200_OK)
-        return _set_refresh_cookie(response, payload.get('refresh'))
+        return _set_refresh_cookie(response, payload.get('refresh'), request)
 
 
 class LogoutView(APIView):
@@ -151,7 +163,7 @@ class LogoutView(APIView):
                 pass
 
         response = Response(status=status.HTTP_204_NO_CONTENT)
-        return _set_refresh_cookie(response, None)
+        return _set_refresh_cookie(response, None, request)
 
 
 class MeView(APIView):

@@ -126,6 +126,5 @@ if [[ "$HEALTH_OK" -ne 1 ]]; then
   echo "健康检查失败：/api/health/ 未在 20 秒内返回 200"
   exit 1
 fi
-echo "首页版本头：$(curl -fsSI -H "Host: ${PUBLIC_HOST:-localhost}" http://127.0.0.1:8000/ | grep -i '^x-app-version:' || true)"
 
 echo "== 发布完成：version=$VERSION 备份=$BK =="

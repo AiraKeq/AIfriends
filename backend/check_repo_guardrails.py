@@ -135,7 +135,10 @@ def check_safety_guardrail_wiring() -> list[str]:
     """确保聊天入口、记忆工具、流式SSE和Bot出口均挂载确定性安全、谐音与向量防线。"""
     errors: list[str] = []
     required_wiring = (
-        (WEB_DIR / 'safety_lexicon.json', ('unsafe_phrases', 'attack_vector_samples', 'historical_figures')),
+        (
+            WEB_DIR / 'safety_lexicon.json',
+            ('unsafe_phrases', 'homophone_strong_rules', 'attack_vector_samples', 'historical_figures'),
+        ),
         (WEB_DIR / 'safety_store.py', ('query_safety_store', 'SAFETY_TABLE_NAME')),
         (WEB_DIR / 'chat_pinyin_table.py', ('get_char_syllables', 'CHAR_TO_SYLLABLES')),
         (

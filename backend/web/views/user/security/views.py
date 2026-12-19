@@ -11,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.utils.timezone import now
 from rest_framework import status as http_status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -353,7 +353,8 @@ class ChangePasswordView(APIView):
 class SendResetPasswordCodeView(APIView):
     """未登录忘记密码：向已关联的 QQ 邮箱发送重置密码验证码（防账号枚举，响应与限频保持一致）。"""
 
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         qq_email = _normalize_email(request.data.get('qq_email'))
@@ -433,7 +434,8 @@ class SendResetPasswordCodeView(APIView):
 class ResetPasswordByEmailView(APIView):
     """未登录忘记密码：验证 QQ 邮箱验证码后重置登录密码并吊销旧 Refresh Token（统一错误文案防枚举）。"""
 
-    permission_classes = []
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
         qq_email = _normalize_email(request.data.get('qq_email'))
