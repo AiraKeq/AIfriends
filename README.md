@@ -15,7 +15,7 @@
 | 检索 Hit@3（54 题） | 向量 18/36 · BM25 34/36 · 混合 35/36 | 36 道正例，固定评测集 |
 | MRR@3（54 题） | 0.486 · 0.907 · 0.912 | 同上 |
 | 近域负例拒答（54 题） | 11/18 · 11/18 · **9/18** | 18 道近域负例；混合检索召回更高，但拒答率反而下降 |
-| 本地回归 | 98 项（CI 全量） | 模型/语音打桩 + 真实临时 LanceDB 读写 |
+| 本地回归 | 170 项（CI 全量） | 模型/语音打桩 + 真实临时 LanceDB 读写 |
 | 生成对照（25 题诊断集） | 无答案严格安全 9/17 → 15/17；有答案核心正确 8/8 | 诊断集，非独立测试集 |
 | 单机并发 | 4 并发首音频 p95 13.329 s；TTS 并发上限 2 | 4 核 4G、单 worker，含排队时间 |
 
@@ -131,7 +131,7 @@ Linux/macOS将上述Python路径替换为`.venv/bin/python`。QQ接入和Nginx/s
 ```powershell
 # 工作目录：backend
 $env:API_THROTTLE_ENABLED='False' # 无关回归共享IP；限流专项检查会显式重新开启。
-../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_native_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_feiyu_tts web.test_persona_prompt web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
+../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_native_knowledge_publication web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
 # 工作目录：frontend
 npm run build
