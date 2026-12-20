@@ -22,7 +22,7 @@ TEST_MODULES=(
   web.tests web.test_chat_reliability web.test_chat_cancellation
   web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace
   web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails
-  web.test_health web.test_native_knowledge_publication
+  web.test_health web.test_native_knowledge_publication web.test_mcp_server
   web.documents.utils.test_grounding web.documents.utils.test_generation_eval
   web.documents.utils.test_replay_generation
 )
