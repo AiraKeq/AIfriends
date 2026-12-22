@@ -28,33 +28,63 @@
 ## 架构总览
 
 ```mermaid
-flowchart LR
-    subgraph client["客户端与外部工具"]
-        W["Vue 3 Web（含 5 轮访客试玩）"]
+flowchart TB
+    subgraph ENTRY["接入与网关"]
+        direction LR
+        W["Vue 3 Web（含 5 轮试玩）"]
         Q["QQ Bot / NapCat"]
-        MCP["只读 MCP Server（仅 is_demo）"]
+        MCP["只读 MCP（仅 is_demo）"]
     end
-    W -->|"HTTPS · JWT · SSE"| N["Nginx · TLS · HSTS · 静态防直连"]
-    Q -->|"内部密钥"| A["Django 6 / DRF · ScopedJWT · 限流"]
+
+    N["Nginx · HTTPS · HSTS · 静态防直连"]
+    A["Django 6 / DRF · ScopedJWT · 限流 · 四层安全防线"]
+    SV[("独立安全向量库")]
+
+    W --> N
     N --> A
-    MCP --> R
-    A --> S["ChatService · 会话锁 · 取消 · 四层安全防线"]
-    S --> G["LangGraph StateGraph"]
-    G --> RT["route_turn：前置意图分流"]
-    RT -->|"陪伴纯闲聊（去工具 Schema）"| P
-    RT -->|"工具任务 / web_followup"| P["agent / guard_retry：规划与纠偏"]
-    P --> T1["get_time"]
-    P --> T2["search_knowledge_base"]
-    P --> T3["search_web → 自建 Docker SearXNG"]
-    P --> T4["save_memory → confirm（interrupt 确认门）"]
-    P -->|"compose_answer"| ANS["answer：逐 Token SSE"]
-    T2 -->|"no_match / hit"| R["混合检索：BGE 向量 + BM25 → RRF"]
-    T2 -->|"error"| KBE["kb_error：确定性报错"]
-    R --> V[("LanceDB")]
-    R --> D[("SQLite：文档 / 版本快照")]
-    S -.-> SV[("独立安全向量库")]
-    ANS --> B["情绪解析 → CosyVoice TTS（句段聚合）"]
-    A --> TR[("ChatTraceLog / Langfuse")]
+    Q --> A
+    A -.-> SV
+
+    subgraph GRAPH["LangGraph 对话状态机"]
+        direction TB
+        RT["route_turn：前置意图分流"]
+        PLAIN["陪伴纯闲聊（去工具 Schema）"]
+        AG["agent / guard_retry：规划与纠偏"]
+        ERR["kb_error / fallback 确定性兜底"]
+        ANS["answer：逐 Token SSE → CosyVoice 情绪语音"]
+
+        RT -->|"纯闲聊"| PLAIN
+        PLAIN --> ANS
+        RT -->|"工具 / 联网续聊"| AG
+        AG -->|"compose_answer"| ANS
+        AG -->|"超限"| ERR
+    end
+
+    A --> RT
+
+    subgraph TOOLS["工具执行层"]
+        direction LR
+        KB["混合 RAG：BGE + BM25 → RRF"]
+        WEB["search_web → Docker SearXNG"]
+        MEM["save_memory → confirm 确认门"]
+    end
+
+    AG --> KB
+    AG --> WEB
+    AG --> MEM
+    KB -->|"error"| ERR
+    MCP --> KB
+
+    subgraph STORE["持久化与可观测"]
+        direction LR
+        DB[("LanceDB 向量 + SQLite 业务/快照")]
+        TR[("ChatTraceLog + Langfuse 追踪")]
+    end
+
+    KB --> DB
+    MEM --> DB
+    ANS --> TR
+    A --> TR
 ```
 
 ## 快速启动（本地开发）
