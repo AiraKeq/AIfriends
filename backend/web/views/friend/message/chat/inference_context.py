@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from web.chat_context import trim_messages_for_inference
+from web.chat_context import ContextBudgetExceeded, message_token_upper_bound, trim_messages_for_inference
 from web.chat_runtime import visible_answer
 from web.chat_safety import filter_safe_history_messages, sanitize_memory_lines, sanitize_model_output
 from web.models.friend import Friend
@@ -314,9 +314,22 @@ def build_inference_messages(
             ):
                 priming_msgs.append(HumanMessage(content=u_text))
                 priming_msgs.append(AIMessage(content=a_text))
-        assembled = [SystemMessage(content=unified_sys), *priming_msgs, *history_msgs]
+        if priming_msgs:
+            priming_budget = max(0, message_token_upper_bound(priming_msgs) - 16)
+            if token_budget > priming_budget:
+                try:
+                    trimmed = trim_messages_for_inference(
+                        [SystemMessage(content=unified_sys), *history_msgs],
+                        max_turns=max_turns,
+                        token_budget=token_budget - priming_budget,
+                    )
+                    candidate = [trimmed[0], *priming_msgs, *trimmed[1:]]
+                    if message_token_upper_bound(candidate) <= token_budget:
+                        return candidate
+                except ContextBudgetExceeded:
+                    pass
         return trim_messages_for_inference(
-            assembled,
+            [SystemMessage(content=unified_sys), *history_msgs],
             max_turns=max_turns,
             token_budget=max(1, token_budget),
         )

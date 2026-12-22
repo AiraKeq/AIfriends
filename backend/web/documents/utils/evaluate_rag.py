@@ -140,7 +140,7 @@ def run_real_closed_loop_checks() -> dict:
         return AIMessage(content=f'支持 {p0["source"]} 提到的 {p0["section"]}。\n（来源：《{p0["source"]}》·{p0["section"]}）')
 
     with ExitStack() as stack:
-        fake_llm = SimpleNamespace(invoke=llm_hit, bind_tools=lambda t: fake_llm)
+        fake_llm = SimpleNamespace(invoke=llm_hit, bind_tools=lambda t, **kwargs: fake_llm)
         stack.enter_context(patch.object(chat_graph_mod, 'ChatOpenAI', return_value=fake_llm))
         stack.enter_context(patch.object(chat_graph_mod, 'get_checkpointer', return_value=MemorySaver()))
         app = chat_graph_mod.ChatGraph.create_app()
@@ -181,7 +181,7 @@ def run_real_closed_loop_checks() -> dict:
         return AIMessage(content='按你给的关键词又翻了一遍，还是没找到能直接回答的。要不你把手头的资料直接贴给我？或者我们换个话题。')
 
     with ExitStack() as stack:
-        fake_llm = SimpleNamespace(invoke=llm_nomatch, bind_tools=lambda t: fake_llm)
+        fake_llm = SimpleNamespace(invoke=llm_nomatch, bind_tools=lambda t, **kwargs: fake_llm)
         stack.enter_context(patch.object(chat_graph_mod, 'ChatOpenAI', return_value=fake_llm))
         stack.enter_context(patch.object(chat_graph_mod, 'get_checkpointer', return_value=MemorySaver()))
         app = chat_graph_mod.ChatGraph.create_app()
@@ -218,7 +218,7 @@ def run_real_closed_loop_checks() -> dict:
         return AIMessage(content='你好呀！今天心情不错，你想聊点什么？')
 
     with ExitStack() as stack:
-        fake_llm = SimpleNamespace(invoke=llm_switch, bind_tools=lambda t: fake_llm)
+        fake_llm = SimpleNamespace(invoke=llm_switch, bind_tools=lambda t, **kwargs: fake_llm)
         stack.enter_context(patch.object(chat_graph_mod, 'ChatOpenAI', return_value=fake_llm))
         stack.enter_context(patch.object(chat_graph_mod, 'get_checkpointer', return_value=MemorySaver()))
         app = chat_graph_mod.ChatGraph.create_app()

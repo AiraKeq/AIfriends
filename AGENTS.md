@@ -30,4 +30,4 @@ npm run build
 | **知识库故障必须明确报错，不能说成“资料里没有”** | `graph.py: kb_error` 确定性出口 + `web.test_chat_reliability` / `web.test_grounding` | 严格区分 `no_match` 与 `error` |
 | **本地 Ollama 必须走 `ChatOllama` 原生接口** | `graph.py: _build_llm`（识别 `11434` 自动切原生客户端） | Ollama OpenAI 兼容层不稳返回 `tool_calls` |
 | **建角/编辑页面前端表单需遵守主题语义与组件拆分** | `.agents/skills/frontend-component-styling/SKILL.md` + `npm run build` | `PersonaSpecField.vue` 与父页解耦，禁用硬编码主题色 |
-| **多分支/早期历史通道提醒** | 手工核对（早期 `/api/conversations/` 仍在 `web/api_views.py` + `web/llm.py`） | 新功能统一落 `web/views/friend/message/chat/` + `web/persona.py`，勿误改旧入口 |
+| **单一聊天主链路约定** | `web/api_urls.py`、`api_views.py`、`llm.py` 旧通道已下线清理 | 所有对话与提示词统一归口 `web/views/friend/message/chat/` + `web/persona.py` |

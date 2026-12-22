@@ -19,7 +19,6 @@ urlpatterns = [
     path('media/knowledge/', lambda request: HttpResponseNotFound()),
     path('media/knowledge/<path:unused>', lambda request, unused: HttpResponseNotFound()),
     path('admin/', admin.site.urls),
-    path('api/', include('web.api_urls')),      # 认证 + 聊天 API
     path('', include('web.urls')),              # 前端页面（最后，别抢前面的）
 ]
 

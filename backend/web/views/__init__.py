@@ -1,8 +1,3 @@
-from ..api_views import (
-    ChatViewSet,
-    LoginView,
-    LogoutView,
-    MeView,
-    RefreshView,
-    index,
-)
+from .index import index
+
+__all__ = ['index']

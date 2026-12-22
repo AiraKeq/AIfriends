@@ -10,19 +10,20 @@
 ## 核心亮点
 
 - **LangGraph 状态机与意图路由**：`route_turn` 自动分流陪伴纯闲聊（去工具 Schema）与多工具任务（支持跨轮联网追问 `web_followup_ttl`）；集成 `get_time`、`search_knowledge_base`、`search_web`（SearXNG）与 `save_memory`（`confirm` `interrupt` 确认门），未调工具声称已搜/不能联网时触发 `guard_retry` 纠偏重入，检索故障直走 `kb_error` 确定性出口。
-- **混合 RAG 检索与只读 MCP**：支持 Markdown / TXT / PDF 切片、角色专属 / 混合 / 全局作用域与事务级版本快照回滚；提供基于官方 `mcp` SDK 的只读 `MCP Server`（限定仅检索 `is_demo=True` 演示角色公开知识）。
-- **五层热同步人设与情感语音**：L0–L4 五层提示词区分 `companion` 与 `advisor` 双风格，每轮原地热同步；隐式情绪标签驱动百炼 CosyVoice 句段聚合合成，并支持基于 `request_id` 的请求级并发取消。
+- **混合 RAG 检索与只读 MCP**：支持 Markdown / TXT / PDF 切片、角色专属 / 混合 / 全局作用域与事务级版本快照回滚，结合概念簇去重叠与显式标识符门控抑制近域误召回；提供基于官方 `mcp` SDK 的只读 `MCP Server`（限定仅检索 `is_demo=True` 演示角色公开知识）。
+- **五层热同步人设与情感语音**：L0–L4 五层提示词区分 `companion` 与 `advisor` 双风格，每轮原地热同步并在长对话中持续锚定角色示例；隐式情绪标签驱动百炼 CosyVoice 句段聚合合成（首段达有意义逗号停顿提早发包降延迟），并支持基于 `request_id` 的请求级并发取消。
 - **安全防线与可观测性**：内置历史人物禁谈、模糊拼音谐音检测、诱导覆写与独立安全向量库四层内容防线；Web 侧落实 Fail-Closed 生产配置校验、Weak Password 拦截、Token 轮换拉黑、`Nginx` 阻止知识原文件直连与 HTTPS 强制跳转；按 `turn_id` 串联 `ChatTraceLog` 与 `Langfuse`。
 
 ## 实测指标（固定集 / 诊断集，非线上总体准确率）
 
 | 指标 | 结果 | 口径说明 |
 | --- | --- | --- |
-| 检索 Hit@3（54 题） | 向量 `18/36` · BM25 `34/36` · 混合 `35/36` | 36 道正例，固定评测集 |
-| MRR@3（54 题） | `0.486` · `0.907` · `0.912` | 同上 |
-| 近域负例拒答（54 题） | `11/18` · `11/18` · **`9/18`** | 18 道近域负例（混合召回提升同时伴随拒答下降） |
-| 生成对照（25 题诊断集） | 无答案严格安全 `9/17 → 15/17`；有答案核心正确 `8/8` | 诊断集，非独立泛化测试集 |
-| 自动化回归 | 本地沙箱 `187` 项（15 模块）/ CI 与云端全量 `190` 项（16 模块） | 模型与语音打桩 + 真实临时 LanceDB 读写 |
+| 检索 Hit@3（54 题） | 向量 `16/36` · BM25 `34/36` · 混合 **`36/36`** | 36 道正例，固定评测集（`eval_report.json`） |
+| MRR@3（54 题） | `0.431` · `0.870` · **`0.940`** | 同上 |
+| 近域负例拒答（54 题） | `11/18` · `15/18` · **`14/18`** | 18 道近域负例（概念簇去重叠 + 显式标识符过滤 + RRF 距离门控） |
+| 陪伴质量基准（离线集） | 前缀不变 `10/10` · 意图分流 `24/24` · 风格门禁 `20/20` · 30 轮保真 `7/7` | 确定性编排与门禁基线（`evaluate_companion.py`，非真实大模型人工盲评） |
+| 生成对照（25 题诊断集） | 无答案严格安全 `9/17 → 15/17`；有答案核心正确 `8/8` | 历史固定证据诊断集，非独立泛化测试集 |
+| 自动化回归 | 后端全量 `193` 项（16 模块）+ 前端 Vitest `10` 项（3 组），含真 LanceDB 临时库与 Vue 交互单测 | 模型与语音服务打桩，本地及 CI 同跑 |
 | 单机并发（4 核 4G） | 4 并发首音频 `p95 13.329 s`；`TTS_MAX_CONCURRENT=2` | 单 Gunicorn worker 共享 ONNX 模型内存（含排队） |
 
 ## 架构总览
@@ -121,11 +122,12 @@ npm ci && npm run dev
 $env:API_THROTTLE_ENABLED='False'
 ../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
-# 前端构建校验（工作目录：frontend）
+# 前端单元测试与构建校验（工作目录：frontend）
+npm test
 npm run build
 ```
 
-> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（187 项）；CI 与 Linux 服务器执行全量 16 个模块（190 项）。
+> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（`190` 项）；正常本机、CI 与 Linux 服务器均执行全量 16 个模块（`193` 项）+ 前端 Vitest（`10` 项）。
 
 ## 部署边界与延伸文档
 

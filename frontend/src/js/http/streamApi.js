@@ -8,7 +8,7 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { useUserStore } from "@/stores/user.js";
 import { useDemoStore } from "@/stores/demo.js";
-import api from "./api.js";
+import { refreshAccessToken } from "./api.js";
 
 // 和 api.js 保持一致：开发时沿用页面主机名，构建后与 Django 同源
 const BASE_URL = import.meta.env.DEV
@@ -23,11 +23,11 @@ const BASE_URL = import.meta.env.DEV
 export default async function streamApi(url, options = {}) {
     const userStore = useUserStore();
     const demoStore = useDemoStore();
-    const isGuestDemo = !userStore.accessToken && !!demoStore.guestToken;
-    const authToken = userStore.accessToken || demoStore.guestToken;
 
     let refreshed = false;
     const startFetch = async () => {
+        const isGuestDemo = !userStore.accessToken && !!demoStore.guestToken;
+        const authToken = userStore.accessToken || demoStore.guestToken;
         return await fetchEventSource(BASE_URL + url, {
             method: options.method || 'POST',
             headers: {
@@ -42,17 +42,10 @@ export default async function streamApi(url, options = {}) {
             async onopen(response) {
                 // 1. 处理 401 Token 过期
                 if (response.status === 401 && !isGuestDemo) {
-                    try {
-                        // 触发 api.js 中的 Axios 拦截器进行静默刷新
-                        await api.post('/api/user/account/refresh_token/', {});
-                        // 抛出特定错误触发下面的 onerror 重试逻辑
-                        if (refreshed) throw new Error('登录已失效，请重新登录');
-                        refreshed = true;
-                        throw new Error("TOKEN_REFRESHED");
-                    } catch (err) {
-                        // 如果刷新失败（refresh_token也过期），直接报错由上层处理
-                        throw err;
-                    }
+                    if (refreshed) throw new Error('登录已失效，请重新登录');
+                    refreshed = true;
+                    await refreshAccessToken();
+                    throw new Error("TOKEN_REFRESHED");
                 }
 
                 if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream')) {

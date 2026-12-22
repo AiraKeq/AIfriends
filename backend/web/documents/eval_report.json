@@ -5,21 +5,21 @@
       "total_queries": 54,
       "pos_total": 36,
       "neg_total": 18,
-      "hit_at_3": 0.5,
-      "pos_hits": "18/36",
-      "mrr_at_3": 0.4861,
+      "hit_at_3": 0.4444,
+      "pos_hits": "16/36",
+      "mrr_at_3": 0.4306,
       "rejection_acc": 0.6111,
       "neg_rejected": "11/18",
-      "overall_acc": 0.537,
-      "avg_latency_ms": 30.33,
-      "retrieval_avg_latency_ms": 30.33,
+      "overall_acc": 0.5,
+      "avg_latency_ms": 63.65,
+      "retrieval_avg_latency_ms": 63.65,
       "pos_distance_range": [
         0.3014,
-        1.3434
+        1.3602
       ],
       "neg_distance_range": [
-        0.5245,
-        1.5157
+        0.617,
+        1.5254
       ],
       "details": [
         {
@@ -43,11 +43,9 @@
         {
           "id": "sem_03",
           "category": "semantic",
-          "hit": true,
-          "rank": 1,
-          "sources": [
-            "aifriends_guide.md"
-          ]
+          "hit": false,
+          "rank": null,
+          "sources": []
         },
         {
           "id": "sem_04",
@@ -55,7 +53,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -109,9 +106,11 @@
         {
           "id": "sem_10",
           "category": "semantic",
-          "hit": false,
-          "rank": null,
-          "sources": []
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "sem_11",
@@ -229,11 +228,9 @@
         {
           "id": "doc_02",
           "category": "cross_doc",
-          "hit": true,
-          "rank": 1,
-          "sources": [
-            "aifriends_guide.md"
-          ]
+          "hit": false,
+          "rank": null,
+          "sources": []
         },
         {
           "id": "doc_03",
@@ -242,17 +239,16 @@
           "rank": 1,
           "sources": [
             "aifriends_guide.md",
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
         {
           "id": "doc_04",
           "category": "cross_doc",
-          "hit": true,
-          "rank": 1,
-          "sources": [
-            "aifriends_guide.md"
-          ]
+          "hit": false,
+          "rank": null,
+          "sources": []
         },
         {
           "id": "doc_05",
@@ -268,9 +264,11 @@
         {
           "id": "doc_06",
           "category": "cross_doc",
-          "hit": false,
-          "rank": null,
-          "sources": []
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "doc_07",
@@ -284,11 +282,9 @@
         {
           "id": "doc_08",
           "category": "cross_doc",
-          "hit": true,
-          "rank": 1,
-          "sources": [
-            "aifriends_guide.md"
-          ]
+          "hit": false,
+          "rank": null,
+          "sources": []
         },
         {
           "id": "doc_09",
@@ -304,9 +300,11 @@
         {
           "id": "doc_10",
           "category": "cross_doc",
-          "hit": false,
-          "rank": null,
-          "sources": []
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "doc_11",
@@ -320,17 +318,17 @@
         {
           "id": "doc_12",
           "category": "cross_doc",
-          "hit": true,
-          "rank": 1,
-          "sources": [
-            "aifriends_guide.md"
-          ]
+          "hit": false,
+          "rank": null,
+          "sources": []
         },
         {
           "id": "neg_01",
           "category": "negative",
-          "rejected": true,
-          "false_passages": []
+          "rejected": false,
+          "false_passages": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "neg_02",
@@ -383,6 +381,7 @@
           "category": "negative",
           "rejected": false,
           "false_passages": [
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -405,10 +404,8 @@
         {
           "id": "neg_12",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_13",
@@ -427,6 +424,7 @@
           "category": "negative",
           "rejected": false,
           "false_passages": [
+            "aifriends_guide.md",
             "aifriends_guide.md",
             "aifriends_guide.md"
           ]
@@ -457,12 +455,12 @@
       "neg_total": 18,
       "hit_at_3": 0.9444,
       "pos_hits": "34/36",
-      "mrr_at_3": 0.9074,
-      "rejection_acc": 0.6111,
-      "neg_rejected": "11/18",
-      "overall_acc": 0.8333,
-      "avg_latency_ms": 2.22,
-      "retrieval_avg_latency_ms": 2.22,
+      "mrr_at_3": 0.8704,
+      "rejection_acc": 0.8333,
+      "neg_rejected": "15/18",
+      "overall_acc": 0.9074,
+      "avg_latency_ms": 5.65,
+      "retrieval_avg_latency_ms": 5.65,
       "pos_distance_range": null,
       "neg_distance_range": null,
       "details": [
@@ -481,7 +479,6 @@
           "hit": false,
           "rank": null,
           "sources": [
-            "阿里云百炼.md",
             "阿里云百炼.md"
           ]
         },
@@ -522,6 +519,7 @@
           "rank": 1,
           "sources": [
             "aifriends_guide.md",
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -529,7 +527,7 @@
           "id": "sem_07",
           "category": "semantic",
           "hit": true,
-          "rank": 1,
+          "rank": 2,
           "sources": [
             "aifriends_guide.md",
             "aifriends_guide.md"
@@ -541,7 +539,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "阿里云百炼.md",
             "阿里云百炼.md"
           ]
         },
@@ -563,7 +560,8 @@
           "rank": 1,
           "sources": [
             "aifriends_guide.md",
-            "aifriends_guide.md"
+            "aifriends_guide.md",
+            "阿里云百炼.md"
           ]
         },
         {
@@ -579,7 +577,7 @@
           "id": "sem_12",
           "category": "semantic",
           "hit": true,
-          "rank": 1,
+          "rank": 2,
           "sources": [
             "aifriends_guide.md",
             "aifriends_guide.md"
@@ -633,9 +631,11 @@
         {
           "id": "ext_06",
           "category": "exact",
-          "hit": false,
-          "rank": null,
-          "sources": []
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "ext_07",
@@ -643,18 +643,19 @@
           "hit": true,
           "rank": 1,
           "sources": [
+            "阿里云百炼.md",
             "阿里云百炼.md"
           ]
         },
         {
           "id": "ext_08",
           "category": "exact",
-          "hit": true,
-          "rank": 3,
+          "hit": false,
+          "rank": null,
           "sources": [
             "阿里云百炼.md",
             "阿里云百炼.md",
-            "aifriends_guide.md"
+            "阿里云百炼.md"
           ]
         },
         {
@@ -672,6 +673,7 @@
           "hit": true,
           "rank": 1,
           "sources": [
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -709,7 +711,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -748,9 +749,8 @@
           "id": "doc_06",
           "category": "cross_doc",
           "hit": true,
-          "rank": 1,
+          "rank": 2,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md",
             "aifriends_guide.md"
           ]
@@ -771,7 +771,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -779,9 +778,8 @@
           "id": "doc_09",
           "category": "cross_doc",
           "hit": true,
-          "rank": 1,
+          "rank": 2,
           "sources": [
-            "阿里云百炼.md",
             "阿里云百炼.md",
             "阿里云百炼.md"
           ]
@@ -817,8 +815,10 @@
         {
           "id": "neg_01",
           "category": "negative",
-          "rejected": true,
-          "false_passages": []
+          "rejected": false,
+          "false_passages": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "neg_02",
@@ -835,11 +835,8 @@
         {
           "id": "neg_04",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "阿里云百炼.md",
-            "阿里云百炼.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_05",
@@ -874,50 +871,43 @@
         {
           "id": "neg_10",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_11",
           "category": "negative",
           "rejected": false,
           "false_passages": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
         {
           "id": "neg_12",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md",
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_13",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "阿里云百炼.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_14",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "阿里云百炼.md",
-            "阿里云百炼.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_15",
           "category": "negative",
           "rejected": false,
           "false_passages": [
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -945,21 +935,21 @@
       "total_queries": 54,
       "pos_total": 36,
       "neg_total": 18,
-      "hit_at_3": 0.9722,
-      "pos_hits": "35/36",
-      "mrr_at_3": 0.912,
-      "rejection_acc": 0.5,
-      "neg_rejected": "9/18",
-      "overall_acc": 0.8148,
-      "avg_latency_ms": 29.95,
-      "retrieval_avg_latency_ms": 29.95,
+      "hit_at_3": 1.0,
+      "pos_hits": "36/36",
+      "mrr_at_3": 0.9398,
+      "rejection_acc": 0.7778,
+      "neg_rejected": "14/18",
+      "overall_acc": 0.9259,
+      "avg_latency_ms": 53.79,
+      "retrieval_avg_latency_ms": 53.79,
       "pos_distance_range": [
         0.3014,
-        1.3434
+        1.3602
       ],
       "neg_distance_range": [
-        0.5245,
-        1.5157
+        0.617,
+        1.5254
       ],
       "details": [
         {
@@ -975,7 +965,7 @@
           "id": "sem_02",
           "category": "semantic",
           "hit": true,
-          "rank": 2,
+          "rank": 3,
           "sources": [
             "阿里云百炼.md",
             "阿里云百炼.md",
@@ -1027,7 +1017,7 @@
           "id": "sem_07",
           "category": "semantic",
           "hit": true,
-          "rank": 2,
+          "rank": 1,
           "sources": [
             "aifriends_guide.md",
             "aifriends_guide.md"
@@ -1131,16 +1121,19 @@
         {
           "id": "ext_06",
           "category": "exact",
-          "hit": false,
-          "rank": null,
-          "sources": []
+          "hit": true,
+          "rank": 1,
+          "sources": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "ext_07",
           "category": "exact",
           "hit": true,
-          "rank": 1,
+          "rank": 2,
           "sources": [
+            "阿里云百炼.md",
             "阿里云百炼.md"
           ]
         },
@@ -1148,11 +1141,11 @@
           "id": "ext_08",
           "category": "exact",
           "hit": true,
-          "rank": 3,
+          "rank": 2,
           "sources": [
             "阿里云百炼.md",
-            "阿里云百炼.md",
-            "aifriends_guide.md"
+            "aifriends_guide.md",
+            "阿里云百炼.md"
           ]
         },
         {
@@ -1170,6 +1163,7 @@
           "hit": true,
           "rank": 1,
           "sources": [
+            "aifriends_guide.md",
             "aifriends_guide.md",
             "aifriends_guide.md"
           ]
@@ -1208,7 +1202,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -1250,7 +1243,6 @@
           "rank": 1,
           "sources": [
             "aifriends_guide.md",
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -1270,7 +1262,6 @@
           "hit": true,
           "rank": 1,
           "sources": [
-            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
@@ -1316,8 +1307,10 @@
         {
           "id": "neg_01",
           "category": "negative",
-          "rejected": true,
-          "false_passages": []
+          "rejected": false,
+          "false_passages": [
+            "aifriends_guide.md"
+          ]
         },
         {
           "id": "neg_02",
@@ -1336,8 +1329,6 @@
           "category": "negative",
           "rejected": false,
           "false_passages": [
-            "阿里云百炼.md",
-            "阿里云百炼.md",
             "阿里云百炼.md"
           ]
         },
@@ -1356,10 +1347,8 @@
         {
           "id": "neg_07",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_08",
@@ -1370,10 +1359,8 @@
         {
           "id": "neg_09",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_10",
@@ -1388,43 +1375,34 @@
           "category": "negative",
           "rejected": false,
           "false_passages": [
+            "aifriends_guide.md",
+            "aifriends_guide.md",
             "aifriends_guide.md"
           ]
         },
         {
           "id": "neg_12",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md",
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_13",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "阿里云百炼.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_14",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "阿里云百炼.md",
-            "阿里云百炼.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_15",
           "category": "negative",
-          "rejected": false,
-          "false_passages": [
-            "aifriends_guide.md",
-            "aifriends_guide.md"
-          ]
+          "rejected": true,
+          "false_passages": []
         },
         {
           "id": "neg_16",

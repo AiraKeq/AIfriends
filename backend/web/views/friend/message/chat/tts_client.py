@@ -37,6 +37,15 @@ def model_for_voice(voice_id: str) -> str:
     return DASHSCOPE_TTS_MODEL
 
 
+def should_flush_tts_chunk(buffer: str, *, first_chunk: bool = False) -> bool:
+    """判断流式文本缓冲是否应推送给 TTS；首句达短句逗号停顿即发包以降低首音延迟。"""
+    if not buffer:
+        return False
+    if len(buffer) >= 48 or any(ch in buffer for ch in '。！？!?\n'):
+        return True
+    return first_chunk and len(buffer) >= 8 and any(ch in buffer for ch in '，、；：,')
+
+
 def dashscope_run_task_payload(task_id: str, model: str, voice_id: str) -> dict:
     return {
         'header': {'action': 'run-task', 'task_id': task_id, 'streaming': 'duplex'},

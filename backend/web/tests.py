@@ -1236,7 +1236,7 @@ class HybridRetrieverTests(TestCase):
         empty = hybrid_retrieve('今天上海天气预报', vector_db=unrelated_vdb, k=3, mode='hybrid', bm25_index=bm25)
         self.assertEqual(empty, [])
 
-        # 多词纯技术参数（如 24000Hz PCM）：中文向量距离 1.51 略高于普通上限 1.45，仍由双英文词精确命中拉回
+        # 多词纯技术参数（如 24000Hz PCM）：中文向量距离 1.51 略高于普通上限 1.35，仍由双英文词精确命中拉回
         ascii_param_vdb = SimpleNamespace(
             similarity_search_with_score=lambda query, k=12: [
                 (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section}), 1.51),
@@ -1245,6 +1245,63 @@ class HybridRetrieverTests(TestCase):
         ascii_hits = hybrid_retrieve('24000Hz PCM', vector_db=ascii_param_vdb, k=3, mode='hybrid', bm25_index=bm25)
         self.assertGreaterEqual(len(ascii_hits), 1)
         self.assertIn('24000Hz PCM', ascii_hits[0]['content'])
+
+    def test_hybrid_gate_rejects_compound_inflation_and_unmatched_ascii_noise(self):
+        from types import SimpleNamespace
+        from langchain_core.documents import Document
+        from web.documents.utils.retriever import BM25Index, ChunkRecord, hybrid_retrieve
+
+        records = [
+            ChunkRecord(
+                source='bailian.md',
+                section='平台简介',
+                content='阿里云百炼是一站式大模型开发平台，提供模型调用、语音合成与向量检索能力。',
+            ),
+            ChunkRecord(
+                source='guide.md',
+                section='账号安全',
+                content='修改密码支持绑定 QQ 邮箱并发送安全验证码校验身份。',
+            ),
+            ChunkRecord(
+                source='extra.md',
+                section='功能说明',
+                content='平台支持登录、会话管理与私信互动。',
+            ),
+        ]
+        bm25 = BM25Index(records)
+
+        # 1. 单个专名“阿里云百炼”的 4 个重叠二元词不得骗过近域负例拒答
+        brand_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=24: [
+                (Document(page_content=records[0].content, metadata={'source': records[0].source, 'section': records[0].section}), 1.02),
+            ]
+        )
+        self.assertEqual(
+            hybrid_retrieve('阿里云百炼香港节点的专线带宽价格是多少', vector_db=brand_vdb, k=3, mode='hybrid', bm25_index=bm25),
+            [],
+        )
+        self.assertEqual(
+            hybrid_retrieve('阿里云百炼香港节点的专线带宽价格是多少', vector_db=None, k=3, mode='bm25', bm25_index=bm25),
+            [],
+        )
+
+        # 2. 查询显式包含目标库完全不存在的英文字母标识（Gmail/Outlook）时，中距离语义/词法不得强行放行
+        email_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=24: [
+                (Document(page_content=records[1].content, metadata={'source': records[1].source, 'section': records[1].section}), 0.78),
+            ]
+        )
+        self.assertEqual(
+            hybrid_retrieve('除了 QQ 邮箱还能绑定 Gmail 或 Outlook 邮箱吗', vector_db=email_vdb, k=3, mode='hybrid', bm25_index=bm25),
+            [],
+        )
+
+        # 3. distance=None（落出向量 top-k）的弱词法候选不得绕过距离安全上限
+        empty_vec_hits = SimpleNamespace(similarity_search_with_score=lambda query, k=24: [])
+        self.assertEqual(
+            hybrid_retrieve('你们支持微信小程序扫码登录吗', vector_db=empty_vec_hits, k=3, mode='hybrid', bm25_index=bm25),
+            [],
+        )
 
     def test_character_scope_isolation_in_hybrid_retrieve(self):
         from types import SimpleNamespace

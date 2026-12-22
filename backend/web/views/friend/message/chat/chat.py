@@ -50,6 +50,7 @@ from web.views.friend.message.chat.tts_client import (
     model_for_voice,
     next_text_chunk,
     run_duplex_pair,
+    should_flush_tts_chunk,
     stream_dashscope_tts,
     stream_deepseek_tts,
     wait_tts_started,
@@ -176,18 +177,20 @@ class MessageChatView(APIView):
             try:
                 run.check()
                 buffer = ''
+                first_tts_sent = False
                 parser = EmotionPrefixParser()
                 opener_guard = ChatOpenerGuard(self_aliases=getattr(run, 'self_aliases', ()) or ())
                 safety_guard = UnsafeOutputStreamGuard()
 
                 def emit_clean(text: str):
-                    nonlocal buffer
+                    nonlocal buffer, first_tts_sent
                     if not text:
                         return
                     buffer += text
-                    if len(buffer) >= 48 or any(c in buffer for c in '。！？!?\n'):
+                    if should_flush_tts_chunk(buffer, first_chunk=not first_tts_sent):
                         text_q.put(buffer)
                         buffer = ''
+                        first_tts_sent = True
                     out_q.put({'content': text})
 
                 for event in iter_chat_events(app, inputs, config):

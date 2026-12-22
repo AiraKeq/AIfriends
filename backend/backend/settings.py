@@ -296,8 +296,6 @@ SIMPLE_JWT = {
     # refresh_token 视图里的短期 grace cache 兜底（单 worker 进程内）。
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
-    # 让 /auth/refresh/ 的响应也带用户信息，前端刷新后不必再查一次
-    'TOKEN_OBTAIN_SERIALIZER': 'web.serializers.LoginSerializer',
     'AUTH_HEADER_TYPES': ('Bearer',),
     'USER_ID_FIELD': 'id',
     'USER_ID_CLAIM': 'user_id',

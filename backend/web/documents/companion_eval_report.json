@@ -1,0 +1,39 @@
+{
+  "methodology": "离线确定性基线：面向五层提示词、意图路由、流式/草案门禁与30轮记忆上下文编排的自动化评测，不代表真实大模型人工盲评自然度。",
+  "prompt_layering": {
+    "style_mode_dispatch_ok": true,
+    "layer_order_pass": "2/2",
+    "prefix_cache_invariance": "10/10",
+    "prefix_cache_invariance_rate": 1.0
+  },
+  "turn_routing": {
+    "total_cases": 24,
+    "correct": 24,
+    "accuracy": 1.0,
+    "casual_recall": "12/12",
+    "casual_precision": "12/12",
+    "tool_task_recall": "12/12",
+    "misses": []
+  },
+  "style_and_guards": {
+    "defect_interception": "12/12",
+    "normal_preservation": "8/8",
+    "overall_pass": "20/20",
+    "pass_rate": 1.0
+  },
+  "long_horizon_retention": {
+    "simulated_turns": 30,
+    "retained_human_messages": 14,
+    "checks": {
+      "persona_preserved_at_turn_30": true,
+      "authorized_memory_preserved": true,
+      "session_summary_preserved": true,
+      "persona_priming_anchored": true,
+      "sliding_window_bounded": true,
+      "token_budget_respected": true,
+      "tool_pair_intact": true
+    },
+    "pass_count": "7/7",
+    "pass_rate": 1.0
+  }
+}

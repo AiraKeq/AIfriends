@@ -12,11 +12,12 @@ TABLE_NAME = 'my_knowledge_base'
 # L2 向量距离阈值（越小越相关；多文档扩展后经评测集校准：0.85 兼顾语义召回与无关拒答）
 KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '0.85'))
 # 仅靠 BM25 召回时的语义距离安全上限，防止完全无关话题因偶然重叠词误命中
-KB_HYBRID_MAX_DISTANCE = float(os.getenv('KB_HYBRID_MAX_DISTANCE', '1.45'))
+KB_HYBRID_MAX_DISTANCE = float(os.getenv('KB_HYBRID_MAX_DISTANCE', '1.35'))
 # 多词英文/数字技术标识（如 24000Hz PCM）精确命中时，适当放宽中文向量距离上限
 KB_HYBRID_EXACT_ASCII_MAX_DISTANCE = float(os.getenv('KB_HYBRID_EXACT_ASCII_MAX_DISTANCE', '1.65'))
 # BM25 最低置信分数与强命中分数
 KB_BM25_MIN_SCORE = float(os.getenv('KB_BM25_MIN_SCORE', '2.8'))
+KB_BM25_CJK_MIN_SCORE = float(os.getenv('KB_BM25_CJK_MIN_SCORE', '3.6'))
 KB_BM25_STRONG_SCORE = float(os.getenv('KB_BM25_STRONG_SCORE', '4.5'))
 # RRF（Reciprocal Rank Fusion）平滑常数与权重
 KB_RRF_K = int(os.getenv('KB_RRF_K', '60'))
@@ -256,8 +257,61 @@ def clear_retrieval_caches():
         _STORE_CACHE.clear()
 
 
-def _count_ascii_identifier_matches(matched_tokens: list[str]) -> int:
+def _count_ascii_identifier_matches(matched_tokens: list[str] | set[str]) -> int:
     return sum(1 for tok in matched_tokens if any(ch.isascii() and ch.isalnum() for ch in tok) and len(tok) >= 2)
+
+
+def _extract_ascii_query_groups(query: str) -> list[set[str]]:
+    """提取查询中的英文/数字标识符词族，避免多个非停用技术词完全未命中时仍强行召回。"""
+    lowered = (query or '').lower()
+    groups: list[set[str]] = []
+    for match in _ASCII_TOKEN_RE.finditer(lowered):
+        tok = match.group(0).strip('._:/-')
+        if not tok or tok in _ASCII_STOPWORDS or len(tok) < 2:
+            continue
+        grp = {tok}
+        parts = [p for p in re.split(r'[._:/-]+', tok) if len(p) >= 2 and p not in _ASCII_STOPWORDS]
+        if len(parts) > 1:
+            grp.update(parts)
+        groups.append(grp)
+    return groups
+
+
+def _count_matched_concept_clusters(query: str, matched_tokens: list[str] | set[str]) -> tuple[int, float]:
+    """统计查询中被命中的独立概念簇数量与概念覆盖率，防止连续专名二元切片重叠虚高得分。"""
+    matched_set = set(matched_tokens)
+    lowered = (query or '').lower()
+    clusters = 0
+    total_units = 0
+
+    for grp in _extract_ascii_query_groups(query):
+        total_units += 1
+        if grp & matched_set:
+            clusters += 1
+
+    cleaned_cjk = _CJK_STOP_RE.sub(' ', lowered)
+    for run_match in _CJK_RUN_RE.finditer(cleaned_cjk):
+        run = run_match.group(0)
+        if len(run) == 1:
+            total_units += 1
+            if run in matched_set:
+                clusters += 1
+            continue
+        spans = []
+        for i in range(len(run) - 1):
+            if run[i:i + 2] in matched_set:
+                spans.append((i, i + 2))
+        merged = []
+        for start, end in spans:
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        clusters += sum(max(1, (end - start) // 3) for start, end in merged)
+        total_units += max(1, (len(run) + 1) // 2)
+
+    coverage = clusters / max(total_units, 1)
+    return clusters, coverage
 
 
 def _passes_relevance_gate(
@@ -270,25 +324,55 @@ def _passes_relevance_gate(
     bm25_strong_score: float,
     hybrid_max_distance: float,
     hybrid_exact_ascii_max_distance: float,
+    *,
+    query: str = '',
+    doc_text: str = '',
 ) -> bool:
     if mode == 'vector':
         return distance is not None and distance <= distance_threshold
-    if mode == 'bm25':
-        return bm25_score >= bm25_min_score and len(matched_tokens) >= 1
 
-    # hybrid: 满足强语义阈值，或满足关键词阈值且未被语义距离否决
+    q_ascii_groups = _extract_ascii_query_groups(query) if query else []
+    matched_set = set(matched_tokens)
+    ascii_hits = _count_ascii_identifier_matches(matched_set)
+    clusters, coverage = _count_matched_concept_clusters(query, matched_set) if query else (len(matched_set), 1.0)
+    ascii_grp_cov = (sum(1 for g in q_ascii_groups if g & matched_set) / len(q_ascii_groups)) if q_ascii_groups else 1.0
+
+    if mode == 'bm25':
+        if bm25_min_score <= 0:
+            return bm25_score >= bm25_min_score and len(matched_tokens) >= 1
+        has_ascii = ascii_hits >= 1 and bm25_score >= bm25_min_score
+        cjk_min = max(bm25_min_score, min(bm25_strong_score, KB_BM25_CJK_MIN_SCORE))
+        has_cjk = bm25_score >= cjk_min and (not query or clusters >= 2 or coverage >= 0.6)
+        return (has_ascii or has_cjk) and ascii_grp_cov >= 0.5
+
+    # hybrid: 强语义命中（中距离带校验查询中显式英文字母标识），或关键词命中且未被语义/概念簇门禁否决
     if distance is not None and distance <= distance_threshold:
+        if query and q_ascii_groups and distance > 0.65 and doc_text:
+            doc_tokens = set(tokenize_mixed(doc_text))
+            doc_ascii_cov = sum(1 for g in q_ascii_groups if g & doc_tokens) / len(q_ascii_groups)
+            if doc_ascii_cov < 0.6:
+                return False
         return True
+
     if bm25_score >= bm25_min_score:
-        ascii_hits = _count_ascii_identifier_matches(matched_tokens)
-        has_enough_signal = (
-            ascii_hits >= 1
-            or len(matched_tokens) >= 2
-            or bm25_score >= bm25_strong_score
-        )
         max_dist = hybrid_exact_ascii_max_distance if ascii_hits >= 2 else hybrid_max_distance
-        if has_enough_signal and (distance is None or distance <= max_dist):
-            return True
+        if bm25_min_score <= 0:
+            return len(matched_tokens) >= 1 and (distance is None or distance <= max_dist)
+        has_ascii = ascii_hits >= 1 and (len(q_ascii_groups) <= 1 or ascii_grp_cov >= 0.5)
+        cjk_min = max(bm25_min_score, min(bm25_strong_score, KB_BM25_CJK_MIN_SCORE))
+        cjk_strong = bm25_score >= bm25_strong_score or (
+            bm25_score >= cjk_min and distance is not None and distance <= 1.05
+        )
+        has_cjk = (
+            cjk_strong
+            and (not query or clusters >= 2 or coverage >= 0.6)
+            and ascii_grp_cov >= 0.5
+        )
+        if not (has_ascii or has_cjk):
+            return False
+        if distance is not None:
+            return distance <= max_dist
+        return bm25_score >= bm25_strong_score * 1.5 and (ascii_hits >= 2 or clusters >= 3)
     return False
 
 
@@ -381,13 +465,14 @@ def hybrid_retrieve(
     scopes_set = {str(s) for s in allowed_scopes if str(s)} if allowed_scopes else None
 
     fetch_k = max(k * 4, 12)
+    vec_fetch_k = max(fetch_k, 24) if mode == 'hybrid' else fetch_k
     candidates: dict[tuple[str, str, str, str, str], dict] = {}
 
     if mode in ('hybrid', 'vector') and vector_db is not None:
-        vec_results = _search_vector_candidates(vector_db, query, fetch_k, scopes_set, published_versions)
+        vec_results = _search_vector_candidates(vector_db, query, vec_fetch_k, scopes_set, published_versions)
         if preferred_scope is not None and scopes_set and str(preferred_scope) in scopes_set:
             # 各自召回，防止全局资料占满候选集后角色资料根本没进入优先级排序。
-            vec_results += _search_vector_candidates(vector_db, query, fetch_k, {str(preferred_scope)}, published_versions)
+            vec_results += _search_vector_candidates(vector_db, query, vec_fetch_k, {str(preferred_scope)}, published_versions)
         for rank, (doc, score) in enumerate(vec_results, start=1):
             if score is None:
                 continue
@@ -471,6 +556,8 @@ def hybrid_retrieve(
             bm25_strong_score=bm25_strong,
             hybrid_max_distance=hyb_max_dist,
             hybrid_exact_ascii_max_distance=hyb_exact_ascii_max_dist,
+            query=query,
+            doc_text=f"{entry.get('section', '')}\n{entry.get('content', '')}",
         ):
             continue
 

@@ -361,3 +361,15 @@ class SinglePassMindAndDedupeTests(TestCase):
             g_third.flush(),
         ]
         self.assertEqual(''.join(third_out), '今天啊，我刚睡醒，准备出门逛逛。')
+
+    def test_first_tts_chunk_flushes_on_meaningful_comma_pause_only_for_first_packet(self):
+        from web.views.friend.message.chat.tts_client import should_flush_tts_chunk
+
+        # 过短寒暄如“嗯，”不单独切段，保证首音韵律自然
+        self.assertFalse(should_flush_tts_chunk('嗯，', first_chunk=True))
+        self.assertFalse(should_flush_tts_chunk('今天好累', first_chunk=True))
+        # 首段满 8 字遇逗号停顿即提早发包给 TTS，减少等待句末句号的延迟
+        self.assertTrue(should_flush_tts_chunk('今天实在太累了，', first_chunk=True))
+        # 后续分片恢复整句 / 48 字聚合策略，仅遇终结标点或满长才切段
+        self.assertFalse(should_flush_tts_chunk('先躺下来歇一会儿吧，', first_chunk=False))
+        self.assertTrue(should_flush_tts_chunk('先躺下来歇一会儿吧。', first_chunk=False))

@@ -28,7 +28,7 @@ class EndpointThrottle(BaseThrottle):
         user = str(request.user.pk) if request.user and request.user.is_authenticated else None
         ip = client_ip(request)
         scopes = [('user' if user else 'anon', user or ip)]
-        if path in ('/api/auth/login/', '/api/user/account/login/'):
+        if path == '/api/user/account/login/':
             data = request.data if isinstance(request.data, dict) else {}
             account = str(data.get('username') or '').strip().casefold()
             scopes += [('login_ip', ip), ('login_account', hashlib.sha256(account.encode()).hexdigest())]
@@ -44,9 +44,10 @@ class EndpointThrottle(BaseThrottle):
             scopes += [('dm_lookup_ip', ip)] + ([('dm_lookup_user', user)] if user else [])
         elif path == '/api/user/qq_binding/code/':
             scopes += [('bind_code_ip', ip)] + ([('bind_code_user', user)] if user else [])
-        elif (path.startswith('/api/friend/message/chat/') and not path.endswith('/cancel/')) or path == '/api/bot/chat/' or (
-            path.startswith('/api/conversations/') and request.method == 'POST'
-        ) or path == '/api/bot/chat/resume/':
+        elif (path.startswith('/api/friend/message/chat/') and not path.endswith('/cancel/')) or path in (
+            '/api/bot/chat/',
+            '/api/bot/chat/resume/',
+        ):
             scopes += [('chat_ip', ip), ('chat_user', user or ip)]
         elif '/asr/' in path or '/voice/custom/' in path:
             scopes += [('voice_ip', ip), ('voice_user', user or ip)]

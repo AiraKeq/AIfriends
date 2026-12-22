@@ -921,3 +921,13 @@ class LayeredPromptTests(TestCase):
         self.assertIn('这么晚还没吃', companion_joined)
         self.assertIn('【人设口吻保真】', companion_joined)
         self.assertIn('保留角色平时的熟人口气', companion_joined)
+
+    def test_companion_offline_benchmark_suite_passes_all_invariants(self):
+        from web.documents.utils.evaluate_companion import run_companion_benchmark
+
+        report = run_companion_benchmark()
+        self.assertTrue(report['prompt_layering']['style_mode_dispatch_ok'])
+        self.assertEqual(report['prompt_layering']['prefix_cache_invariance_rate'], 1.0)
+        self.assertEqual(report['turn_routing']['accuracy'], 1.0, report['turn_routing']['misses'])
+        self.assertEqual(report['style_and_guards']['pass_rate'], 1.0)
+        self.assertEqual(report['long_horizon_retention']['pass_rate'], 1.0)
