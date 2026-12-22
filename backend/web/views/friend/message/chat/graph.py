@@ -47,6 +47,7 @@ from web.views.friend.message.chat.inference_context import (
     turn_trace_snapshot,
 )
 from web.views.friend.message.chat.model_factory import build_chat_clients, env_first as _env
+from web.views.friend.message.chat.router import decide_turn_route, evaluate_turn_compliance
 from web.views.friend.message.chat.tools import (
     InvalidToolArguments,
     build_agent_tools,
@@ -59,7 +60,7 @@ MAX_TOOL_ROUNDS = int(os.getenv('MAX_TOOL_ROUNDS', '6'))
 RECURSION_LIMIT = MAX_TOOL_ROUNDS * 2 + 8
 KB_DISTANCE_THRESHOLD = float(os.getenv('KB_DISTANCE_THRESHOLD', '0.85'))
 CHAT_HISTORY_WINDOW_TURNS = int(os.getenv('CHAT_HISTORY_WINDOW_TURNS', '12'))
-CHAT_INPUT_TOKEN_BUDGET = max(1024, int(os.getenv('CHAT_INPUT_TOKEN_BUDGET', '24000')))
+CHAT_INPUT_TOKEN_BUDGET = max(1024, int(os.getenv('CHAT_INPUT_TOKEN_BUDGET', '36000')))
 CHAT_OUTPUT_TOKEN_LIMIT = max(1, int(os.getenv('CHAT_OUTPUT_TOKEN_LIMIT', '2048')))
 CHAT_TOOL_SCHEMA_RESERVE = max(0, int(os.getenv('CHAT_TOOL_SCHEMA_RESERVE', '2048')))
 
@@ -149,6 +150,15 @@ class AgentState(TypedDict):
     turn_id: str
     kb_references: list[dict]
     kb_snippets: list[dict]
+    task_route: str | None
+    task_route_reason: str | None
+    web_searched_this_turn: bool | None
+    web_followup_ttl: int | None
+    web_pending_query: str | None
+    web_followup_turn: bool | None
+    compliance_retried: bool | None
+    compliance_retry_needed: bool | None
+    compliance_retry_reason: str | None
     voice_emotion_enabled: bool | None
     mind_monologue_enabled: bool | None
     temporal_hint: str | None
@@ -228,7 +238,8 @@ class ChatGraph:
             except Exception:
                 pass
 
-        def model_call(state: AgentState) -> dict:
+        def route_turn(state: AgentState) -> dict:
+            """前置 LangGraph 安全门禁与任务编排节点：确定性拦截违规输入或划分闲聊/工具通道。"""
             check_chat_run()
             state_messages = state.get('messages')
             latest_user_text = extract_latest_human_text(state_messages)
@@ -241,16 +252,61 @@ class ChatGraph:
                     )
             if blocked:
                 return {
+                    'task_route': 'safety_block',
+                    'task_route_reason': block_reason or 'unsafe',
+                    'web_followup_turn': False,
+                    'web_followup_ttl': 0,
+                    'web_pending_query': None,
+                    'compliance_retried': False,
+                    'compliance_retry_needed': False,
+                    'compliance_retry_reason': None,
                     'messages': [
                         AIMessage(
                             content=pick_refusal_text(block_reason, latest_user_text),
                             additional_kwargs={'deterministic': True, 'reason': block_reason},
                         )
-                    ]
+                    ],
                 }
+
             _friend_obj, char_obj, style_mode = resolve_state_context(state)
-            use_casual_plain = companion_uses_plain_chat(
-                state, char_obj, style_mode, single_pass_tools=clients.single_pass_tools
+            decision = decide_turn_route(
+                state,
+                char_obj,
+                style_mode,
+                single_pass_tools=clients.single_pass_tools,
+            )
+            print(f'[agent] 编排路由 -> {decision.route} (原因={decision.reason}, web_followup={decision.web_followup_turn})')
+            return {
+                'task_route': decision.route,
+                'task_route_reason': decision.reason,
+                'web_followup_turn': decision.web_followup_turn,
+                'compliance_retried': False,
+                'compliance_retry_needed': False,
+                'compliance_retry_reason': None,
+            }
+
+        def route_after_turn(state: AgentState) -> str:
+            return 'finish' if state.get('task_route') == 'safety_block' else 'agent'
+
+        def model_call(state: AgentState) -> dict:
+            check_chat_run()
+            _friend_obj, char_obj, style_mode = resolve_state_context(state)
+            active_route = state.get('task_route')
+            if not active_route:
+                decision = decide_turn_route(
+                    state,
+                    char_obj,
+                    style_mode,
+                    single_pass_tools=clients.single_pass_tools,
+                )
+                active_route = decision.route
+            use_casual_plain = (
+                active_route == 'casual_plain'
+                and not state.get('compliance_retried')
+                and not state.get('kb_searched_this_turn')
+                and not state.get('web_searched_this_turn')
+                and (state.get('steps') or 0) == 0
+                and not state.get('answer_ready')
             )
             if use_casual_plain:
                 instruction = None
@@ -260,7 +316,9 @@ class ChatGraph:
                     '请直接基于已有工具结果以当前角色身份回答用户，并遵守知识库证据与来源规范。'
                     if state.get('kb_searched_this_turn')
                     else (
-                        '如需查询准确时间、检索知识库或登记待确认记忆，请直接发出工具调用且正文与标签完全留空'
+                        '如需查询准确时间（get_time）、检索本地知识库（search_knowledge_base）、'
+                        '调用 search_web 实时联网搜索（问外部公开事实/新版本/用户要求上网搜时优先调用，绝不要声称不支持或做不到联网搜索），'
+                        '或登记待确认记忆（save_memory），请直接发出工具调用且正文与标签完全留空'
                         '（绝不在调用前写开场白或试探性回答）；无需调用工具时，直接以当前角色身份自然回复用户。'
                     )
                 )
@@ -274,12 +332,24 @@ class ChatGraph:
             try:
                 invoke_messages = inference_view(state, instruction=instruction, casual_plain=use_casual_plain)
             except ContextBudgetExceeded:
-                return {'messages': [context_limit_answer()]}
+                return {'messages': [context_limit_answer()], 'compliance_retry_needed': False}
 
+            recent_search_in_history = any(
+                isinstance(m, AIMessage)
+                and any(call.get('name') == 'search_web' for call in (getattr(m, 'tool_calls', None) or []))
+                for m in (state.get('messages') or [])[-8:]
+            )
             defer_first_pass_stream = (
                 clients.single_pass_tools
-                and style_mode == 'advisor'
+                and (state.get('steps') or 0) == 0
                 and not state.get('kb_searched_this_turn')
+                and not state.get('web_searched_this_turn')
+                and not state.get('compliance_retried')
+                and (
+                    style_mode == 'advisor'
+                    or bool(state.get('web_followup_turn'))
+                    or recent_search_in_history
+                )
             )
             writer = None if defer_first_pass_stream else (get_stream_writer() if clients.single_pass_tools else None)
             if use_casual_plain:
@@ -290,6 +360,13 @@ class ChatGraph:
                 active_llm = clients.llm_with_tools
 
             res = invoke_chat_model(active_llm, invoke_messages, writer=writer)
+            violation = evaluate_turn_compliance(state, res) if defer_first_pass_stream else ''
+            if violation and (state.get('steps') or 0) < MAX_TOOL_ROUNDS:
+                print(f'[agent] 合规门拦截 -> 触发纠偏重试 (reason={violation}, route={active_route})')
+                return {
+                    'compliance_retry_needed': True,
+                    'compliance_retry_reason': violation,
+                }
             if state.get('kb_status') == 'partial_error' and not res.tool_calls:
                 note = '部分问题的资料检索暂时失败，该部分无法确认，请稍后再试。'
                 if isinstance(res.content, str) and note not in res.content:
@@ -297,10 +374,19 @@ class ChatGraph:
                         writer({'content': '\n\n' + note})
                     res = res.model_copy(update={'content': f'{res.content.rstrip()}\n\n{note}'})
             res, mind = finalize_reply(state, res)
-            out = {'messages': [res]}
+            out = {'messages': [res], 'compliance_retry_needed': False}
             if mind is not None:
                 out['affective_state'] = mind
             return out
+
+        def guard_retry(state: AgentState) -> dict:
+            """合规门纠偏节点：强制升级为 tool_task 并标记已纠偏，禁止无工具伪造检索。"""
+            return {
+                'task_route': 'tool_task',
+                'task_route_reason': 'compliance_escalation',
+                'compliance_retried': True,
+                'compliance_retry_needed': False,
+            }
 
         def answer(state: AgentState) -> dict:
             try:
@@ -398,6 +484,9 @@ class ChatGraph:
             }
 
         def should_continue(state: AgentState) -> str:
+            if state.get('compliance_retry_needed'):
+                print(f'[agent] 路由 -> guard_retry（合规拦截：{state.get("compliance_retry_reason")}）')
+                return 'guard_retry'
             last_message = state['messages'][-1]
             has_tools = bool(getattr(last_message, 'tool_calls', None))
             steps = state.get('steps', 0)
@@ -449,6 +538,13 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'web_searched_this_turn': False,
+                'web_followup_ttl': 0,
+                'web_pending_query': None,
+                'web_followup_turn': False,
+                'compliance_retried': False,
+                'compliance_retry_needed': False,
+                'compliance_retry_reason': None,
                 'tool_history': [],
                 'last_turn_trace': turn_trace_snapshot(state),
             }
@@ -468,12 +564,21 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'web_searched_this_turn': False,
+                'web_followup_ttl': 0,
+                'web_pending_query': None,
+                'web_followup_turn': False,
+                'compliance_retried': False,
+                'compliance_retry_needed': False,
+                'compliance_retry_reason': None,
                 'tool_history': [],
                 'last_turn_trace': turn_trace_snapshot(state, override_status='error'),
             }
 
         def finish_turn(state: AgentState) -> dict:
             keep_pending = bool(state.get('kb_retried')) and bool(state.get('kb_searched_this_turn'))
+            keep_web_followup = bool(state.get('web_searched_this_turn')) and state.get('task_route') != 'safety_block'
+            trace = turn_trace_snapshot(state)
             return {
                 'kb_retried': keep_pending,
                 'kb_pending_query': state.get('kb_pending_query') if keep_pending else None,
@@ -483,12 +588,23 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'web_searched_this_turn': False,
+                'web_followup_ttl': 1 if keep_web_followup else 0,
+                'web_pending_query': state.get('web_pending_query') if keep_web_followup else None,
+                'web_followup_turn': False,
+                'task_route': None,
+                'task_route_reason': None,
+                'compliance_retried': False,
+                'compliance_retry_needed': False,
+                'compliance_retry_reason': None,
                 'tool_history': [],
-                'last_turn_trace': turn_trace_snapshot(state),
+                'last_turn_trace': trace,
             }
 
         graph = StateGraph(AgentState)
+        graph.add_node('route_turn', route_turn)
         graph.add_node('agent', model_call)
+        graph.add_node('guard_retry', guard_retry)
         graph.add_node('answer', answer)
         graph.add_node('tools', run_tools)
         graph.add_node('fallback', fallback)
@@ -498,12 +614,18 @@ class ChatGraph:
         graph.add_node('write_memory', write_memory)
         graph.add_node('reject', reject)
 
-        graph.add_edge(START, 'agent')
+        graph.add_edge(START, 'route_turn')
+        graph.add_conditional_edges(
+            'route_turn',
+            route_after_turn,
+            {'finish': 'finish_turn', 'agent': 'agent'},
+        )
         graph.add_conditional_edges(
             'agent',
             should_continue,
-            {'tools': 'tools', 'fallback': 'fallback', 'end': 'finish_turn'},
+            {'guard_retry': 'guard_retry', 'tools': 'tools', 'fallback': 'fallback', 'end': 'finish_turn'},
         )
+        graph.add_edge('guard_retry', 'agent')
         graph.add_conditional_edges(
             'tools',
             next_after_tools,

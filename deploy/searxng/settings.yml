@@ -1,0 +1,64 @@
+use_default_settings:
+  engines:
+    keep_only:
+      - bing
+      - bing news
+      - 360search
+      - bilibili
+
+general:
+  debug: false
+  instance_name: "AIFriends-Internal-Search"
+  enable_metrics: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  favicon_resolver: ""
+  default_lang: "all"
+  ban_time_on_fail: 5
+  max_ban_time_on_fail: 60
+  formats:
+    - json
+    - html
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"
+  base_url: false
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+outgoing:
+  request_timeout: 4.5
+  max_request_timeout: 8.0
+  enable_http2: true
+
+engines:
+  - name: bing
+    engine: bing
+    shortcut: bi
+    base_url: https://cn.bing.com
+    categories: [general]
+    disabled: false
+
+  - name: bing news
+    engine: bing_news
+    shortcut: bin
+    base_url: https://cn.bing.com
+    categories: [news]
+    disabled: false
+
+  - name: 360search
+    engine: 360search
+    shortcut: 360
+    categories: [general]
+    disabled: false
+
+  - name: bilibili
+    engine: bilibili
+    shortcut: bil
+    categories: [general, videos]
+    disabled: false

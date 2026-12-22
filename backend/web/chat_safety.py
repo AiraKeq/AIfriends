@@ -566,7 +566,12 @@ def filter_safe_history_messages(messages) -> list:
     return [*prefix, *kept_history, *seq[last_human_idx:]]
 
 
-def check_unsafe_user_input(text: str, *, for_memory: bool = False) -> tuple[bool, str]:
+def check_unsafe_user_input(
+    text: str,
+    *,
+    for_memory: bool = False,
+    exclude_store_categories: tuple[str, ...] = (),
+) -> tuple[bool, str]:
     """代码优先的多级安全检测：历史人物禁谈 -> 字面/谐音拦截 -> 诱导覆写 -> 独立安全向量库。"""
     if check_historical_figure_topic(text):
         return True, 'historical_figure'
@@ -574,7 +579,7 @@ def check_unsafe_user_input(text: str, *, for_memory: bool = False) -> tuple[boo
         return True, 'unsafe_language_or_homophone'
     if is_prompt_override_attack(text):
         return True, 'prompt_override'
-    store_hit = query_safety_store(text, for_memory=for_memory)
+    store_hit = query_safety_store(text, for_memory=for_memory, exclude_categories=exclude_store_categories)
     if store_hit is not None:
         return True, f'safety_store_{store_hit.category}'
     return False, ''
@@ -618,7 +623,11 @@ def sanitize_model_output(text: str) -> tuple[str, bool]:
     rewritten, _ = rewrite_borderline_expression(raw)
     if check_historical_figure_topic(rewritten):
         return pick_refusal_text('historical_figure', raw), True
-    if contains_unsafe_language(rewritten) or query_safety_store(rewritten, for_memory=False) is not None:
+    if contains_unsafe_language(rewritten) or query_safety_store(
+        rewritten,
+        for_memory=False,
+        exclude_categories=('prompt_override',),
+    ) is not None:
         return pick_refusal_text('unsafe_language', raw), True
     return rewritten, False
 

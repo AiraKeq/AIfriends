@@ -702,7 +702,7 @@ class LayeredPromptTests(TestCase):
                     'forbidden': ['别喊大肥鱼'],
                     'examples': [
                         {'user': '晚上干嘛', 'assistant': '我还在池边发呆呢，我今晚也正愁去哪找点好吃的'},
-                        {'user': '吃饭', 'assistant': '我才刚把尾巴甩干，你今晚自己下厨还是出去吃呀？'},
+                        {'user': '吃饭', 'assistant': '我才刚把尾巴甩干，你也快去煮碗热面吧，别拿冷的凑合，好不好？'},
                     ],
                 },
             }, ensure_ascii=False))
@@ -782,3 +782,142 @@ class LayeredPromptTests(TestCase):
         )
         self.assertEqual(plan_neg['persona_spec']['style_mode'], 'companion')
         self.assertTrue(any('完全禁止' in c.get('adjusted', '') for c in plan_neg['modifications']))
+
+        # 6. 规划师消息模板应包含昔涟款六段式蓝本锚点与事实硬规则
+        planner_msgs = persona_generator._build_planner_messages(
+            clean_name='测试角色',
+            style_mode='companion',
+            style_hint='日常陪伴/熟人聊天型',
+            clean_profile='爱摸鱼但护短的朋友',
+            clean_user_prompt='',
+            research={'found': False, 'query': '测试角色', 'summary': '', 'snippets': []},
+            conflict_note='',
+            current_spec={},
+        )
+        planner_system = planner_msgs[0].content
+        planner_demo = json.loads(planner_msgs[2].content)
+        for anchor in ('【身份与称呼】', '【自称】', '【句法与用词】', '【禁止】', '【硬规则：人设不改事实（优先级最高）】', '【语气样本（参照用，不必逐字复述）】'):
+            self.assertIn(anchor, planner_system)
+            self.assertIn(anchor, planner_demo['suggested_profile'])
+        self.assertIn('直接说', planner_system)
+        self.assertNotIn('80字以内', planner_msgs[3].content)
+        self.assertNotIn('♪', planner_demo['suggested_profile'])
+
+        # 7. 允许“本鱼”作俏皮自称，不拦截为第三人称大名自称
+        benyu_issues = persona_generator.lint_persona_draft(
+            {
+                'examples': [
+                    {'user': '又偷懒了是不是', 'assistant': '哎呀，这事本鱼心里可清楚着呢，才不是偷懒呀'},
+                    {'user': '晚上吃啥', 'assistant': '我刚还在琢磨要不要去煮锅热面呢，你呢'},
+                ]
+            },
+            style_mode='companion',
+            name='大肥鱼',
+            research={'found': True, 'habits': {'self_reference': '本鱼'}},
+        )
+        self.assertEqual(benyu_issues, [])
+
+        # 8. 省略号后双主语清洗 & “别演了/直接说”代码级直白模式切换
+        from web.views.friend.message.chat.voice_emotion import strip_stacked_self_subject
+        self.assertEqual(
+            strip_stacked_self_subject('……我大肥鱼刚睡醒，……鲸鱼娘刚忙完', ('大肥鱼', '鲸鱼娘')),
+            '……我刚睡醒，……我刚忙完',
+        )
+        direct_msgs = build_inference_messages(
+            {
+                'messages': [HumanMessage('你好'), AIMessage('嗨'), HumanMessage('别演了，直接说今天几点开会')],
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        self.assertIn('【直接回答模式】', direct_msgs[0].content)
+        self.assertNotIn('【极简隐式心智协议】', direct_msgs[0].content)
+        self.assertFalse(any(isinstance(m, AIMessage) and '我才刚把尾巴甩干' in m.content for m in direct_msgs))
+
+        # 9. 拦截日常陪伴示范中的“是……还是……”二选一问卷与“比……强”说教句式，同时放行普通陈述句里的“还是”
+        ab_issues = persona_generator.lint_persona_draft(
+            {
+                'examples': [
+                    {'user': '你好', 'assistant': '今天过来是有事，还是纯来晃悠的？'},
+                    {'user': '有点困', 'assistant': '我还是先去洗把脸清醒一下，待会儿再陪你聊。'},
+                    {'user': '不想动', 'assistant': '出去走两圈总比干坐着强呀'},
+                ]
+            },
+            style_mode='companion',
+            name='大肥鱼',
+        )
+        self.assertTrue(any('二选一问卷式问句' in item for item in ab_issues))
+        self.assertEqual(sum(1 for item in ab_issues if '二选一问卷式问句' in item), 1)
+        self.assertTrue(any('比……强' in item for item in ab_issues))
+
+    def test_advisor_uses_high_density_rag_and_avoids_casual_time_smalltalk(self):
+        import json
+        from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+        from web.views.friend.message.chat.grounding import with_grounding_rules
+        from web.views.friend.message.chat.inference_context import build_inference_messages
+
+        advisor = Character.objects.create(
+            author=self.profile,
+            name='AIFriends 架构助手',
+            profile='负责讲解 AIFriends 系统架构与工程取舍。',
+            photo='character/photos/default.png',
+            background_image='character/background_image/default.png',
+            persona_spec={
+                'style_mode': 'advisor',
+                'tone': ['直奔重点', '高信息密度'],
+                'forbidden': ['不用开场垫话'],
+            },
+        )
+        advisor_friend = Friend.objects.create(me=self.profile, character=advisor)
+        kb_payload = json.dumps({
+            'status': 'hit',
+            'passages': [{'source': 'arch.md', 'section': '1. RAG', 'content': 'RRF K=60'}],
+        }, ensure_ascii=False)
+        common_msgs = [
+            HumanMessage('混合检索是怎么做的？'),
+            AIMessage(content='', tool_calls=[{'id': 'c1', 'name': 'search_knowledge_base', 'args': {'query': '混合检索'}}]),
+            ToolMessage(content=kb_payload, tool_call_id='c1', name='search_knowledge_base'),
+        ]
+
+        advisor_msgs = build_inference_messages(
+            {
+                'messages': common_msgs,
+                'friend_id': advisor_friend.id,
+                'character_id': advisor.id,
+                'mind_monologue_enabled': True,
+                'temporal_hint': '2026-12-21 22:25（晚上）',
+            },
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        advisor_joined = '\n'.join(m.content for m in advisor_msgs if hasattr(m, 'content'))
+        self.assertIn('不要主动寒暄时间', advisor_joined)
+        self.assertNotIn('这么晚还没吃', advisor_joined)
+        self.assertIn('【高信息密度输出】', advisor_joined)
+        self.assertNotIn('保留角色平时的熟人口气', advisor_joined)
+
+        companion_msgs = build_inference_messages(
+            {
+                'messages': common_msgs,
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': True,
+                'temporal_hint': '2026-12-21 22:25（晚上）',
+            },
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        companion_joined = '\n'.join(m.content for m in companion_msgs if hasattr(m, 'content'))
+        self.assertIn('这么晚还没吃', companion_joined)
+        self.assertIn('【人设口吻保真】', companion_joined)
+        self.assertIn('保留角色平时的熟人口气', companion_joined)

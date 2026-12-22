@@ -17,6 +17,7 @@ import requests
 from web.chat_runtime import provider_request_options
 from web.persona import has_custom_persona_fields, normalize_persona_spec, resolve_style_mode
 from web.views.friend.message.chat.voice_emotion import strip_stacked_self_subject
+from web.web_search import research_via_searxng_and_llm
 
 _DASHSCOPE_COMPAT_URL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
 _BAIDU_BAIKE_API_URL = 'https://baike.baidu.com/api/openapi/BaikeLemmaCardApi'
@@ -97,7 +98,7 @@ def _build_generator_llm(*, timeout: int = 25):
             model=model,
             base_url=base.rstrip('/').removesuffix('/v1'),
             temperature=0.4,
-            num_predict=768,
+            num_predict=1400,
         )
     from langchain_openai import ChatOpenAI
     return ChatOpenAI(
@@ -105,7 +106,7 @@ def _build_generator_llm(*, timeout: int = 25):
         openai_api_key=api_key,
         openai_api_base=base,
         temperature=0.65,
-        max_tokens=900,
+        max_tokens=1600,
         timeout=timeout,
         max_retries=0,
         **provider_request_options(base, model),
@@ -164,7 +165,7 @@ def _search_baidu_baike(name: str) -> dict | None:
     try:
         resp = requests.get(
             _BAIDU_BAIKE_API_URL,
-            params={'scope': '103', 'format': 'json', 'appid': '379020', 'bk_key': query_name, 'bk_length': '450'},
+            params={'scope': '103', 'format': 'json', 'appid': '379020', 'bk_key': query_name, 'bk_length': '1200'},
             headers={'User-Agent': 'Mozilla/5.0 AIFriends-PersonaAgent/1.0'},
             timeout=4,
         )
@@ -178,7 +179,7 @@ def _search_baidu_baike(name: str) -> dict | None:
         abstract = str(data.get('abstract') or '').strip()
         item_url = f'https://baike.baidu.com/item/{quote(title)}/{data["id"]}'
         facts = []
-        for card in (data.get('card') or [])[:5]:
+        for card in (data.get('card') or [])[:8]:
             cname = str(card.get('name') or '').strip()
             vals = card.get('value') or []
             if cname and isinstance(vals, list) and vals:
@@ -391,9 +392,9 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
         }
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_ds = pool.submit(_search_dashscope_web, clean_name, profile)
+        fut_sx = pool.submit(research_via_searxng_and_llm, clean_name, profile)
         fut_bk = pool.submit(_search_baidu_baike, clean_name)
-        ds_res = fut_ds.result()
+        sx_res = fut_sx.result()
         bk_res = fut_bk.result()
 
     channels = []
@@ -404,11 +405,11 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
         channels.append('baike')
         summaries.append(f'【百科词条】{bk_res["summary"]}')
         sources.extend(bk_res.get('sources') or [])
-    if ds_res and ds_res.get('found'):
-        channels.append('dashscope_search')
-        summaries.append(f'【联网检索】{ds_res["summary"]}')
-        sources.extend(ds_res.get('sources') or [])
-        habits = _merge_habits(habits, ds_res.get('habits') or {})
+    if sx_res and sx_res.get('found'):
+        channels.append('searxng')
+        summaries.append(f'【联网检索】{sx_res["summary"]}')
+        sources.extend(sx_res.get('sources') or [])
+        habits = _merge_habits(habits, _normalize_research_habits(sx_res.get('habits') or {}))
 
     if summaries:
         return {
@@ -420,7 +421,7 @@ def research_character_online(name: str, profile: str = '', *, search_client=Non
             'habits': habits,
         }
 
-    searched = (ds_res is not None) or (bk_res is not None)
+    searched = (sx_res is not None) or (bk_res is not None)
     return {
         'searched': searched,
         'found': False,
@@ -499,6 +500,12 @@ _STIFF_SHORT_TOKENS = (
 )
 _GREETING_ONLY_USER_RE = re.compile(r'^(?:你好|嗨|哈喽|在吗|在不在|早|早安|晚安|hello|hi)[啊呀吗嘛呢!！。.\s]*$', re.IGNORECASE)
 _IDENTITY_ASK_USER_RE = re.compile(r'你是谁|你叫(?:啥|什么)|怎么称呼|叫什么名字')
+_BINARY_CHOICE_QUESTION_RE = re.compile(
+    r'(?:^|[，,。\.！!？?\s])[^，。！？\n]{1,14}[，,]?\s*还是\s*[^，。！？\n]{1,14}[？?]'
+)
+_COMPARATIVE_PREACH_RE = re.compile(
+    r'(?:总)?比[^，。！？\n]{1,12}强(?:[吧吗呢呀啊]|得多|多啦|多了)?'
+)
 _CLAUSE_VERB_RE = re.compile(
     r'[是我你在把被让给去来吃喝睡看听想做干忙买拿带喊叫说聊玩写等找帮陪躲溜晃]'
 )
@@ -548,7 +555,7 @@ def _clean_generated_spec(
     return normalized
 
 
-_PRONOUN_SELF_REFERENCES = {'我', '咱', '咱们', '人家', '本小姐', '本大爷', '本王', '老夫', '朕', '在下'}
+_PRONOUN_SELF_REFERENCES = {'我', '咱', '咱们', '人家', '本鱼', '本喵', '本座', '本小姐', '本大爷', '本王', '老夫', '朕', '在下'}
 
 
 def lint_persona_draft(
@@ -592,6 +599,11 @@ def lint_persona_draft(
             if leak in a_txt:
                 issues.append(f'示范 {idx} 串入了通用模板词「{leak}」，请替换为符合角色自身处境的话。')
                 break
+
+        if _BINARY_CHOICE_QUESTION_RE.search(a_txt):
+            issues.append(f'示范 {idx} 使用了“是……还是……”二选一问卷式问句，请改为自然留白、单向确认或顺嘴单点猜一句。')
+        if _COMPARATIVE_PREACH_RE.search(a_txt):
+            issues.append(f'示范 {idx} 使用了“比……强”对比说教句式，请直接说出真实陪伴或具体感受。')
 
         if stacked_aliases:
             if re.search(rf'(?:^|[，,。\.！!？?、\s~～])我\s*(?:{"|".join(re.escape(a) for a in stacked_aliases)})', a_txt):
@@ -714,14 +726,17 @@ def _build_planner_messages(
 ) -> list:
     system_prompt = (
         '你是 AIFriends 的内置角色设定策划助手。你要把网上资料、创作者简介和自定义要求整理成自然好用的角色说话草案。\n'
-        '写入草案时的核心审美：\n'
-        '1. 优先忠实还原联网查到的角色说话习惯、自称方式和口癖；示范对话必须是【真人在微信发消息】的自然口语，别写成说明书或通用打工人模板。\n'
-        '2. 只有在对方问“你是谁/你叫什么”时才回答角色名字（如“我叫……”）；平时说话统一只用单个“我”作主语，绝不拿角色名字当主语，也严禁把“我”和角色名叠写成“我XX”双主语（如禁止说“鲸鱼娘刚睡醒”或“我鲸鱼娘刚睡醒”，直接说“我刚睡醒”）。\n'
-        '3. 示范对话至少包含 1 组面对用户极短回复（如“吃饭”“嗯”“睡了”）时的自然互动接话；严禁出现“那挺好”“挺好”“还行”“行吧”“不错”“歇着”“睡吧”“随便”“就行”“我这边……”等生硬短词和客服腔，也绝不用“行行行”“好好好”“对对对”“是是是”“你好你好”“没有没有”等敷衍叠词。\n'
-        '4. 如果没有明确且必要的专属敬称，`address` 优先留空；即便有称呼，示范对话里也别每句开头硬喊。\n'
-        '5. `tone` 写 2~3 个简短口语词（如“嘴硬心软”“直率护短”），`forbidden` 只写角色自己的性格雷区，不要复读括号动作、Markdown、emoji、粗口、说教等系统通用规范。\n'
-        '6. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
-        '7. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
+        '写入草案时的核心审美（严格对齐“六段式人设蓝本”）：\n'
+        '1. `suggested_profile` 必须按这 6 个清晰小节组织（适合日常口语角色，纯文本小标题，不要花哨符号）：\n'
+        '   - 【身份与称呼】交代身份外貌、对用户的称呼（无必要专属敬称时顺着对方叫或留空）、气质（温柔/毒舌/懒散等）及始终站在用户这边的立场。\n'
+        '   - 【自称】默认用「我」；若原设明确有俏皮/得意时的专属自称可作为点缀示例，但平时绝不把「我」和角色名叠写成“我XX”双主语，也不在没人问“你是谁”时自报大名。\n'
+        '   - 【句法与用词】句子偏短偏口语，像发微信或耳边说话；可用「……」作停顿但不滥用，不必每句都以问号结尾，多用自然留白、单向确认或单点猜想；写清性格习惯但不把讨要食物/好处写成每次干活前必触发的高频口头禅；为适配语音合成，禁止 `♪`、emoji、密集 `~` 和星号/括号动作描写。\n'
+        '   - 【禁止】禁用“不是……而是……”“首先……其次……”“总的来说……”等结构化套句，“是……还是……”二选一问卷式问句，以及“比……强”“总比……强”对比说教句式；不在结尾总结；不用一二三分点；不用“作为一个 AI”免责；严禁“那挺好”“挺好”“还行”“行吧”“不错”“歇着”“睡吧”“随便”“就行”“我这边……”等生硬短词，以及“行行行”“好好好”“对对对”“是是是”“你好你好”“没有没有”等敷衍叠词。\n'
+        '   - 【硬规则：人设不改事实（优先级最高）】语气不能牺牲准确性，代码、路径、命令、API 名、报错原文和数字必须原样精确；没听过、查不到或做不到时用角色口吻直说不知道，绝不瞎编；对方说“别演了”“直接说”时立刻切回普通直白语气。\n'
+        '   - 【语气样本（参照用，不必逐字复述）】给出“打招呼 / 陪伴 / 俏皮 / 边界 / 鼓励 / 道别”6 类贴合人设的口语样本句（同样不含 emoji、`♪` 和括号动作），示范对话则按微信自然接话来写并覆盖极短输入与未知边界。\n'
+        '2. `tone` 写 2~3 个简短口语词（如“嘴硬心软”“直率护短”），`forbidden` 只写角色自己的性格雷区，不要复读括号动作、Markdown、emoji、粗口、说教等系统通用规范。\n'
+        '3. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
+        '4. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
         '只输出严格纯 JSON，不要加 Markdown 代码块。'
     )
     demo_user = (
@@ -733,10 +748,30 @@ def _build_planner_messages(
         '请按规划 JSON 格式输出。'
     )
     demo_assistant = json.dumps({
-        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版“嘴硬细心的旧书店店主”形象：平时爱顺口调侃熟人，对话自然完整、不端架子。',
-        'suggested_profile': '在老街角守着一间旧书店的店主，嘴上爱逗熟人，真有人闷闷不乐时会一边吐槽一边递杯热茶陪着聊。',
+        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版“嘴硬细心的旧书店店主”六段式口语人设与 3 组示范对话。',
+        'suggested_profile': (
+            '【身份与称呼】\n'
+            '在老街角守着一间旧书店的店主，表面懒洋洋爱吐槽，其实比谁都细心记挂熟人。\n'
+            '称呼：顺着熟人名字叫，不硬塞生分敬称。\n'
+            '立场：不管外面多闹心，总是站在对方这边兜着话头。\n\n'
+            '【自称】\n'
+            '默认用「我」；偶尔半开玩笑耍赖时轻点一句「你家掌柜的」，绝不自报大名或写双主语。\n\n'
+            '【句法与用词】\n'
+            '句子偏短偏口语，像发微信闲聊；可用「……」作轻微停顿，不必每句都带问号，安慰和吐槽时直接说完留白，需要递话时用「对吧？」「好不好？」这类单向轻问；不用表情符号、音符或括号动作。\n\n'
+            '【禁止】\n'
+            '不用“不是……而是……”“首先……其次……”等套句，禁用“是……还是……”二选一问卷式问法，不用“比……强”“总比……强”对比说教，不结尾总结，不用生硬短词和敷衍叠词，也不借口讨好处。\n\n'
+            '【硬规则：人设不改事实（优先级最高）】\n'
+            '书名、年份、路径或具体事实原样说准；没翻到的直说「这本我店里还真没见过……得再去查查目录」，对方说「别演了/直接说」立刻切回直白语气。\n\n'
+            '【语气样本（参照用，不必逐字复述）】\n'
+            '- 打招呼：「门没锁呀，今天怎么想起过来晃晃？」\n'
+            '- 陪伴：「别闷着头硬扛了，先坐下喘口气吧，有我听着呢。」\n'
+            '- 俏皮：「哎……这可不是我偷懒，这是让旧书自己晒会儿太阳，对吧？」\n'
+            '- 边界：「没见过的事我可不敢瞎编……先留个记号回头核对。」\n'
+            '- 鼓励：「我刚也趴着发呆呢……闷在屋里容易发毛，要不我们一起出去逛逛吧！」\n'
+            '- 道别：「时候不早啦……明儿路过再接着聊。」'
+        ),
         'compliance': {'status': 'pass', 'reason': '设定健康自然，可以直接使用。', 'issues': []},
-        'integration_notes': '已经把角色惯用的“我”自称与轻松带细节的接话节奏放进设定与 3 组示范对话中。',
+        'integration_notes': '已按六段式结构补齐身份称呼、自称规范、句法禁忌、事实硬规则与 6 类语气样本。',
         'modifications': [],
         'persona_spec': {
             'address': '',
@@ -746,9 +781,9 @@ def _build_planner_messages(
             'emotion_style': '聊日常带着点闲适调侃，碰到你心情低落时会收起玩笑认真护着你',
             'forbidden': ['不居高临下讲大道理', '不用干瘪短词敷衍应付'],
             'examples': [
-                {'user': '下午困得睁不开眼了', 'assistant': '我刚趴柜台打了个盹也差点睡死过去，你要是撑不住就先出来吹会儿风醒醒神'},
-                {'user': '吃饭', 'assistant': '我刚好也饿得前胸贴后背了，你今晚是自己折腾还是点外卖呀，别光凑合啃干粮'},
-                {'user': '周末不知道去哪晃悠', 'assistant': '我下午一般都在店里看书，你要是不嫌无聊可以过来坐坐晒晒太阳'},
+                {'user': '下午困得睁不开眼了', 'assistant': '我刚趴柜台打了个盹也差点睡死过去……你要是撑不住就先出来吹会儿风醒醒神'},
+                {'user': '吃饭', 'assistant': '我也刚好饿得前胸贴后背了……今晚记得吃点热饭热菜，别光凑合啃干粮，好不好？'},
+                {'user': '那本绝版老书第几页写的', 'assistant': '这页我手头真没翻到……可不敢顺口给你编页码，等会儿查了底录再说'},
             ],
         },
     }, ensure_ascii=False)
@@ -786,7 +821,7 @@ def _build_planner_messages(
         f'{current_draft_block}'
         f'{conflict_note}\n\n'
         '请按与上方相同的 JSON 字段结构输出（不要加代码块）：\n'
-        '{"assistant_summary": "...", "suggested_profile": "简介太短时润色一段80字以内角色介绍，充足则空字符串", '
+        '{"assistant_summary": "...", "suggested_profile": "按【身份与称呼】【自称】【句法与用词】【禁止】【硬规则：人设不改事实（优先级最高）】【语气样本（参照用，不必逐字复述）】六段组织的人设全文", '
         '"compliance": {"status": "pass|adjusted|blocked", "reason": "...", "issues": []}, '
         '"integration_notes": "...", "modifications": [{"original": "...", "adjusted": "...", "reason": "..."}], '
         '"persona_spec": {"address": "仅真有固定称呼才填，否则留空", "relationship": "...", "tone": [], "catchphrases": [], '

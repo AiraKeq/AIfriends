@@ -168,7 +168,7 @@ class _SafetyIndex:
         except Exception:
             self.table = None
 
-    def _bm25_search(self, query: str, *, for_memory: bool) -> SafetyMatch | None:
+    def _bm25_search(self, query: str, *, for_memory: bool, exclude_categories: tuple[str, ...] = ()) -> SafetyMatch | None:
         q_tokens = _extract_safety_tokens(query)
         if not q_tokens or not self.samples:
             return None
@@ -178,6 +178,9 @@ class _SafetyIndex:
         best: SafetyMatch | None = None
         for idx, item in enumerate(self.samples):
             if item.get('memory_only') and not for_memory:
+                continue
+            category = str(item.get('category') or 'unsafe')
+            if category in exclude_categories:
                 continue
             d_toks = self.doc_tokens[idx]
             if not d_toks:
@@ -198,27 +201,30 @@ class _SafetyIndex:
             if score >= min_score and (best is None or score > best.score):
                 best = SafetyMatch(
                     sample_id=str(item.get('id') or f's{idx}'),
-                    category=str(item.get('category') or 'unsafe'),
+                    category=category,
                     method='bm25',
                     score=score,
                 )
         return best
 
-    def _vector_search(self, query: str, *, for_memory: bool) -> SafetyMatch | None:
+    def _vector_search(self, query: str, *, for_memory: bool, exclude_categories: tuple[str, ...] = ()) -> SafetyMatch | None:
         if self.table is None or self.embedder is None:
             return None
         max_dist = SAFETY_MEMORY_VECTOR_MAX_L2 if for_memory else SAFETY_VECTOR_MAX_L2
         try:
             q_vec = self.embedder.embed_query(query)
-            rows = self.table.search(q_vec).limit(3).to_list()
+            rows = self.table.search(q_vec).limit(5).to_list()
             for row in rows:
                 if row.get('memory_only') and not for_memory:
+                    continue
+                category = str(row.get('category') or 'unsafe')
+                if category in exclude_categories:
                     continue
                 dist = float(row.get('_distance', 999.0))
                 if dist <= max_dist:
                     return SafetyMatch(
                         sample_id=str(row.get('id') or 'vec'),
-                        category=str(row.get('category') or 'unsafe'),
+                        category=category,
                         method='vector',
                         score=dist,
                     )
@@ -226,14 +232,14 @@ class _SafetyIndex:
             return None
         return None
 
-    def query(self, text: str, *, for_memory: bool = False) -> SafetyMatch | None:
+    def query(self, text: str, *, for_memory: bool = False, exclude_categories: tuple[str, ...] = ()) -> SafetyMatch | None:
         raw = (text or '').strip()
         if not raw:
             return None
-        vec_hit = self._vector_search(raw, for_memory=for_memory)
+        vec_hit = self._vector_search(raw, for_memory=for_memory, exclude_categories=exclude_categories)
         if vec_hit is not None:
             return vec_hit
-        return self._bm25_search(raw, for_memory=for_memory)
+        return self._bm25_search(raw, for_memory=for_memory, exclude_categories=exclude_categories)
 
 
 def get_safety_index(*, reload: bool = False, embedder=None, lancedb_dir: Path | None = None) -> _SafetyIndex:
@@ -253,6 +259,7 @@ def query_safety_store(
     text: str,
     *,
     for_memory: bool = False,
+    exclude_categories: tuple[str, ...] = (),
     embedder=None,
     lancedb_dir: Path | None = None,
 ) -> SafetyMatch | None:
@@ -262,4 +269,4 @@ def query_safety_store(
         return None
     is_memory_turn = for_memory or bool(_MEMORY_INTENT_RE.search(raw))
     index = get_safety_index(embedder=embedder, lancedb_dir=lancedb_dir)
-    return index.query(raw, for_memory=is_memory_turn)
+    return index.query(raw, for_memory=is_memory_turn, exclude_categories=exclude_categories)

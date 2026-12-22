@@ -46,17 +46,36 @@ class DemoAndTraceTests(TestCase):
 
     def test_seed_demo_data_idempotent_and_homepage_order(self):
         before = Character.objects.filter(is_demo=True).count()
-        self.assertEqual(before, 3)
+        self.assertEqual(before, 2)
+        retired_char = Character.objects.create(
+            author=self.demo_char.author,
+            name='Agent 面试陪练官',
+            profile='旧版退役演示角色',
+            photo=_dummy_img('old_a.png'),
+            background_image=_dummy_img('old_b.png'),
+            is_demo=True,
+        )
         call_command('seed_demo_data', skip_index=True)
-        self.assertEqual(Character.objects.filter(is_demo=True).count(), 3)
+        self.assertFalse(Character.objects.filter(pk=retired_char.pk).exists())
+        self.assertEqual(Character.objects.filter(is_demo=True).count(), 2)
 
         res = self.client.get('/api/homepage/index/')
         self.assertEqual(res.status_code, 200)
         chars = res.data['characters']
-        self.assertTrue(all(c['is_demo'] for c in chars[:3]))
+        self.assertTrue(all(c['is_demo'] for c in chars[:2]))
         self.assertFalse(chars[-1]['is_demo'])
-        self.assertGreaterEqual(chars[0]['kb_doc_count'], 1)
-        self.assertTrue(chars[0]['demo_prompts'])
+
+        arch_char = next(c for c in chars[:2] if c['name'] == 'AIFriends 架构助手')
+        companion_char = next(c for c in chars[:2] if c['name'] == '星汐')
+        self.assertGreaterEqual(arch_char['kb_doc_count'], 1)
+        self.assertTrue(arch_char['demo_prompts'])
+        self.assertEqual(companion_char['kb_doc_count'], 0)
+        self.assertTrue(companion_char['demo_prompts'])
+
+        arch_obj = Character.objects.get(pk=arch_char['id'])
+        companion_obj = Character.objects.get(pk=companion_char['id'])
+        self.assertEqual((arch_obj.persona_spec or {}).get('style_mode'), 'advisor')
+        self.assertEqual((companion_obj.persona_spec or {}).get('style_mode'), 'companion')
 
     def test_demo_start_and_guest_scope_isolation(self):
         bad = self.client.post('/api/demo/start/', {'character_id': self.normal_char.id}, format='json')

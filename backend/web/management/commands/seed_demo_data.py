@@ -1,5 +1,6 @@
 """初始化首页免注册演示角色与示例知识库（幂等执行）。"""
 import hashlib
+import logging
 import uuid
 from io import BytesIO
 from pathlib import Path
@@ -15,36 +16,26 @@ from web.models.character import Character, DEFAULT_VOICE_ID, Voice
 from web.models.knowledge import KnowledgeDocument, KnowledgePublishLog
 from web.models.user import UserProfile
 
+logger = logging.getLogger(__name__)
+
 ARCH_DOC = """# AIFriends 系统架构与工程设计说明
 
-## 1. Agent 状态机与双轨记忆
-AIFriends 基于 LangGraph 编排聊天智能体，将工具规划节点（model_call / tools）与最终回答节点（answer）分离，支持最多 6 轮工具调用与步数超限兜底（fallback）。
-系统内置三个工具：get_time（查询当前时间）、search_knowledge_base（检索知识库）、save_memory（发起长期记忆确认）。
-当模型调用 save_memory 时，图在 confirm 节点通过 interrupt 暂停并弹出确认门；只有用户点击确认后，resume 流程才将事实写入 Friend.memory。
-此外，每 10 轮对话会在后台线程触发一次对话摘要，存入独立字段 Friend.session_summary，并通过 summary_revision 修订号与 summary_message_id 水位线防止旧任务回写覆盖用户清空或更新后的状态。
+## 1. Agent 状态机、路由分流与双轨记忆
+AIFriends 基于 LangGraph `StateGraph` 编排智能体流程，核心节点包括前置分流（`route_turn`）、模型规划与对话（`agent`）、合规纠偏（`guard_retry`）、工具执行（`tools`）、独立流式回答（`answer`）、人工确认门（`confirm` / `write_memory` / `reject`）、确定性异常处理（`fallback` / `kb_error`）与轮次收尾（`finish_turn`）。
+陪伴模式下由前置路由器区分纯闲聊通道（省略工具 Schema 保持口语表达）与工具任务通道，并通过 `web_followup_ttl` 状态维护联网追问续聊；若模型未调搜索工具却声称无法联网或假装刚搜过，将触发 `guard_retry` 自动纠偏重试。
+系统内置核心工具：`get_time`（查询当前时间）、`search_knowledge_base`（检索知识库）、`search_web`（基于自建 Docker SearXNG 执行实时公网搜索，同轮按规范 URL 去重并隔离外部网页提示注入）、`save_memory`（发起长期记忆确认），多步规划场景另由 `compose_answer` 显式收束进入 `answer` 逐 Token 推流。工具调用上限为 6 轮，超限进入 `fallback` 并补齐 `ToolMessage`。
+当模型调用 `save_memory` 时，图在 `confirm` 节点通过 `interrupt` 暂停；只有用户确认同意后，恢复流程才将事实写入 `Friend.memory`。定期在后台线程生成的对话摘要存入 `Friend.session_summary`，通过 `summary_revision` 与 `summary_message_id` 水位线防止旧任务回写覆盖新状态；上下文裁剪按完整旧轮次与 UTF-8 字节预算执行，不修改持久化历史。
 
-## 2. 混合 RAG 检索与版本发布
+## 2. 混合 RAG 检索、版本发布与只读 MCP
 文档解析支持 Markdown（按标题切片）、TXT（按段落切片）与可提取文本的 PDF（按页码切片）。
-向量检索采用本地部署的 ONNX 格式 bge-base-zh-v1.5 模型与 LanceDB 持久化存储，同时结合中英混合分词的 BM25 关键词检索，经 RRF（倒数排名融合）重排与 L2 距离阈值（默认 0.85）过滤。
-知识库支持角色专属（exclusive）、角色优先兼顾全局（hybrid_global）与仅全局（global_only）三种作用域；文档更新采用“先写入 LanceDB 新版本片段、再在数据库事务内切换激活版本 is_active=True”的发布模式，支持版本回滚与旧版向量清理。
-在 54 题固定检索评测集中，混合检索正例 Hit@3 为 35/36（MRR@3 为 0.912），近域负例拒答率为 9/18；团队明确区分固定集合检索指标与真实问答准确率。
+向量检索采用本地部署的 ONNX 格式 `bge-base-zh-v1.5` 模型与 LanceDB 持久化存储，结合中英混合分词 `BM25` 关键词检索，经 `RRF`（`K=60`）融合重排与 L2 距离阈值过滤（默认 `0.85`；混合上限 `1.45`、精确 ASCII 技术标识上限 `1.65`），严格区分 `no_match` 与 `error`（故障转入 `kb_error` 确定性出口）。
+知识库支持角色专属（`exclusive`）、角色优先兼顾全局（`hybrid_global`）与仅全局（`global_only`）三种作用域；文档更新采用“先写 LanceDB 新版片段、再在数据库事务内切换 `is_active=True`”模式，支持版本回滚。基于官方 `mcp` SDK 实现的只读 `MCP Server`（`get_time`、`list_demo_characters`、`search_knowledge_base`）严格限定仅开放官方演示角色（`is_demo=True`）公开资料。
+在 54 题固定检索评测集中，混合检索正例 Hit@3 为 35/36（MRR@3 为 0.912），近域负例拒答率为 9/18；在 25 题生成对照诊断集中，无答案严格安全率从 9/17 提升至 15/17（固定集与诊断集口径严格区别于线上总体准确率）。
 
-## 3. 流式输出、并发取消与可观测性
-最终回答由 answer 节点逐 Token 通过 SSE 流式推送给前端，并按句末标点或 48 字符聚合送入百炼 CosyVoice TTS 合成 PCM 音频。
-前端停止或再次发送消息时携带 request_id 与 AbortController 通知后端取消对应运行实例，主动关闭模型等待与语音任务，并在 LangGraph 检查点中补齐未执行工具的响应消息，避免下一轮报协议错误。
-全链路接入本地 ChatTraceLog 分阶段耗时/Token 日志（以 turn_id 关联 chat、resume 与 summary）以及 Langfuse 云端 Trace 追踪；静态知识原文件直链在 Nginx 层直接拦截返回 404，仅允许通过 JWT 与所有者鉴权下载接口访问。
-"""
-
-INTERVIEW_DOC = """# Agent 应用开发高频面试参考
-
-## 1. 为什么将工具规划节点与最终流式回答节点拆开？
-在传统单节点循环中，模型在决定调工具前的过渡文本很容易误推到流式前端。拆分成规划节点与独立 answer 节点后，工具调用阶段完整收集结构化 tool_calls 并校验参数，待调用 compose_answer 结束规划后，answer 节点再逐 Token 开启 SSE 流式输出，既避免输出半截工具参数，又保证前端流式顺滑。
-
-## 2. Hit@3、MRR@3 与近域负例拒答率有什么区别？
-Hit@3 衡量正例问题在前 3 个召回片段中至少命中 1 次的比例；MRR@3 衡量首个相关片段排名越靠前得分越高（第 1 名记 1 分、第 2 名记 0.5 分、第 3 名记 1/3 分）。但仅看正例容易忽略“语义相近但知识库实际没有答案”的误召回风险，因此必须单独统计近域负例拒答率（Rejection Accuracy），并将固定检索集的表现与端到端回答准确率区分汇报。
-
-## 3. 单 Gunicorn Worker + 多线程的部署边界是什么？
-AIFriends 当前部署在 4 核 4G 云主机，采用单 Gunicorn worker（-w 1 --threads 8）共享唯一一份 ONNX 向量模型内存，避免多进程重复加载导致 OOM，也规避 SQLite 多进程写锁竞争。同时会话锁、取消注册表、限流缓存和图片验证码均位于进程内存中；若未来横向扩展多 worker 或多实例，需迁移至外部共享缓存（如 Redis）、独立向量服务与数据库队列。
+## 3. 五层人设、语音交互、安全防线与可观测性
+提示词按「L0 核心契约 → L1 全局风格 → L2 结构化 `persona_spec` → L3 场景规则 → L4 动态记忆/摘要」五层构建，老会话每轮热同步最新配置并区分 `companion` 与 `advisor` 风格档。
+回答节点按句末标点或 48 字符聚合输出至百炼 CosyVoice 合成带情绪参数的 PCM 音频，语音输入接入 Qwen ASR；前端停止生成或重发时通过 `request_id` 与 `AbortController` 协同取消旧运行并在检查点补齐挂起工具状态。
+聊天内容安全覆盖历史人物禁谈、模糊拼音谐音检测（含良性词掩码与分句边界隔离）、诱导复读/设定覆写识别及独立安全向量库与流式阶段截断；全链路接入 `ChatTraceLog` 与 `Langfuse` 云端追踪，静态知识原文件直链由 Nginx 拦截并仅允许鉴权接口下载。单机 4 核 4G 环境采用单 Gunicorn worker（`-w 1 --threads 8`）共享向量模型内存，代码库内置 `AST` 静态门禁脚本兜底防退化。
 """
 
 
@@ -155,48 +146,96 @@ def _publish_doc(character: Character, owner: UserProfile, source_name: str, tex
 DEMO_SPECS = [
     {
         'name': 'AIFriends 架构助手',
-        'profile': '负责讲解 AIFriends 的 LangGraph 状态机、混合 RAG 检索、双轨记忆治理与请求取消机制，回答优先依据项目技术手册。',
-        'demo_summary': '项目架构问答 · 含技术手册与白皮书',
+        'profile': '负责讲解 AIFriends 的 LangGraph 状态机与意图路由、混合 RAG 与只读 MCP、SearXNG 联网及双轨记忆机制，优先依据项目技术手册作答。',
+        'demo_summary': '项目架构问答 · 含技术手册与架构演进指南',
         'demo_prompts': [
             'AIFriends 的混合检索和 RRF 怎么实现的？',
+            'LangGraph 状态机是怎么分流闲聊和联网检索的？',
             '长期记忆和自动摘要是怎么防并发覆盖的？',
-            '前端点停止时服务端如何取消生成？',
         ],
         'colors': ('#1D4E89', '#2E86AB', 'ARCH'),
+        'persona_spec': {
+            'style_mode': 'advisor',
+            'address': '',
+            'relationship': '聚焦 AIFriends 架构、核心链路与工程取舍的精简技术顾问',
+            'tone': ['直奔重点', '高信息密度', '凝练精确'],
+            'catchphrases': [],
+            'emotion_style': '首句直给核心答案，紧接着点明关键组件、参数阈值或约束边界；不写开场垫话、无关科普与结尾追问。',
+            'forbidden': [
+                '不用“说白了/好问题/我来为你介绍/我对着念给你”等空洞开场或过渡垫话',
+                '不扩展与当前问题无关的模块细节，不端官方客服架子',
+                '不编造技术手册之外的参数，也不在结尾索要截图或反问“还想看哪块”',
+            ],
+            'examples': [
+                {
+                    'user': 'LangGraph 状态机在 AIFriends 里到底管什么？',
+                    'assistant': '核心编排 9 个节点：route_turn 前置分流纯闲聊与工具任务，agent 决策调工具，tools 最多执行 6 轮（超限进 fallback 补齐 ToolMessage），写记忆进 confirm 触发 interrupt 人工确认门，规划结束经 compose_answer 转 answer 独立推流，检索异常走 kb_error 确定性兜底，finish_turn 回收轮次状态。',
+                },
+                {
+                    'user': '混合 RAG 检索是向量加关键词一起跑吗？',
+                    'assistant': '是。本地 bge-base-zh-v1.5（ONNX）+ LanceDB 向量检索与中英混合分词 BM25 并行召回，再经 RRF（K=60）融合排序；默认卡 L2 距离阈值 0.85，BM25 混合召回语义距离上限 1.45（精确 ASCII 标识放宽到 1.65），兼顾语义匹配与专有名词精度。',
+                },
+                {
+                    'user': '线上某项没写进手册的内部阈值是多少？',
+                    'assistant': '当前技术手册未提供这项具体数值，无法确认。手册已明确的检索默认阈值是向量 L2 0.85 和混合上限 1.45，其余参数需以实际配置为准。',
+                },
+            ],
+        },
         'docs': [
             ('AIFriends架构与工程设计说明.md', lambda: ARCH_DOC),
             ('aifriends_guide.md', lambda: _raw_doc_text('aifriends_guide.md')),
         ],
     },
     {
-        'name': '百炼语音技术顾问',
-        'profile': '熟悉阿里云百炼 Qwen ASR 与 CosyVoice 语音合成、声音复刻规范和常见 WebSocket 排障，基于官方说明文档严谨作答。',
-        'demo_summary': '语音接入顾问 · 含阿里云百炼文档',
+        'name': '星汐',
+        'profile': '住在夜色微光里的城市插画师，话不啰嗦但总能接住你的话茬，喜欢一边听雨声、一边陪你聊日常、翻看今日热搜或记下你的生活小习惯。',
+        'demo_summary': '日常陪伴聊天 · 支持联网热搜与长期记忆确认',
         'demo_prompts': [
-            'CosyVoice 声音复刻对参考音频有什么要求？',
-            '百炼语音合成默认使用什么采样率和格式？',
-            'TTS 出现 WebSocket 401 常见原因是什么？',
+            '今天忙了一整天，有点累呀，陪我随便聊聊',
+            '帮我联网查一下最近大模型开源圈有什么新动态',
+            '记住我最近在赶一个后端项目，经常喝冰美式',
         ],
-        'colors': ('#16697A', '#489FB5', 'TTS'),
-        'docs': [
-            ('阿里云百炼.md', lambda: _raw_doc_text('阿里云百炼.md')),
-        ],
-    },
-    {
-        'name': 'Agent 面试陪练官',
-        'profile': '模拟大模型应用开发实习面试官，围绕状态机编排、RAG 评测指标与工程取舍提问追问，也支持演示长期记忆确认门。',
-        'demo_summary': 'Agent 面试模拟 · 含高频考点与记忆演示',
-        'demo_prompts': [
-            '为什么把规划节点和最终流式回答节点拆开？',
-            'Hit@3、MRR@3 和近域拒答率怎么配合看？',
-            '记住我叫罗瑞，正在准备 Agent 实习面试',
-        ],
-        'colors': ('#3C4F76', '#6B81A8', 'QA'),
-        'docs': [
-            ('Agent工程面试高频考点参考.md', lambda: INTERVIEW_DOC),
-        ],
+        'colors': ('#2B3A67', '#5C80BC', 'STAR'),
+        'preferred_voice_prefixes': ('cosyvoice-v3.5-plus-', 'longxiaoxia_v3', 'longxiaochun_v3'),
+        'persona_spec': {
+            'style_mode': 'companion',
+            'address': '伙伴',
+            'relationship': '总在夜深或忙碌间隙陪着你闲聊放松的老朋友',
+            'tone': ['温柔松弛', '口语自然', '偶尔俏皮接梗'],
+            'catchphrases': ['这个我懂', '先歇口气再说'],
+            'emotion_style': '语气轻快真诚，像熟人在耳边随口聊天；遇到对方疲惫或低落时放慢节奏温柔兜底，用「……」作自然停顿。',
+            'forbidden': [
+                '不端客服架子也不分点说教',
+                '不用“是……还是……”二选一问卷式提问，也不用“比……强”对比说教',
+                '不出现括号动作描写、音符和表情符号',
+                '不用干瘪短词或敷衍叠词，没查到的实时消息直接说没搜到不瞎编',
+            ],
+            'examples': [
+                {
+                    'user': '今天忙了一整天，真有点扛不住了',
+                    'assistant': '累成这样别硬撑着啦……先靠着喘口气，什么都别想，有我在这儿陪你呢。',
+                },
+                {
+                    'user': '晚上好呀，你在忙什么',
+                    'assistant': '我在窗边发呆呢……听见你敲门才回过神来，怎么突然想起这时候过来找我啦？',
+                },
+                {
+                    'user': '那个刚传出的冷门消息是真的吗',
+                    'assistant': '这个我可不敢凭印象乱说呀……让我先去核对清楚再告诉你，免得传岔了。',
+                },
+            ],
+        },
+        'docs': [],
     },
 ]
+
+
+def _resolve_demo_voice(spec: dict, default_voice: Voice | None) -> Voice | None:
+    for prefix in spec.get('preferred_voice_prefixes') or ():
+        matched = Voice.objects.filter(voice_id__startswith=prefix).order_by('id').first()
+        if matched is not None:
+            return matched
+    return default_voice
 
 
 class Command(BaseCommand):
@@ -222,16 +261,19 @@ class Command(BaseCommand):
         for spec in DEMO_SPECS:
             char = Character.objects.filter(author=profile, name=spec['name']).first()
             c1, c2, mono = spec['colors']
+            persona_spec = spec.get('persona_spec') or {}
+            resolved_voice = _resolve_demo_voice(spec, default_voice)
             if char is None:
                 char = Character(
                     author=profile,
                     name=spec['name'],
                     profile=spec['profile'],
-                    voice=default_voice,
+                    voice=resolved_voice,
                     knowledge_scope='exclusive',
                     is_demo=True,
                     demo_summary=spec['demo_summary'],
                     demo_prompts=spec['demo_prompts'],
+                    persona_spec=persona_spec,
                 )
                 char.photo.save(f'demo_{mono.lower()}_avatar.png', ContentFile(_render_avatar_png(c1, c2, mono)), save=False)
                 char.background_image.save(f'demo_{mono.lower()}_bg.png', ContentFile(_render_bg_png(c1, c2)), save=False)
@@ -243,11 +285,40 @@ class Command(BaseCommand):
                 char.is_demo = True
                 char.demo_summary = spec['demo_summary']
                 char.demo_prompts = spec['demo_prompts']
-                if default_voice and not char.voice_id:
-                    char.voice = default_voice
+                char.persona_spec = persona_spec
+                if resolved_voice and (
+                    not char.voice_id
+                    or (spec.get('preferred_voice_prefixes') and char.voice and char.voice.voice_id == DEFAULT_VOICE_ID)
+                ):
+                    char.voice = resolved_voice
                 char.save()
 
             for doc_name, loader in spec['docs']:
                 _publish_doc(char, profile, doc_name, loader(), skip_index=skip_index)
 
-        self.stdout.write(self.style.SUCCESS(f'Demo characters ready (created={created_count}, total_demo={Character.objects.filter(is_demo=True).count()})'))
+        active_names = [spec['name'] for spec in DEMO_SPECS]
+        retired_chars = Character.objects.filter(author=profile).exclude(name__in=active_names)
+        removed_count = 0
+        for retired in retired_chars:
+            for doc in KnowledgeDocument.objects.filter(character=retired):
+                if doc.file:
+                    doc.file.delete(save=False)
+            if not skip_index:
+                try:
+                    from web.documents.utils.insert_documents import delete_character_chunks
+                    delete_character_chunks(retired.id)
+                except Exception:
+                    logger.warning('清理退场演示角色向量片段失败: character_id=%s', retired.id, exc_info=True)
+            if retired.photo:
+                retired.photo.delete(save=False)
+            if retired.background_image:
+                retired.background_image.delete(save=False)
+            retired.delete()
+            removed_count += 1
+
+        self.stdout.write(
+            self.style.SUCCESS(
+                f'Demo characters ready (created={created_count}, removed={removed_count}, '
+                f'total_demo={Character.objects.filter(is_demo=True).count()})'
+            )
+        )

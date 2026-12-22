@@ -16,7 +16,12 @@ from web.persona import (
     resolve_style_mode,
 )
 from web.views.friend.message.chat.grounding import KB_GROUNDING_RULES
-from web.views.friend.message.chat.tools import dedupe_current_turn_kb_messages
+from web.views.friend.message.chat.router import (
+    build_compliance_correction_note,
+    companion_uses_plain_chat,
+    decide_turn_route,
+)
+from web.views.friend.message.chat.tools import dedupe_current_turn_tool_messages
 from web.views.friend.message.chat.voice_emotion import (
     MIND_MONOLOGUE_PROMPT_INSTRUCTION,
     VOICE_EMOTION_PROMPT_INSTRUCTION,
@@ -36,31 +41,22 @@ _SUMMARY_SECTION_RE = re.compile(
 
 _TOOL_PRIORITY_TOP = (
     '【最高优先级规则：工具调用优先于角色扮演】\n'
-    '你有 get_time（查时间）、search_knowledge_base（查知识库）、'
-    'save_memory（登记用户信息）三个工具。\n'
-    '1. 只要用户询问任何事实、产品、文档、收费、日期、日程等客观问题，'
-    '必须先触发 search_knowledge_base 工具调用，不要凭印象回答。\n'
+    '你有 get_time（查时间）、search_knowledge_base（查本地知识库文档）、'
+    'search_web（实时联网搜索公网新闻/天气/新产品或陌生概念/公开资料）、save_memory（登记用户信息）四个工具。\n'
+    '1. 问实时新闻、天气、热搜、陌生版本号/产品/外部公开事实时，或用户让你上网搜/查查看时，优先调用 search_web 联网搜索（严禁只翻本地库，更绝不要说“我不能联网/做不到联网搜索”）；只有明确询问本项目文档、上传手册或私有资料时，再调用 search_knowledge_base。\n'
     '2. 角色人设里“禁止使用括号、符号或像客服”的要求仅针对最终给用户的口语回复；'
     '触发工具调用时必须正常输出结构化工具请求，严禁只用文字说“搜索中”“我查一下”假装检索。\n'
-    '3. 日常寒暄、纯闲聊、心情倾诉或吐槽（即使带有报错/工作名词，只要不是向你查询资料文档）不要调用知识库工具。'
+    '3. 日常寒暄、纯闲聊、心情倾诉或吐槽（即使带有报错/工作名词，只要不是向你查询资料文档或实时公开消息）不要调用检索工具。'
 )
 _TOOL_PRIORITY_TAIL = (
-    '【再次强调：工具调用格式】用户问资料性、事实性问题'
-    '（包括产品介绍、收费方式、日程日期）时，必须直接输出工具调用请求调用 '
-    'search_knowledge_base，调用前不要输出“搜索中”“我查一下”等过渡文字。'
+    '【再次强调：工具调用格式】用户问内部资料性问题时调用 search_knowledge_base；'
+    '问实时新闻/天气/陌生产品或概念、或用户让你上网搜/再查查时直接调用 search_web 联网搜索（绝不可声称自己不支持联网），调用前不要输出“搜索中”“我查一下”等过渡文字。'
 )
 _COMPANION_TOOL_FOOTER = (
-    '【需要查时间、资料或记事时】\n'
-    '你有 get_time、search_knowledge_base、save_memory 三个工具。'
-    '仅当用户明确询问准确钟点日期、要查文档或产品资料、或明确让你记住个人信息时，再静默发起工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`）。'
+    '【需要查时间、资料、联网或记事时】\n'
+    '你有 get_time、search_knowledge_base、search_web、save_memory 四个工具。'
+    '当用户询问准确钟点日期、要查本地文档资料、要查实时新闻天气或外部陌生事物（或让你上网查/再查查）、或明确让你记住个人信息时，静默发起对应工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`，也绝不可谎称不支持联网）。'
     '日常寒暄、倾诉心情、吐槽工作等纯聊天场景直接以熟人身份回复，不要分析也不要查资料。'
-)
-_COMPANION_TOOL_CUE_RE = re.compile(
-    r'现在几点|几点了|钟点|今天几号|明天几号|星期几|周几|礼拜几|哪一天|当前(?:时间|日期)|查一下时间|'
-    r'记住|别忘|帮我记|我叫|我喜欢|我讨厌|我住|生日|过敏|忌口|'
-    r'查一|搜一|找一|文档|资料|手册|官网|报错|错误码|401|500|怎么实现|怎么配置|什么原因|什么原理|多少钱|收费|'
-    r'接口|api|sdk|rag|websocket|cosyvoice|langgraph|aifriends|百炼|部署',
-    re.IGNORECASE,
 )
 
 
@@ -111,31 +107,22 @@ def resolve_state_context(state):
     return friend_obj, char_obj, style_mode
 
 
-def companion_uses_plain_chat(state, char_obj, style_mode: str, *, single_pass_tools: bool) -> bool:
-    """纯陪伴闲聊不挂载工具 schema 与后端规则墙，只在存在明确工具意图或流程延续时接入工具。"""
-    if not single_pass_tools or prompt_layers_version() == 'v1':
-        return False
-    if style_mode != 'companion' or char_obj is None:
-        return False
-    if (
-        state.get('kb_searched_this_turn')
-        or state.get('kb_retried')
-        or (state.get('steps') or 0) > 0
-        or state.get('memory_decision') is not None
-        or state.get('pending_fact')
-    ):
-        return False
-    msgs = state.get('messages') or []
-    if not msgs or not isinstance(msgs[-1], HumanMessage):
-        return False
-    last_content = msgs[-1].content
-    text = last_content if isinstance(last_content, str) else ''.join(
-        b.get('text', '') for b in last_content if isinstance(b, dict)
-    )
-    return not bool(_COMPANION_TOOL_CUE_RE.search(text or ''))
-
-
 _IDENTITY_QUERY_RE = re.compile(r'你是谁|你叫(?:啥|什么)|怎么称呼你|自我介绍|认识一下')
+_PLAIN_DIRECT_MODE_RE = re.compile(
+    r'别演了|不要演|别装了|说人话|正常说话|直接说(?:吧|重点|原因|结果|结论|就行|好了)?|换回普通(?:语气|模式)',
+    re.IGNORECASE,
+)
+_PLAIN_DIRECT_MODE_INSTRUCTION = (
+    '【直接回答模式】对方要求「别演了 / 直接说」。请立刻暂时收起角色腔与玩梗，'
+    '用普通、直白、清晰的助手口吻直接把事实、步骤或结论说清楚（代码、路径、报错和数字严格精确，不限日常短句字数）；'
+    '回答完毕后可在结尾用很轻的一句话问对方接下来要不要转回平时说话方式。'
+)
+
+
+def wants_plain_direct_mode(state) -> bool:
+    """判断用户本轮是否明确要求暂收角色扮演、切回普通直白语气。"""
+    text = _last_user_text(state)
+    return bool(text and _PLAIN_DIRECT_MODE_RE.search(text))
 
 
 def _last_user_text(state) -> str:
@@ -157,18 +144,22 @@ def _last_user_meaningful_len(state) -> int | None:
 def build_casual_system_notes(state) -> str:
     """组装陪伴闲聊场景下的时间感知、极短消息接话提示、身份回应提示与心理独白/语音情绪指令。"""
     notes: list[str] = []
+    plain_direct = wants_plain_direct_mode(state)
     if state.get('temporal_hint'):
         notes.append(f'【时间背景】{state["temporal_hint"]}。')
+    if plain_direct:
+        notes.append(_PLAIN_DIRECT_MODE_INSTRUCTION)
+        return '\n\n'.join(notes)
     user_text = _last_user_text(state)
     if user_text and _IDENTITY_QUERY_RE.search(user_text):
         notes.append('【身份回应】对方在问你是谁，请自然报出你的名字（如“我叫……”），之后继续对话直接用“我”当主语。')
     else:
-        notes.append('【自称规范】日常自己说话一律只用“我”当主语，不需要用自己的名字当主语，也禁止“我+名字”双主语。')
+        notes.append('【自称规范】平时默认用“我”作主语（仅在人设允许的俏皮或得意瞬间才自然点缀专属自称），严禁用角色名自称或写成“我+名字”双主语。')
     short_len = _last_user_meaningful_len(state)
     if short_len is not None and 0 < short_len <= 6:
         notes.append(
             '【短消息接话】对方刚才只回了很短的几个字。请不要用“那挺好/挺好/还行/不错”等生硬评价或“我这边”起手，'
-            '也别在结尾抛泛泛反问；直接只用“我”作主语，顺着角色当下的心情和生活细节自然接住。'
+            '也别在结尾抛“还有什么能帮你的”这类客服问句或“是……还是……”二选一问卷式提问；不必硬加问号，顺着人设当下的心情自然留白接住或只做轻快单向确认。'
         )
     if state.get('mind_monologue_enabled'):
         prev_mood = state.get('affective_state')
@@ -191,6 +182,9 @@ def context_limit_answer() -> AIMessage:
 def build_reply_instruction(state, base_instruction: str) -> str:
     """将阶段提示与情绪惯性/内心独白指令拼接为本轮尾部 SystemMessage。"""
     parts = [base_instruction]
+    if wants_plain_direct_mode(state):
+        parts.append(_PLAIN_DIRECT_MODE_INSTRUCTION)
+        return '\n\n'.join(parts)
     if state.get('mind_monologue_enabled'):
         prev_mood = state.get('affective_state')
         if prev_mood:
@@ -220,8 +214,11 @@ def finalize_reply(state, res):
 
 
 def turn_trace_snapshot(state, override_status: str | None = None) -> dict:
-    """提取单轮结束时的只读可观测快照（工具、检索作用域与命中出处）。"""
+    """提取单轮结束时的只读可观测快照（工具、编排路由、检索作用域与命中出处）。"""
     return {
+        'task_route': state.get('task_route') or '',
+        'route_reason': state.get('task_route_reason') or '',
+        'compliance_retried': bool(state.get('compliance_retried')),
         'tool_calls': list(state.get('tool_history') or []),
         'kb_status': override_status if override_status is not None else (state.get('kb_status') or ''),
         'kb_scope': state.get('kb_scope') or '',
@@ -263,7 +260,7 @@ def _sync_system_message(
                 friend_obj.session_summary,
             )
         if state.get('character_id') is not None and prompt_layers_version() != 'v1' and style_mode == 'companion':
-            if '【需要查时间、资料或记事时】' not in first_content:
+            if '【需要查时间、资料、联网或记事时】' not in first_content:
                 first_content = f'{first_content}\n\n{_COMPANION_TOOL_FOOTER}'
         elif '【最高优先级规则：工具调用优先于角色扮演】' not in first_content:
             first_content = f'{_TOOL_PRIORITY_TOP}\n\n{first_content}\n\n{_TOOL_PRIORITY_TAIL}'
@@ -300,6 +297,7 @@ def build_inference_messages(
     char_name = getattr(char_obj, 'name', '') or ''
     char_spec = getattr(char_obj, 'persona_spec', None) or {}
 
+    plain_direct = wants_plain_direct_mode(state)
     if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
         target_friend = friend_obj or SimpleNamespace(character=char_obj, memory='', session_summary='')
         unified_sys = build_layered_prompt_fn(target_friend, include_scene_tools=False)
@@ -308,13 +306,14 @@ def build_inference_messages(
             unified_sys = f'{unified_sys}\n\n{inline_notes}'
         history_msgs = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
         priming_msgs: list[BaseMessage] = []
-        # 全轮次持续锚定角色自有对话示例，防止第3轮之后退化为通用AI客服腔
-        for u_text, a_text in build_companion_priming_pairs(
-            char_obj,
-            include_mind_tag=bool(state.get('mind_monologue_enabled')),
-        ):
-            priming_msgs.append(HumanMessage(content=u_text))
-            priming_msgs.append(AIMessage(content=a_text))
+        # 全轮次持续锚定角色自有对话示例，防止第3轮之后退化为通用AI客服腔；用户要求“别演了/直接说”时暂撤闲聊示例
+        if not plain_direct:
+            for u_text, a_text in build_companion_priming_pairs(
+                char_obj,
+                include_mind_tag=bool(state.get('mind_monologue_enabled')),
+            ):
+                priming_msgs.append(HumanMessage(content=u_text))
+                priming_msgs.append(AIMessage(content=a_text))
         assembled = [SystemMessage(content=unified_sys), *priming_msgs, *history_msgs]
         return trim_messages_for_inference(
             assembled,
@@ -334,24 +333,49 @@ def build_inference_messages(
         pending_query = (state.get('kb_pending_query') or '').strip()
         pending_hint = f'（原问题：「{pending_query}」）' if pending_query else ''
         invoke_messages.append(SystemMessage(content=(
-            f'上一轮你已经就用户的问题{pending_hint}追问过文档名或关键词。'
-            '本轮分三种情况处理：'
-            '① 用户提供了新线索 → 调用 search_knowledge_base 再查一次；'
-            '② 用户明确要求直接回答、不再补充资料 → 用当前角色口吻自然说明资料里没有这部分，'
+            f'上一轮你在本地知识库就用户的问题{pending_hint}未直接命中。'
+            '本轮分四种情况处理：'
+            '① 用户提供了新的本地文档线索 → 调用 search_knowledge_base 再查一次；'
+            '② 用户明确要求联网搜索/上网查，或该问题本就属于互联网公开信息/外部产品或版本 → 立即改调 search_web 联网搜索，绝不要说“做不到联网搜索”；'
+            '③ 用户明确要求直接回答、不再补充资料 → 用当前角色口吻自然说明资料里没有这部分，'
             '若按通用理解回答须直白标明不是来自对方资料；'
-            '③ 用户转移了话题（问的是别的事）→ 不要再提原问题，'
+            '④ 用户转移了话题（问的是别的事）→ 不要再提原问题，'
             '直接像平常一样回应新话题，不要套用降级话术。'
         )))
-    if state.get('temporal_hint'):
+    if allow_retry_hint and state.get('web_followup_turn') and not state.get('web_searched_this_turn'):
+        web_topic = (state.get('web_pending_query') or '').strip()
+        web_topic_hint = f'（上一轮联网检索关键词：「{web_topic}」）' if web_topic else ''
         invoke_messages.append(SystemMessage(content=(
-            f'【时间感知】{state["temporal_hint"]}。'
-            '当前日期与时间差已直接提供在此，普通闲聊和日期估算不要调用 get_time；'
-            '若距离上次对话间隔较久、在饭点或深夜，请用生活口吻自然带出时间感（例如“这么晚还没吃？”“都忙到这会儿了”），不要像电子表一样冷冰冰报精确钟点。'
+            f'上一轮你刚使用 search_web 做过联网搜索{web_topic_hint}。'
+            '本轮分三种情况处理：'
+            '① 用户在补充新线索、别名、领域细节或追问同一事物 → 必须把原主题词与本轮新线索组合成更精准的关键词，'
+            '重新调用 search_web 搜索（绝不可不调工具就顺着上文写“我又搜了一遍还是没找到”）；'
+            '② 用户只是承接上一轮已核实结果发表感想、无需新资料 → 直接自然回应；'
+            '③ 用户已明显切换为无关日常话题 → 直接像平常一样聊天，不要再提之前未搜到的内容。'
         )))
+    if state.get('compliance_retried') and state.get('compliance_retry_reason'):
+        invoke_messages.append(SystemMessage(content=build_compliance_correction_note(
+            state.get('compliance_retry_reason') or '',
+            state.get('web_pending_query') or '',
+        )))
+    if state.get('temporal_hint'):
+        if style_mode == 'advisor':
+            invoke_messages.append(SystemMessage(content=(
+                f'【时间背景】{state["temporal_hint"]}。'
+                '当前日期与时间仅作时效参考；除非用户明确询问时间，否则不要主动寒暄时间、熬夜或吃饭。'
+            )))
+        else:
+            invoke_messages.append(SystemMessage(content=(
+                f'【时间感知】{state["temporal_hint"]}。'
+                '当前日期与时间差已直接提供在此，普通闲聊和日期估算不要调用 get_time；'
+                '若距离上次对话间隔较久、在饭点或深夜，请用生活口吻自然带出时间感（例如“这么晚还没吃？”“都忙到这会儿了”），不要像电子表一样冷冰冰报精确钟点。'
+            )))
     if instruction:
         invoke_messages.append(SystemMessage(content=instruction))
+    elif plain_direct:
+        invoke_messages.append(SystemMessage(content=_PLAIN_DIRECT_MODE_INSTRUCTION))
 
-    invoke_messages = dedupe_current_turn_kb_messages(invoke_messages)
+    invoke_messages = dedupe_current_turn_tool_messages(invoke_messages)
     final_messages = with_grounding_rules_fn(invoke_messages)
     rag_hit = any(
         isinstance(m, SystemMessage) and m.content == KB_GROUNDING_RULES
@@ -359,15 +383,23 @@ def build_inference_messages(
     )
     if rag_hit and (state.get('mind_monologue_enabled') or state.get('voice_emotion_enabled') or state.get('temporal_hint')):
         spec = normalize_persona_spec(char_spec) if char_spec else {}
-        tone = '、'.join(spec.get('tone') or []) or '自然口语'
+        tone = '、'.join(spec.get('tone') or []) or ('直奔重点、高信息密度' if style_mode == 'advisor' else '自然口语')
         forbidden = '；'.join(spec.get('forbidden') or []) or '禁用AI客服腔'
-        address_hint = f'；称呼对方：{spec["address"]}' if spec.get('address') else ''
         who = f'「{char_name}」' if char_name else '当前角色'
-        final_messages.append(SystemMessage(content=(
-            f'【人设口吻保真】上述证据与引用规范只约束事实准确性与来源标注；'
-            f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
-            '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
-        )))
+        if style_mode == 'advisor':
+            final_messages.append(SystemMessage(content=(
+                f'【高信息密度输出】上述证据与引用规范约束事实准确性与来源标注。'
+                f'请保持{who}干练直白的顾问风格（语气：{tone}；禁区：{forbidden}）：'
+                '首句直接回答用户核心问题，紧接着只保留关键节点、组件、参数阈值与边界条件，'
+                '去掉开场垫话、无关模块铺陈和客套反问，说完即止并另起一行标明来源。'
+            )))
+        else:
+            address_hint = f'；称呼对方：{spec["address"]}' if spec.get('address') else ''
+            final_messages.append(SystemMessage(content=(
+                f'【人设口吻保真】上述证据与引用规范只约束事实准确性与来源标注；'
+                f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
+                '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
+            )))
 
     return trim_messages_for_inference(
         final_messages,

@@ -117,10 +117,10 @@ def strip_stacked_self_subject(text: str, self_aliases: tuple[str, ...] | list[s
         return text
     escaped = '|'.join(re.escape(a) for a in clean_aliases)
     if '我' in text:
-        stacked_pat = re.compile(rf'(^|[，,。\.！!？?、\s~～])我\s*(?:{escaped})')
+        stacked_pat = re.compile(rf'(^|[，,。\.！!？?、\s~～…])我\s*(?:{escaped})')
         text = stacked_pat.sub(r'\1我', text)
     third_person_pat = re.compile(
-        rf'(^|[，,。\.！!？?、\s~～])(?:{escaped})'
+        rf'(^|[，,。\.！!？?、\s~～…])(?:{escaped})'
         r'(?=(?:刚|才刚|正|先|现在|刚才|已经|本来|打算|准备|还在|也在|也想|也刚|要去|想去|先去|睡醒|饿了|困了))'
     )
     return third_person_pat.sub(r'\1我', text)
@@ -181,14 +181,14 @@ class ChatOpenerGuard:
         # 先把已完整出现的双主语或第三人称自述主语替换掉
         buf = strip_stacked_self_subject(buf, self._aliases)
         # 若末尾以可能构成“我+别名”或“别名+自述动作”的不完整前缀结尾，暂留尾巴等待下个 chunk
-        hold_wo = re.search(r'(?:^|[，,。\.！!？?、\s~～])(我[^\s，,。\.！!？?、~～]{0,' + str(self._alias_max_len) + r'})$', buf)
+        hold_wo = re.search(r'(?:^|[，,。\.！!？?、\s~～…])(我[^\s，,。\.！!？?、~～…]{0,' + str(self._alias_max_len) + r'})$', buf)
         if hold_wo:
             suffix = hold_wo.group(1)
             after_wo = suffix[1:].lstrip()
             if after_wo == '' or any(a.startswith(after_wo) for a in self._aliases):
                 self._subj_buf = suffix
                 return buf[:-len(suffix)]
-        hold_alias = re.search(r'(?:^|[，,。\.！!？?、\s~～])([^\s，,。\.！!？?、~～]{1,' + str(self._alias_max_len + 2) + r'})$', buf)
+        hold_alias = re.search(r'(?:^|[，,。\.！!？?、\s~～…])([^\s，,。\.！!？?、~～…]{1,' + str(self._alias_max_len + 2) + r'})$', buf)
         if hold_alias:
             suffix = hold_alias.group(1)
             if any(a.startswith(suffix) or (suffix.startswith(a) and len(suffix) <= len(a) + 2) for a in self._aliases):

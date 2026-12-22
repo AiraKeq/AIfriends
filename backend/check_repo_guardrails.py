@@ -160,6 +160,7 @@ def check_safety_guardrail_wiring() -> list[str]:
         (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'chat.py', ('UnsafeOutputStreamGuard(',)),
         (WEB_DIR / 'views' / 'friend' / 'message' / 'chat' / 'service.py', ('sanitize_model_output(',)),
         (WEB_DIR / 'views' / 'friend' / 'message' / 'memory' / 'update.py', ('sanitize_memory_lines(', 'contains_unsafe_language(')),
+        (WEB_DIR / 'web_search.py', ('validate_searxng_base_url', 'sanitize_external_snippet', 'check_unsafe_user_input(', 'is_safe_wiki_url', 'fetch_safe_wiki_excerpt')),
     )
     for file_path, tokens in required_wiring:
         if not file_path.exists():

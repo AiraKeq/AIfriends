@@ -215,6 +215,9 @@ class MessageChatView(APIView):
                     'kb_retried': False, 'kb_pending_query': None, 'kb_status': None,
                     'kb_searched_this_turn': False, 'kb_results': [], 'kb_retry_turn': False,
                     'kb_sources': [], 'kb_snippets': [], 'tool_history': [],
+                    'web_followup_ttl': 0, 'web_pending_query': None, 'web_searched_this_turn': False,
+                    'web_followup_turn': False, 'task_route': None, 'task_route_reason': None,
+                    'compliance_retried': False, 'compliance_retry_needed': False, 'compliance_retry_reason': None,
                 }, as_node='finish_turn')
                 raise
             finally:
