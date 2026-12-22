@@ -327,6 +327,7 @@ def _passes_relevance_gate(
     *,
     query: str = '',
     doc_text: str = '',
+    borderline_needs_lexical: bool = False,
 ) -> bool:
     if mode == 'vector':
         return distance is not None and distance <= distance_threshold
@@ -345,12 +346,22 @@ def _passes_relevance_gate(
         has_cjk = bm25_score >= cjk_min and (not query or clusters >= 2 or coverage >= 0.6)
         return (has_ascii or has_cjk) and ascii_grp_cov >= 0.5
 
-    # hybrid: 强语义命中（中距离带校验查询中显式英文字母标识），或关键词命中且未被语义/概念簇门禁否决
+    # hybrid: 核心语义距离直接放行；边界语义距离（>0.78）需词法复核；其余走关键词 + 距离安全上限
+    strong_single_brand_cjk = (
+        len(q_ascii_groups) == 1
+        and clusters >= 3
+        and bm25_score >= max(bm25_strong_score, 5.5)
+    )
     if distance is not None and distance <= distance_threshold:
-        if query and q_ascii_groups and distance > 0.65 and doc_text:
+        if query and q_ascii_groups and distance > 0.65 and doc_text and not strong_single_brand_cjk:
             doc_tokens = set(tokenize_mixed(doc_text))
             doc_ascii_cov = sum(1 for g in q_ascii_groups if g & doc_tokens) / len(q_ascii_groups)
             if doc_ascii_cov < 0.6:
+                return False
+        if borderline_needs_lexical and distance > min(0.78, distance_threshold - 0.05):
+            if bm25_score < bm25_min_score:
+                return False
+            if query and ascii_hits == 0 and clusters < 2 and coverage < 0.6:
                 return False
         return True
 
@@ -366,7 +377,7 @@ def _passes_relevance_gate(
         has_cjk = (
             cjk_strong
             and (not query or clusters >= 2 or coverage >= 0.6)
-            and ascii_grp_cov >= 0.5
+            and (ascii_grp_cov >= 0.5 or strong_single_brand_cjk)
         )
         if not (has_ascii or has_cjk):
             return False
@@ -500,6 +511,7 @@ def hybrid_retrieve(
                 entry['distance'] = dist_val
                 entry['vec_rank'] = rank
 
+    idx = None
     if mode in ('hybrid', 'bm25'):
         idx = (
             bm25_index
@@ -544,6 +556,7 @@ def hybrid_retrieve(
                 if scoped_rank >= fetch_k:
                     break
 
+    borderline_needs_lexical = bool(idx is not None and idx.n_docs >= 5 and bm25_min > 0)
     passed: list[dict] = []
     for entry in candidates.values():
         if not _passes_relevance_gate(
@@ -558,6 +571,7 @@ def hybrid_retrieve(
             hybrid_exact_ascii_max_distance=hyb_exact_ascii_max_dist,
             query=query,
             doc_text=f"{entry.get('section', '')}\n{entry.get('content', '')}",
+            borderline_needs_lexical=borderline_needs_lexical,
         ):
             continue
 

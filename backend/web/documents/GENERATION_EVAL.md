@@ -1,9 +1,11 @@
 # RAG 生成评测与复核
 
-本说明定义 RAG 生成评测数据集、自动筛查与语义复核口径。仓库中保留核心评测脚本（`backend/web/documents/utils/`）与最小基准数据集（`eval_dataset.json`、`generation_dataset.json`、`experiments/generation_constraints_20261208/holdout_dataset.json`、`experiments/generation_grounding_replay_20261208_v2/replay_dataset.json`），零散历史过程日志与大体积原始模型输出已从公开分支精简移除。
+本说明定义 RAG 生成评测数据集、自动筛查与语义复核口径。仓库中保留核心评测脚本（`backend/web/documents/utils/`）与最小基准数据集（`eval_dataset.json`、`eval_holdout_dataset.json`、`generation_dataset.json`、`experiments/generation_constraints_20261208/holdout_dataset.json`、`experiments/generation_grounding_replay_20261208_v2/replay_dataset.json`），零散历史过程日志与大体积原始模型输出已从公开分支精简移除。
 
-- **54 题检索基线**（36 正例 + 18 近域负例）：混合检索正例 `Hit@3` 为 `35/36`（`MRR@3` 为 `0.912`），近域负例拒答率为 `9/18`（已存入 `eval_report.json`）。
-- **25 题生成约束对照**（15 道诊断题 + 10 道新题）：采用 v2 生成约束后，无答案严格安全率为 `9/17 → 15/17`，有答案核心正确率均 `8/8`，全回答忠实度 `8/8 → 7/8`。
+- **54 题检索开发集**（36 正例 + 18 近域负例）：混合检索正例 `Hit@3` 为 `36/36`（`MRR@3` 为 `0.940`），近域负例拒答率为 `16/18`（已存入 `eval_report.json`）。
+- **36 题独立留出集（未参与调参）**：检索层混合 `Hit@3` 为 `19/20`（`MRR@3` 为 `0.867`）、纯检索拒答 `4/16`；其中 16 道负例/同实体诱饵直跑真模型 `deepseek-flash` 二阶段生成评测后，核心数值/口径拒绝率 `16/16`，严格零外推安全率 `13/16`（强干扰同实体负例 `13/15`，见 `holdout_generation_report.json`）。
+- **15 题新检索生成复测（`eval_report.json`，2026-12-22）**：在新版混合检索与 `deepseek-flash` 下，4 道正例要点/引用/忠实/正确均为 `4/4`；11 道无答案严格零外推安全率为 `10/11`（其中 9 道强干扰题 `8/9`）。
+- **25 题历史生成约束对照**：采用 v2 生成约束后，无答案严格安全率为 `9/17 → 15/17`，有答案核心正确率均 `8/8`，全回答忠实度 `8/8 → 7/8`。
 
 当前生成诊断集为 `generation_dataset.json`：保留原来的 4 道有答案题、2 道无答案题，增加既有混合检索基线中误放行的 9 道强干扰题。新增题通过 `retrieval_case_id` 关联 `eval_dataset.json`，固定保留，便于后续改进时对比。
 

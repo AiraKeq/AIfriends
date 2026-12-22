@@ -35,6 +35,8 @@ backend/tts_debug.log
 # ── Node / 前端 ───────────────────────────────────────────────
 node_modules/
 dist/
+frontend/test-results/
+frontend/playwright-report/
 
 # ── VAD 模型（npm install 后手动复制，体积大，不进仓库）─────────
 frontend/public/vad/

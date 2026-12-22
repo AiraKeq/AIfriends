@@ -1303,6 +1303,37 @@ class HybridRetrieverTests(TestCase):
             [],
         )
 
+        # 4. 多文档边界距离区（0.78 < dist <= 0.85）缺少词法呼应时不得仅靠语义放行近域负例
+        five_records = [
+            *records,
+            ChunkRecord(source='extra2.md', section='私信', content='私信界面提供置顶会话、免打扰与清空聊天记录按钮。'),
+            ChunkRecord(source='extra3.md', section='计费', content='按 token 与语音合成字符数分别统计用量。'),
+        ]
+        five_bm25 = BM25Index(five_records)
+        borderline_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=24: [
+                (Document(page_content=five_records[3].content, metadata={'source': five_records[3].source, 'section': five_records[3].section}), 0.83),
+            ]
+        )
+        self.assertEqual(
+            hybrid_retrieve('私信发出去能不能撤回或看已读回执', vector_db=borderline_vdb, k=3, mode='hybrid', bm25_index=five_bm25),
+            [],
+        )
+
+        # 5. 查询仅含 1 个前置品牌名、而正文多个中文概念词强命中子分块时，不应因缺少品牌字样错杀
+        subchunk_records = [
+            *five_records,
+            ChunkRecord(source='voice.md', section='语音参数', content='对话语音合成统一采用 24000Hz PCM 采样率流式输出。'),
+        ]
+        sub_bm25 = BM25Index(subchunk_records)
+        sub_vdb = SimpleNamespace(
+            similarity_search_with_score=lambda query, k=24: [
+                (Document(page_content=subchunk_records[-1].content, metadata={'source': 'voice.md', 'section': '语音参数'}), 0.96),
+            ]
+        )
+        sub_hits = hybrid_retrieve('AIFriends 对话语音合成 采样率 输出', vector_db=sub_vdb, k=3, mode='hybrid', bm25_index=sub_bm25)
+        self.assertEqual([h['source'] for h in sub_hits], ['voice.md'])
+
     def test_character_scope_isolation_in_hybrid_retrieve(self):
         from types import SimpleNamespace
         from langchain_core.documents import Document

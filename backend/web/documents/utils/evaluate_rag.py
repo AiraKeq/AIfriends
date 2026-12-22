@@ -5,6 +5,7 @@
 自动规则检查与逐题语义复核独立统计。
 """
 import argparse
+import hashlib
 import json
 import os
 import time
@@ -287,11 +288,20 @@ def main():
         db = lancedb.connect(str(docs_dir / 'lancedb_storage'))
         embeddings = CustomEmbeddings()
         vector_db = LanceDB(connection=db, embedding=embeddings, table_name=TABLE_NAME)
+        holdout_path = docs_dir / 'eval_holdout_dataset.json'
+        holdout_dataset = json.loads(holdout_path.read_text(encoding='utf-8')) if holdout_path.exists() else None
         report = {
             'dataset_size': len(dataset),
             'modes': evaluate_modes(dataset, vector_db, db),
             'closed_loop': run_real_closed_loop_checks(),
         }
+        if holdout_dataset is not None:
+            report['holdout'] = {
+                'dataset_size': len(holdout_dataset),
+                'dataset_sha256': hashlib.sha256(holdout_path.read_bytes()).hexdigest(),
+                'note': '独立留出盲测集，不参与检索阈值校准，用于检验真实泛化与拒答。',
+                'modes': evaluate_modes(holdout_dataset, vector_db, db),
+            }
         for key, value in previous.items():
             if key not in report:
                 report[key] = value
@@ -334,6 +344,19 @@ def main():
     print('  正样本 L2 距离范围:', mode_summary['hybrid']['pos_distance_range'])
     print('  负样本 L2 距离范围:', mode_summary['hybrid']['neg_distance_range'])
     print('\n闭环验证结果:', json.dumps(closed_loop, ensure_ascii=False, indent=2))
+    if report.get('holdout'):
+        h_modes = report['holdout']['modes']
+        print(f'\n=== 独立留出集（Holdout，共 {report["holdout"]["dataset_size"]} 题，未参与调参）===')
+        for mode in ('vector', 'bm25', 'hybrid'):
+            m = h_modes[mode]
+            print(
+                f'{mode:<10} '
+                f'{m["hit_at_3"]:<5.3f} ({m["pos_hits"]:<6}) '
+                f'{m["mrr_at_3"]:<8.3f} '
+                f'{m["rejection_acc"]:<5.3f} ({m["neg_rejected"]:<6}) '
+                f'{m["overall_acc"]:<10.3f} '
+                f'{m["retrieval_avg_latency_ms"]:<12.2f}'
+            )
     if args.with_generation:
         summary = {k: v for k, v in report['generation_eval'].items() if k != 'details'}
         print('\n生成评测摘要（完整证据见 generation_review.md）:', json.dumps(summary, ensure_ascii=False, indent=2))

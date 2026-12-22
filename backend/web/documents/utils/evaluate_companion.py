@@ -1,4 +1,4 @@
-"""陪伴质量与长程一致性的确定性离线评测基准（无真实大模型调用）。"""
+"""陪伴编排与门禁的确定性离线回归基准（无真实大模型调用）。"""
 from __future__ import annotations
 
 import json
@@ -347,7 +347,7 @@ def evaluate_long_horizon_retention(turns: int = 30) -> dict:
 
 def run_companion_benchmark() -> dict:
     return {
-        'methodology': '离线确定性基线：面向五层提示词、意图路由、流式/草案门禁与30轮记忆上下文编排的自动化评测，不代表真实大模型人工盲评自然度。',
+        'methodology': '陪伴编排与门禁离线回归基线：验证五层提示词前缀不变性、意图分流、流式/草案拦截门禁与30轮上下文结构约束（不代表真实大模型对话自然度）。',
         'prompt_layering': evaluate_prompt_layering(),
         'turn_routing': evaluate_turn_routing(),
         'style_and_guards': evaluate_style_and_guards(),

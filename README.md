@@ -14,17 +14,17 @@
 - **五层热同步人设与情感语音**：L0–L4 五层提示词区分 `companion` 与 `advisor` 双风格，每轮原地热同步并在长对话中持续锚定角色示例；隐式情绪标签驱动百炼 CosyVoice 句段聚合合成（首段达有意义逗号停顿提早发包降延迟），并支持基于 `request_id` 的请求级并发取消。
 - **安全防线与可观测性**：内置历史人物禁谈、模糊拼音谐音检测、诱导覆写与独立安全向量库四层内容防线；Web 侧落实 Fail-Closed 生产配置校验、Weak Password 拦截、Token 轮换拉黑、`Nginx` 阻止知识原文件直连与 HTTPS 强制跳转；按 `turn_id` 串联 `ChatTraceLog` 与 `Langfuse`。
 
-## 实测指标（固定集 / 诊断集，非线上总体准确率）
+## 实测指标（明确区分开发集、独立留出集与真实模型实测）
 
 | 指标 | 结果 | 口径说明 |
 | --- | --- | --- |
-| 检索 Hit@3（54 题） | 向量 `16/36` · BM25 `34/36` · 混合 **`36/36`** | 36 道正例，固定评测集（`eval_report.json`） |
-| MRR@3（54 题） | `0.431` · `0.870` · **`0.940`** | 同上 |
-| 近域负例拒答（54 题） | `11/18` · `15/18` · **`14/18`** | 18 道近域负例（概念簇去重叠 + 显式标识符过滤 + RRF 距离门控） |
-| 陪伴质量基准（离线集） | 前缀不变 `10/10` · 意图分流 `24/24` · 风格门禁 `20/20` · 30 轮保真 `7/7` | 确定性编排与门禁基线（`evaluate_companion.py`，非真实大模型人工盲评） |
-| 生成对照（25 题诊断集） | 无答案严格安全 `9/17 → 15/17`；有答案核心正确 `8/8` | 历史固定证据诊断集，非独立泛化测试集 |
-| 自动化回归 | 后端全量 `193` 项（16 模块）+ 前端 Vitest `10` 项（3 组），含真 LanceDB 临时库与 Vue 交互单测 | 模型与语音服务打桩，本地及 CI 同跑 |
-| 单机并发（4 核 4G） | 4 并发首音频 `p95 13.329 s`；`TTS_MAX_CONCURRENT=2` | 单 Gunicorn worker 共享 ONNX 模型内存（含排队） |
+| 检索开发集（54 题） | 向量 `16/36 · 0.431 · 11/18`｜BM25 `34/36 · 0.870 · 15/18`｜混合 **`36/36 · 0.940 · 16/18 (88.9%)`** | Hit@3 · MRR@3 · 近域负例拒答（`eval_report.json`） |
+| 独立检索留出集（36 题，零调参） | 向量 `11/20 · 0.525 · 9/16`｜BM25 `19/20 · 0.892 · 2/16`｜混合 **`19/20 (95.0%) · 0.867 · 纯检索拒答 4/16`** | 冻结检索器直跑 `eval_holdout_dataset.json`（含 15 题同实体诱饵） |
+| RAG 生成评测（诊断 + 留出负例） | 15 题诊断集正例 **`4/4`** · 无答案严格安全 **`10/11 (90.9%)`**；16 题留出负例核心拒绝 **`16/16`** · 严格零外推 **`13/16 (81.3%)`** | `deepseek-flash` 真图运行 + 证据 SHA256 逐题严格复核（`eval_report.json` / `holdout_generation_report.json`） |
+| 陪伴编排与门禁回归基准（离线集） | 前缀不变 `10/10` · 意图分流 `24/24` · 风格门禁 `20/20` · 30 轮上下文结构断言 `7/7` | 确定性结构与门禁基线（`evaluate_companion.py`，非真实大模型对话评分） |
+| 真实模型 20 轮陪伴长对话 | 标签/套话/问卷/双主语 **`0` 泄漏**；相邻 2-gram 重复度 `0.0354`；12 轮后召回过敏与杭州；独立裁判 **`4/5`** | `evaluate_real_companion.py` 实跑 `deepseek-flash` + 第 10 轮摘要生成（附检出 4 处细节瑕疵） |
+| 语音 TTFA 优化对照（CosyVoice） | 单路 **`p50 1147.2→616.5 ms (-46.3%)`** · **`p95 1356.6→714.9 ms (-47.3%)`**；2 并发 **`p95 1495.9→686.0 ms (-54.1%)`** | 实连百炼 `cosyvoice-v3-flash` 50 字/秒流式 A/B 测（`tts_latency_report.json`；4 核 4G 含模型与排队 4 并发 `p95 13.329 s`） |
+| 自动化与真浏览器 E2E 回归 | 后端 `193` 项（16 模块含真 LanceDB）+ 前端 Vitest `10` 项 + Playwright Chromium E2E **`3` 项** | 模型与语音在单测/E2E 打桩；E2E 覆盖试玩取消、确认门入库、过期 Token `401` 续期与音色切换 |
 
 ## 架构总览
 
@@ -122,12 +122,13 @@ npm ci && npm run dev
 $env:API_THROTTLE_ENABLED='False'
 ../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
-# 前端单元测试与构建校验（工作目录：frontend）
+# 前端单元测试、构建校验与真浏览器 E2E（工作目录：frontend）
 npm test
 npm run build
+npm run test:e2e
 ```
 
-> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（`190` 项）；正常本机、CI 与 Linux 服务器均执行全量 16 个模块（`193` 项）+ 前端 Vitest（`10` 项）。
+> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（`190` 项）；正常本机、CI 与 Linux 服务器均执行全量 16 个模块（`193` 项）+ 前端 Vitest（`10` 项），本机额外运行 Playwright Chromium E2E（`3` 项全链路）。
 
 ## 部署边界与延伸文档
 

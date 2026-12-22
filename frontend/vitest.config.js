@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    include: ['src/**/*.{test,spec}.{js,mjs,ts}'],
+    exclude: ['e2e/**', 'node_modules/**'],
     clearMocks: true,
     restoreMocks: true,
   },
