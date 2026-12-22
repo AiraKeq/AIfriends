@@ -51,7 +51,15 @@ sudo docker compose up -d
 2. 浏览器打开 `http://127.0.0.1:6099` 扫码登录你的 Bot QQ 号。
 3. 在 NapCat 网络配置中启用 **OneBot v11 WebSocket 服务端**，监听端口 `3001`，Token 填 `.env` 里的 `NAPCAT_TOKEN`。
 
-## 4. 启动 AIFriends 后端、QQ Bot 与 Nginx
+## 4. 启动 AIFriends 后端、QQ Bot、SearXNG 与 Nginx
+
+如需启用内网实时联网搜索（`search_web`），先在本地回环启动轻量 SearXNG 容器（仅监听 `127.0.0.1:8080`，只读根文件系统）：
+
+```bash
+sudo bash /opt/aifriends/deploy/searxng/start_searxng.sh
+```
+
+启动后端与 QQ Bot 服务并应用 Nginx 配置：
 
 ```bash
 sudo cp /opt/aifriends/deploy/aifriends-backend.service /etc/systemd/system/
