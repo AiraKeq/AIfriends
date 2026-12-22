@@ -3,8 +3,10 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase, override_settings
 
+from backend.settings import validate_production_security_config
 from web.views import health as health_views
 
 
@@ -39,3 +41,23 @@ class HealthViewTests(TestCase):
         self.assertIn('no-cache', response['Cache-Control'])
         self.assertIn('no-store', response['Cache-Control'])
         self.assertNotIn('X-App-Version', response)
+
+
+class SecurityDefaultsTests(TestCase):
+    def test_production_config_fails_closed_on_weak_or_missing_settings(self):
+        for bad_key in ('', 'short', 'django-insecure-test-key', 'replace-with-a-long-random-secret-key'):
+            with self.subTest(bad_key=bad_key):
+                with self.assertRaises(ImproperlyConfigured):
+                    validate_production_security_config(False, bad_key, ['lorrie.ltd'])
+
+        with self.assertRaises(ImproperlyConfigured):
+            validate_production_security_config(False, 'a' * 40, [])
+
+        validate_production_security_config(False, 'a' * 40, ['lorrie.ltd'])
+        validate_production_security_config(True, '', [])
+
+    def test_settings_default_debug_is_false_without_static_insecure_key(self):
+        settings_path = Path(__file__).resolve().parents[1] / 'backend' / 'settings.py'
+        text = settings_path.read_text(encoding='utf-8')
+        self.assertIn("_env_bool('DJANGO_DEBUG', default=False)", text)
+        self.assertNotIn("django-insecure-#%", text)

@@ -11,9 +11,11 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import dotenv_values, load_dotenv
 
 load_dotenv()
@@ -54,14 +56,60 @@ def _env_list(name: str, default: list[str] | None = None) -> list[str]:
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    'DJANGO_SECRET_KEY',
-    'django-insecure-#%_1gfge+vxl+er#x8*u%+%g=@y-ni!o=&x5two$g(eu--jk$n',
+DEBUG = _env_bool('DJANGO_DEBUG', default=False)
+
+_RAW_SECRET_KEY = (os.getenv('DJANGO_SECRET_KEY') or '').strip()
+_PLACEHOLDER_SECRET_KEYS = frozenset({
+    'replace-with-a-long-random-secret-key',
+    'changeme',
+    'secret',
+})
+_NON_SERVING_MANAGEMENT_CMDS = frozenset({
+    'test', 'makemigrations', 'migrate', 'check', 'showmigrations',
+    'collectstatic', 'seed_demo_data', 'createsuperuser',
+})
+_IN_TEST_OR_BUILD_CMD = (
+    'test' in sys.argv
+    or 'unittest' in sys.modules
+    or _env_bool('TESTING', default=False)
+    or (len(sys.argv) > 1 and sys.argv[1] in _NON_SERVING_MANAGEMENT_CMDS)
 )
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = _env_bool('DJANGO_DEBUG', default=True)
+
+def validate_production_security_config(
+    debug: bool,
+    secret_key: str,
+    allowed_hosts: list[str] | tuple[str, ...],
+) -> None:
+    """生产模式（DJANGO_DEBUG=False）强制 Fail-Closed 校验，禁止使用默认/弱密钥或空 Host 启动。"""
+    if debug:
+        return
+    clean_key = (secret_key or '').strip()
+    if (
+        not clean_key
+        or len(clean_key) < 32
+        or clean_key.startswith('django-insecure-')
+        or clean_key in _PLACEHOLDER_SECRET_KEYS
+    ):
+        raise ImproperlyConfigured(
+            '生产配置错误（DJANGO_DEBUG=False）：必须设置不少于 32 位的随机 DJANGO_SECRET_KEY，禁止使用默认或占位密钥启动。'
+        )
+    if not allowed_hosts:
+        raise ImproperlyConfigured(
+            '生产配置错误（DJANGO_DEBUG=False）：必须显式配置 DJANGO_ALLOWED_HOSTS。'
+        )
+
+
+ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
+
+if not _IN_TEST_OR_BUILD_CMD:
+    validate_production_security_config(DEBUG, _RAW_SECRET_KEY, ALLOWED_HOSTS)
+
+# 本地显式开启 DEBUG=True 或非服务命令（test/makemigrations）未配密钥时，仅生成当前进程临时密钥，不在仓库硬编码默认密钥
+SECRET_KEY = _RAW_SECRET_KEY or os.environ.setdefault(
+    '_AIFRIENDS_EPHEMERAL_DEV_SECRET',
+    secrets.token_urlsafe(50),
+)
 
 # ★ refresh_token cookie 的 Secure 标记 ★
 # 线上纯 HTTP 时，Secure cookie 会被浏览器直接丢弃 —— 页面一刷新就掉登录。
@@ -73,8 +121,6 @@ CSRF_COOKIE_SECURE = COOKIE_SECURE
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
-
-ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', default=[])
 
 # 当前部署版本：发布脚本写入 .env，仅用于内部记录，不再对外响应暴露
 APP_VERSION = (os.getenv('APP_VERSION') or 'dev').strip()

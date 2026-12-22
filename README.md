@@ -1,27 +1,31 @@
 # AIFriends
 
-支持 Web 聊天与 QQ 机器人的 AI 角色陪伴与知识问答平台。后端使用 Django 6、DRF、LangGraph 与 SQLite（WAL 模式）；知识库使用本地 BGE 向量、LanceDB 与 BM25/RRF；联网检索使用自建 Docker SearXNG；前端使用 Vue 3，支持文字、情绪语音和长期记忆确认。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## 项目速览
+面向角色陪伴与知识问答场景的全栈 AI 对话平台，提供 **Web**（含免注册 5 轮访客试玩）与 **QQ Bot** 双端入口。后端基于 Django 6 / DRF、LangGraph 与 SQLite（WAL）；知识库结合本地 ONNX BGE、LanceDB 与 BM25/RRF；联网检索接入自建 Docker SearXNG；前端使用 Vue 3，支持 SSE 流式文本、情感语音与确认门记忆。
 
-- 在线体验：<https://lorrie.ltd>（免注册试玩 2 个官方演示角色：「AIFriends 架构助手」与「星汐」；登录后可创建自己的角色）
-- 代码仓库：<https://github.com/AiraKeq/AIfriends>
-- 技术栈：Django 6 + DRF · LangGraph · BGE(ONNX) + LanceDB + BM25/RRF · Docker SearXNG · 只读 MCP · Vue 3 · SSE · 百炼 ASR / CosyVoice · Langfuse · Nginx + Gunicorn
+- **在线体验**：<https://lorrie.ltd>（免注册试玩「AIFriends 架构助手」与陪伴角色「星汐」2 个官方演示角色）
+- **核心技术栈**：Django 6 + DRF · LangGraph · BGE(ONNX) + LanceDB + BM25/RRF · Docker SearXNG · 只读 MCP · Vue 3 · SSE · 百炼 ASR / CosyVoice · Langfuse · Nginx + Gunicorn
 
-### 指标汇总
+## 核心亮点
 
-| 指标 | 结果 | 口径 |
+- **LangGraph 状态机与意图路由**：`route_turn` 自动分流陪伴纯闲聊（去工具 Schema）与多工具任务（支持跨轮联网追问 `web_followup_ttl`）；集成 `get_time`、`search_knowledge_base`、`search_web`（SearXNG）与 `save_memory`（`confirm` `interrupt` 确认门），未调工具声称已搜/不能联网时触发 `guard_retry` 纠偏重入，检索故障直走 `kb_error` 确定性出口。
+- **混合 RAG 检索与只读 MCP**：支持 Markdown / TXT / PDF 切片、角色专属 / 混合 / 全局作用域与事务级版本快照回滚；提供基于官方 `mcp` SDK 的只读 `MCP Server`（限定仅检索 `is_demo=True` 演示角色公开知识）。
+- **五层热同步人设与情感语音**：L0–L4 五层提示词区分 `companion` 与 `advisor` 双风格，每轮原地热同步；隐式情绪标签驱动百炼 CosyVoice 句段聚合合成，并支持基于 `request_id` 的请求级并发取消。
+- **安全防线与可观测性**：内置历史人物禁谈、模糊拼音谐音检测、诱导覆写与独立安全向量库四层内容防线；Web 侧落实 Fail-Closed 生产配置校验、Weak Password 拦截、Token 轮换拉黑、`Nginx` 阻止知识原文件直连与 HTTPS 强制跳转；按 `turn_id` 串联 `ChatTraceLog` 与 `Langfuse`。
+
+## 实测指标（固定集 / 诊断集，非线上总体准确率）
+
+| 指标 | 结果 | 口径说明 |
 | --- | --- | --- |
-| 检索 Hit@3（54 题） | 向量 18/36 · BM25 34/36 · 混合 35/36 | 36 道正例，固定评测集 |
-| MRR@3（54 题） | 0.486 · 0.907 · 0.912 | 同上 |
-| 近域负例拒答（54 题） | 11/18 · 11/18 · **9/18** | 18 道近域负例；混合检索召回更高，但拒答率反而下降 |
-| 后端回归 | 185 项（Windows 沙箱）/ 188 项（CI 与云端全量 16 模块） | 模型/语音打桩 + 真实临时 LanceDB 读写 |
-| 生成对照（25 题诊断集） | 无答案严格安全 9/17 → 15/17；有答案核心正确 8/8 | 诊断集，非独立测试集 |
-| 单机并发 | 4 并发首音频 p95 13.329 s；TTS 并发上限 2 | 4 核 4G、单 worker，含排队时间 |
+| 检索 Hit@3（54 题） | 向量 `18/36` · BM25 `34/36` · 混合 `35/36` | 36 道正例，固定评测集 |
+| MRR@3（54 题） | `0.486` · `0.907` · `0.912` | 同上 |
+| 近域负例拒答（54 题） | `11/18` · `11/18` · **`9/18`** | 18 道近域负例（混合召回提升同时伴随拒答下降） |
+| 生成对照（25 题诊断集） | 无答案严格安全 `9/17 → 15/17`；有答案核心正确 `8/8` | 诊断集，非独立泛化测试集 |
+| 自动化回归 | 本地沙箱 `187` 项（15 模块）/ CI 与云端全量 `190` 项（16 模块） | 模型与语音打桩 + 真实临时 LanceDB 读写 |
+| 单机并发（4 核 4G） | 4 并发首音频 `p95 13.329 s`；`TTS_MAX_CONCURRENT=2` | 单 Gunicorn worker 共享 ONNX 模型内存（含排队） |
 
-> 数字均来自固定集或诊断集，不代表线上总体准确率；完整口径、失败记录与复验命令见下方「评测与项目材料」。
-
-## 架构与请求链路
+## 架构总览
 
 ```mermaid
 flowchart LR
@@ -53,45 +57,7 @@ flowchart LR
     A --> TR[("ChatTraceLog / Langfuse")]
 ```
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as 用户
-    participant F as Vue 3
-    participant API as Django / DRF + 安全防线
-    participant G as LangGraph（route_turn / agent）
-    participant TOOLS as 混合 RAG / SearXNG / 记忆门
-    participant M as LLM（五层热同步人设）
-    participant T as CosyVoice TTS
-
-    U->>F: 输入文字或语音（ASR）
-    F->>API: POST /api/friend/message/chat/（request_id）
-    API->>API: 四层输入安全拦截（历史人物 / 谐音 / 注入）
-    API->>G: prepare_chat_run（检查点 / 记忆预注入）
-    G->>G: route_turn（区分陪伴纯闲聊 vs 工具任务）
-    alt 纯闲聊直出通道
-        G->>M: 无工具 Schema 推理
-        M-->>G: 口语回复 + 隐式情绪标签
-    else 工具任务通道
-        G->>M: agent 规划（含 guard_retry 纠偏重入）
-        opt 需要检索、联网或记忆确认
-            G->>TOOLS: search_knowledge_base / search_web / save_memory
-            TOOLS-->>G: 片段溯源 / SearXNG 摘要 / interrupt 确认门
-        end
-        G->>M: answer 节点（逐 Token 流式）
-        M-->>G: token 增量
-    end
-    G-->>API: 事件流（content / status）
-    API-->>F: 流式安全检查 → SSE data
-    F-->>U: 逐字渲染
-    API->>T: 情绪参数 + 句段聚合合成
-    T-->>API: PCM 音频
-    API-->>F: SSE audio
-    API->>API: ChatTraceLog + Langfuse
-    API-->>F: SSE trace + [DONE]
-```
-
-## 本地启动
+## 快速启动（本地开发）
 
 建议 Python 3.13+、Node.js 22+。在仓库根目录执行：
 
@@ -101,66 +67,41 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-按 `.env.example` 填写模型配置。音色默认走阿里云 CosyVoice；想用「肥鱼」声线，需要在本机起 CosyVoice3 声音服务，见[肥鱼音色接入指南](deploy/FEIYU_VOICE.md)。知识检索需要在 `backend/models/bge-base-zh-v1.5/` 放置 `tokenizer.json` 和 `model.onnx`，或用 `EMBED_MODEL_DIR` 指定目录；联网搜索需启动 `deploy/searxng/` 下的内网 SearXNG 容器或配置 `SEARXNG_BASE_URL`。模型权重、密钥与用户数据不随仓库分发。没有语音服务时，聊天可降级为文字。
-
-后端终端：
+按 `.env.example` 填写配置：本地开发请显式设置 `DJANGO_DEBUG=True`（生产默认 `False` 并强校验 `DJANGO_SECRET_KEY` 与 `DJANGO_ALLOWED_HOSTS`）。知识检索需在 `backend/models/bge-base-zh-v1.5/` 放置 `tokenizer.json` 与 `model.onnx`（或指定 `EMBED_MODEL_DIR`）；联网搜索需启动 [deploy/searxng/](deploy/searxng/) 容器或配置 `SEARXNG_BASE_URL`；未配置语音服务时聊天自动降级为文字。
 
 ```powershell
-Set-Location backend
+# 后端（工作目录：backend）
 ../.venv/Scripts/python.exe manage.py migrate
 ../.venv/Scripts/python.exe manage.py createsuperuser
 ../.venv/Scripts/python.exe manage.py runserver
+
+# 前端（工作目录：frontend，另开终端）
+npm ci && npm run dev
 ```
 
-前端终端：
+前端麦克风 VAD 需按需在 `frontend/public/vad/` 准备静态资源。
+
+## 测试与门禁
 
 ```powershell
-Set-Location frontend
-npm ci
-npm run dev
-```
-
-前端通过页面主机名的 8000 端口访问开发后端。开发时应在 `.env` 设置合适的 `DJANGO_DEBUG`、`DJANGO_ALLOWED_HOSTS` 和 CORS/CSRF 来源。VAD 资源需要按项目部署方式单独准备在 `frontend/public/vad/`；缺少这些资源时不要将文字启动成功当作麦克风链路已验证。
-
-Linux/macOS 将上述 Python 路径替换为 `.venv/bin/python`。QQ 接入、SearXNG 容器与 Nginx/HTTPS 部署见[部署指南](deploy/DEPLOY_UBUNTU24.md)。
-
-## 主链路与运行边界
-
-- Web 和 QQ 通过聊天 Service 进入 LangGraph：`route_turn` 先按模式与线索分流陪伴纯闲聊（省略工具 Schema）和工具任务（含 `web_followup_ttl` 跨轮联网续聊），支持 `get_time`、`search_knowledge_base`、`search_web`（自建 Docker SearXNG）与 `save_memory`；未调搜索工具却声称无法联网或假装已搜过会触发 `guard_retry` 纠偏重入，写入授权事实前经过 `confirm` 确认门。
-- 系统提示词是五层结构（核心契约/全局风格/角色人格/场景规则/动态状态），老会话每轮原地热同步并按 `companion` / `advisor` 分流输出风格；结构化人设在 `Character.persona_spec`，`CHAT_PROMPT_LAYERS=v1` 可回退旧版单块 prompt，`CHAT_INCLUDE_LEGACY_STYLE=1` 才把旧「回复」prompt 附在最后。
-- 推理视图保留完整近期轮次，并按保守文本预算移除旧轮次；普通生成与 `fallback` 共用规则。超长当前轮次返回提示，完整历史仍保存在 checkpointer。
-- 授权事实与自动摘要分字段保存。摘要用清空修订号和已覆盖消息水位控制写回，后台任务仍是进程内线程。
-- 上传资料先完成向量准备，再在数据库事务中切换激活版本；查询按激活快照过滤旧版本，知识库系统故障走 `kb_error` 确定性报错。另提供只读 MCP Server（`python -m web.mcp_server`），严格限定仅检索官方演示角色（`is_demo=True`）。
-- 聊天入口与流式输出内置四层安全防线（历史人物禁谈、模糊拼音谐音检测、诱导覆写拦截及独立安全向量库 `safety_lancedb`），建角调研仅放行白名单百科/BWiki 域名并防护 SSRF。
-- Web 停止/再次发送会携带请求 ID 取消旧请求，关闭模型等待和 TTS；取消后补齐未执行工具响应。知识解析与本地向量计算等同步操作在返回到取消检查点前仍可能继续运行。
-- 当前为单 worker 部署：会话锁、取消注册表、知识发布锁、限流缓存与图片验证码均在进程内。增加 worker 或实例前，需要重新设计跨进程协调。角色知识属于共享表上的逻辑作用域隔离。
-- 规划阶段完整收集工具调用，回答节点（或单轮陪伴输出）逐 Token 发送 SSE，隐式心智状态标签解析后驱动 CosyVoice TTS 按句子/48 字符聚合合成（`TTS_MAX_CONCURRENT=2`）。原文件通过 JWT 及所有者鉴权下载，Nginx 与开发媒体路由阻止 `media/knowledge` 直连。
-- 登录、注册、聊天、ASR/音色和知识上传有 IP/用户入口限流；注册使用一次性 5 分钟图片验证码及 Django 密码校验，登录拦截遗留弱口令并支持 Refresh Token 轮换拉黑。
-
-## 本地检查
-
-这些检查使用模拟模型/语音和临时数据库，不调用付费模型 API；真实 LanceDB 检查也使用固定测试向量，无需 BGE 权重。
-
-```powershell
-# 工作目录：backend
+# 后端静态门禁 + 回归（工作目录：backend）
 ../.venv/Scripts/python.exe manage.py makemigrations --check --dry-run
 ../.venv/Scripts/python.exe check_repo_guardrails.py
 
-$env:API_THROTTLE_ENABLED='False' # 无关回归共享 IP；限流专项检查会显式重新开启。
+$env:API_THROTTLE_ENABLED='False'
 ../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
-# 工作目录：frontend
+# 前端构建校验（工作目录：frontend）
 npm run build
 ```
 
-Windows 受限沙箱可能阻塞 `asyncio` 的本机 socketpair 或 `web.test_native_knowledge_publication`（LanceDB 原生初始化）；本地沙箱可排除该模块运行其余 `15` 个模块（`185` 项），CI 与云端服务器会执行全部 `16` 个模块（`188` 项）及前端构建。
+> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（187 项）；CI 与 Linux 服务器执行全量 16 个模块（190 项）。
 
-## 评测与项目材料
+## 部署边界与延伸文档
 
-- [生成评测入口与统计口径](backend/web/documents/GENERATION_EVAL.md)
-- [33 题、132 次固定证据对比](backend/web/documents/experiments/generation_grounding_replay_20261208_v2/FINDINGS.md)：没有证明准确率提升，勿将重复回答数当作独立题数。
-- [可靠性修改记录（2026-12-08 快照）](backend/web/documents/RELIABILITY_IMPLEMENTATION_20261208.md)
-- [真实链路验收与当前缺口（2026-12-08 快照）](backend/web/documents/REAL_CHAIN_ACCEPTANCE_20261208.md)：93 项早期本地回归、真实合成语音回环、失败记录与小样本时延。
-- [安全加固记录（2026-12-19）](docs/security-hardening-20261219.md)：按渗透测试报告补齐的权限、凭证、观测、注入与文件上传防线。
+当前面向单机 4 核 4G 部署（SQLite WAL + 单 Gunicorn worker 多线程共享 ONNX 内存）；会话锁、取消注册表、限流缓存与图片验证码位于进程内，横向扩容多实例前需外置共享存储与分布式锁。
 
-真实验收脚本默认只冻结合成题集，显式 `--execute` 才发请求。Langfuse 已通过独立合成聊天验收：云端读回 10 条观测、2 次模型调用，1359 Token 与本地一致，轮次/用户/会话/标签关联通过。证据及复验命令见[验收记录](backend/web/documents/REAL_CHAIN_ACCEPTANCE_20261208.md#langfuse-云端验收)。生产已启用 HTTPS（HTTP 301 跳转 + HSTS + Certbot 自动续期校验）；浏览器麦克风/VAD、生产负载压测、完整备份恢复演练，以及确认恢复/后台摘要的云端追踪仍需单独验收。
+- **部署指南**：[Ubuntu 24.04 部署与 HTTPS 配置](deploy/DEPLOY_UBUNTU24.md) · [安全加固记录](docs/security-hardening-20261219.md)
+- **架构决策（ADR）**：[双轨长期记忆](docs/adr/0001-dual-track-long-term-memory.md) · [知识版本快照](docs/adr/0002-knowledge-version-snapshots-and-active-filtering.md) · [单 Worker 进程内协调边界](docs/adr/0003-single-worker-in-process-coordination.md)
+- **评测方法**：[RAG 生成评测与口径说明](backend/web/documents/GENERATION_EVAL.md)
+- **开源协议**：[MIT License](LICENSE)

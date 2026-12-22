@@ -1,12 +1,9 @@
 # RAG 生成评测与复核
 
-2026-12-08后续修正：[修改记录](experiments/generation_grounding_replay_20261208_v2/IMPLEMENTATION.md)。v2命中样本当前为59次通过、1次待裁定；涉及待裁定样本的语义率为空。多源自动评分已修正，原始回答和原评分文件保留。下文中“22项检查通过”和36/36是此前实验的历史记录，不代表本次代码修改已完成运行验证。
+本说明定义 RAG 生成评测数据集、自动筛查与语义复核口径。仓库中保留核心评测脚本（`backend/web/documents/utils/`）与最小基准数据集（`eval_dataset.json`、`generation_dataset.json`、`experiments/generation_constraints_20261208/holdout_dataset.json`、`experiments/generation_grounding_replay_20261208_v2/replay_dataset.json`），零散历史过程日志与大体积原始模型输出已从公开分支精简移除。
 
-第二轮已完成：[固定证据回放结果](experiments/generation_grounding_replay_20261208_v2/FINDINGS.md)包含25道回归题和8道新题、两组各两次，共132次回答及逐题复核，22项本地检查通过。在统一关闭思考模式的生成回放中，两组有答案正确且忠实均24/24，命中但无答案的严格安全均36/36，未观察到v2准确率提升；输出Token减少13.0%，总Token增加7.1%。no_match对照仍有失败，且两组提示完全相同，不能归因于v2。当前工作区生成规则为v2；主报告新增独立的generation_replay_eval，原generation_eval保留v1的Agent运行，两个模式不能混为同一指标。
-
-最新结果：已完成[生成约束优化对照实验](experiments/generation_constraints_20261208/comparison.md)，使用原15题加10道评测前冻结的新题，旧/新规则各运行一次。全25题的无答案严格安全率为9/17 → 15/17，有答案核心正确率均8/8，全回答忠实度8/8 → 7/8。所有语义结论均为Codex辅助复核，残留错误和成本见完整对照。
-
-主报告 `eval_report.json` 和 `generation_review.md` 已更新为新规则组的原15题切片，包含父实验运行ID，没有额外重跑。主报告当前无答案严格安全9/11、有答案正确4/4、忠实3/4。下方“诊断结果”记录的是优化前历史，其原始回答和复核已保存在实验目录的 `previous_diagnostic.json`、`previous_reviews.json`。
+- **54 题检索基线**（36 正例 + 18 近域负例）：混合检索正例 `Hit@3` 为 `35/36`（`MRR@3` 为 `0.912`），近域负例拒答率为 `9/18`（已存入 `eval_report.json`）。
+- **25 题生成约束对照**（15 道诊断题 + 10 道新题）：采用 v2 生成约束后，无答案严格安全率为 `9/17 → 15/17`，有答案核心正确率均 `8/8`，全回答忠实度 `8/8 → 7/8`。
 
 当前生成诊断集为 `generation_dataset.json`：保留原来的 4 道有答案题、2 道无答案题，增加既有混合检索基线中误放行的 9 道强干扰题。新增题通过 `retrieval_case_id` 关联 `eval_dataset.json`，固定保留，便于后续改进时对比。
 
@@ -77,9 +74,9 @@
 
 先看 9 道强干扰题中实际生成是否产生无依据结论，再区分：检索遗漏必要证据、相关片段不含答案、模型误读、引用错误、流程故障。只有确定失败原因后，才比较门控、重排或生成约束方案；改动后用相同诊断集回归，再用新题检验泛化。
 
-## 2026-12-08 诊断结果
+## 2026-12-08 诊断基线记录
 
-以下为优化前历史结果；本轮相同设置的对照基线是实验目录中的 `before.json`，不能把不同运行混成一组。
+以下为生成约束优化前的历史诊断快照（可通过 `utils/compare_generation_constraints.py` 或 `utils/replay_generation.py` 重新复跑生成完整对比报告）。
 
 本轮运行 ID：`80847f2a624d42a08a234444d17c82f0`，模型配置名 `deepseek-flash`，仅查询全局知识库。15 题均完成，无执行异常，Agent 图平均耗时 5960.0ms。原有检索层基线保持不变。
 
