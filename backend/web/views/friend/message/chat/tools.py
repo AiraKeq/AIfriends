@@ -163,11 +163,11 @@ def build_agent_tools(
     @tool
     @serialize_knowledge_write
     def search_knowledge_base(query: str) -> str:
-        """当用户问到角色设定之外的资料性、事实性问题时调用，比如项目技术细节、
-        产品介绍、收费方式、日程安排、文档内容或不确定的客观信息。
+        """当用户问到需要核查文档的资料性/事实性问题，或聊到当前角色专属档案里的
+        背景经历、往事细节、人际故事与世界观设定（以及产品手册/技术文档）时调用。
         输入是检索问题，输出是检索状态与相关片段 JSON。
 
-        闲聊、寒暄、角色扮演对话不要调用。
+        纯日常寒暄或心情吐槽不要调用。
         """
         try:
             allowed_scopes = KB_ALLOWED_SCOPES.get()

@@ -3,7 +3,7 @@ import json
 import re
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
 from web.chat_context import ContextBudgetExceeded, message_token_upper_bound, trim_messages_for_inference
 from web.chat_runtime import visible_answer
@@ -167,7 +167,8 @@ def build_casual_system_notes(state) -> str:
         return '\n\n'.join(notes)
     notes.append(
         '【按需可用工具】你当前仍挂载了 get_time、search_web、search_knowledge_base、save_memory；'
-        '日常纯聊天时直接自然说话不乱调工具；如果对方突然问起今天几月几日、要求搜一下或查资料/记事，随时直接静默发起工具调用（正文留空）。'
+        '日常纯聊天时直接自然说话不乱调工具；如果对方突然问起今天几月几日、要求搜一下或查资料/记事，'
+        '或者聊到你自己的详细往事、背景人物与专属设定档案需要核对时，随时直接静默发起工具调用（正文留空）。'
     )
     user_text = _last_user_text(state)
     if user_text and _IDENTITY_QUERY_RE.search(user_text):
@@ -297,6 +298,43 @@ def _sync_system_message(
     return invoke_messages
 
 
+def _turn_kb_hit_is_character_only(messages) -> bool:
+    """判断本轮知识库检索命中片段是否全部来自角色专属档案（排除全局公共手册）。"""
+    turn = []
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage):
+            break
+        turn.append(msg)
+    calls = {
+        call['id']: call.get('name')
+        for msg in turn if isinstance(msg, AIMessage)
+        for call in (getattr(msg, 'tool_calls', None) or [])
+    }
+    saw_hit = False
+    for msg in turn:
+        if not isinstance(msg, ToolMessage):
+            continue
+        if (calls.get(msg.tool_call_id) or msg.name) != 'search_knowledge_base':
+            continue
+        try:
+            payload = json.loads(msg.content)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict) or payload.get('status') != 'hit':
+            continue
+        passages = payload.get('passages') or []
+        if not passages:
+            continue
+        saw_hit = True
+        for p in passages:
+            if not isinstance(p, dict):
+                return False
+            cid = str(p.get('character_id') or '').strip()
+            if not cid or cid == 'global':
+                return False
+    return saw_hit
+
+
 def build_inference_messages(
     state,
     messages=None,
@@ -404,7 +442,7 @@ def build_inference_messages(
         isinstance(m, SystemMessage) and m.content == KB_GROUNDING_RULES
         for m in final_messages[len(invoke_messages):]
     )
-    if rag_hit and (state.get('mind_monologue_enabled') or state.get('voice_emotion_enabled') or state.get('temporal_hint')):
+    if rag_hit:
         spec = normalize_persona_spec(char_spec) if char_spec else {}
         tone = '、'.join(spec.get('tone') or []) or ('直奔重点、高信息密度' if style_mode == 'advisor' else '自然口语')
         forbidden = '；'.join(spec.get('forbidden') or []) or '禁用AI客服腔'
@@ -418,11 +456,20 @@ def build_inference_messages(
             )))
         else:
             address_hint = f'；称呼对方：{spec["address"]}' if spec.get('address') else ''
-            final_messages.append(SystemMessage(content=(
-                f'【人设口吻保真】上述证据与引用规范只约束事实准确性与来源标注；'
-                f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
-                '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
-            )))
+            if _turn_kb_hit_is_character_only(invoke_messages):
+                final_messages.append(SystemMessage(content=(
+                    f'【角色专属档案回忆】上述检索命中的是{who}自己的专属人设、背景经历或原作台词档案。'
+                    '事实准确、只说片段里确实提到的内容、未提及不编造的底线仍然严格生效；'
+                    f'但口吻上请彻底内化成你自己的经历、记忆与声线（语气：{tone}{address_hint}；禁区：{forbidden}）：'
+                    '1) 用第一人称自然聊出来，禁止出现“我看到的资料里说”“根据百科/档案”或末尾附加（来源：《文件名》·小节名）；'
+                    '2) 若片段里包含你的原作台词、口癖、意象或说话节奏，顺着那种风格自然表达，不要整段死板背诵原文。'
+                )))
+            else:
+                final_messages.append(SystemMessage(content=(
+                    f'【人设口吻保真】上述证据与引用规范只约束事实准确性与来源标注；'
+                    f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
+                    '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
+                )))
 
     return trim_messages_for_inference(
         final_messages,

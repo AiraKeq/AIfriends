@@ -7,12 +7,10 @@ import io
 import json
 import os
 from queue import Empty
-import urllib.request
 import uuid
 import wave
 
 import websockets
-from django.conf import settings
 
 from web.models.character import DEFAULT_VOICE_ID
 
@@ -269,30 +267,6 @@ async def dashscope_tts_pcm(text: str, voice_id: str) -> bytes:
     return b''.join(pcm_chunks)
 
 
-def _gptsovits_tts_wav(text: str) -> bytes:
-    base_url = settings.GPT_SOVITS_API_URL
-    ref_audio = (os.getenv('GPT_SOVITS_REF_AUDIO') or '').strip()
-    if not base_url or not ref_audio:
-        return b''
-    payload = {
-        'text': text,
-        'text_lang': os.getenv('GPT_SOVITS_TEXT_LANG', 'zh'),
-        'ref_audio_path': ref_audio,
-        'prompt_text': os.getenv('GPT_SOVITS_PROMPT_TEXT', ''),
-        'prompt_lang': os.getenv('GPT_SOVITS_PROMPT_LANG', 'zh'),
-        'media_type': 'wav',
-        'streaming_mode': False,
-    }
-    req = urllib.request.Request(
-        f'{base_url}/tts',
-        data=json.dumps(payload).encode('utf-8'),
-        headers={'Content-Type': 'application/json'},
-        method='POST',
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
-
-
 def synthesize_wav_base64(text: str, friend) -> str | None:
     """按配置合成整段 WAV 音频（Base64），供 Bot 等非流式渠道复用。"""
     clean_text = (text or '').strip()
@@ -301,10 +275,6 @@ def synthesize_wav_base64(text: str, friend) -> str | None:
     voice_obj = getattr(friend.character, 'voice', None)
     voice_id = voice_obj.voice_id if voice_obj else DEFAULT_VOICE_ID
     try:
-        if settings.GPT_SOVITS_API_URL and (os.getenv('GPT_SOVITS_REF_AUDIO') or '').strip():
-            wav_bytes = _gptsovits_tts_wav(clean_text)
-            if wav_bytes:
-                return base64.b64encode(wav_bytes).decode('ascii')
         if voice_id not in DEEPSEEK_VOICES and os.getenv('DASHSCOPE_API_KEY'):
             pcm = asyncio.run(dashscope_tts_pcm(clean_text, voice_id))
             if pcm:

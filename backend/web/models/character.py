@@ -51,6 +51,8 @@ class Character(models.Model):
     name = models.CharField(max_length=50)
     photo = models.ImageField(upload_to=photo_upload_to)
     profile = models.TextField(max_length=100000)
+    # 角色详细提示词：专用于编辑页专用文本框与 L2 对话提示词注入，不在首页/空间卡片露出。
+    persona_prompt = models.TextField(max_length=100000, blank=True, default='')
     # 背景图之前错写成 photo_upload_to,导致存进 photos 目录
     background_image = models.ImageField(upload_to=background_image_upload_to)
     # 删音色不该把角色一起删掉，所以用 SET_NULL

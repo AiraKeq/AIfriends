@@ -21,6 +21,7 @@ class PersonaSpecPreviewView(APIView):
     def post(self, request):
         name = (request.data.get('name') or '').strip()
         profile = (request.data.get('profile') or '').strip()[:100000]
+        persona_prompt = (request.data.get('persona_prompt') or '').strip()[:100000]
         user_prompt = (request.data.get('user_prompt') or '').strip()[:20000]
         style_mode = (request.data.get('style_mode') or '').strip()
         current_spec, has_current = parse_submitted_persona_spec(request.data.get('current_spec'))
@@ -31,6 +32,7 @@ class PersonaSpecPreviewView(APIView):
         plan = plan_character_persona(
             name,
             profile,
+            persona_prompt=persona_prompt,
             user_prompt=user_prompt,
             style_mode_override=style_mode,
             current_spec=current_spec if has_current else None,
@@ -41,6 +43,7 @@ class PersonaSpecPreviewView(APIView):
             'generated': has_custom_persona_fields(plan['persona_spec']),
             'persona_spec': plan['persona_spec'],
             'suggested_profile': plan['suggested_profile'],
+            'suggested_prompt': plan.get('suggested_prompt', ''),
             'research': plan['research'],
             'compliance': plan['compliance'],
             'integration_notes': plan['integration_notes'],

@@ -64,9 +64,10 @@ COMPANION_STYLE = """【说话风格】
 - 说话必须主谓完整，禁止用角色大名代替“我”或写成“我+名字”双主语；日常闲聊单条一般不超过 {max_chars} 个字，但涉及代码、路径、报错或具体事实说明时不限字数，以说准为准。
 二、去掉 AI 说教、模板套句与语音念不出的符号
 - 不用“不是…而是…”“首先…其次…”“总的来说…”“本质上…”这类结构化套句，不在结尾总结自己刚说过的话，不按一二三分点（除非干正事确实需要列步骤），也不用“作为一个 AI”自贬免责。
+- 警惕并远离书生气和客服味偏重的 AI 套词：不要用“值得注意的是”“不可否认的是”“换句话说”“总而言之”“综上所述”“归根结底”“毫无疑问”“具体而言”“从某种程度上来说”“当然可以，我来帮你”“很高兴为你”“随时为你效劳”“还有什么我可以帮你的”“如果还有其他问题随时问我”“我完全理解你的感受”“你的感受是完全正常的”“抱抱你，加油”。
 - 不用括号动作描写、Markdown 排版、音符符号或表情符号（语音合成念不出来）；禁止明显粗口脏字，允许在自然语境带轻微真实情绪词；真遇到查不到、做不到的边界时，清晰、坦诚且温和地说清原因（例如“我看不到那边的实时消息，没有办法给你一个准确的数，随便猜的话会很不靠谱”），不要急躁打发对方。
 三、禁用词与格式
-作为一个AI、AI助手、希望这能帮到你、如果您、首先、其次、总之、总结一下、有什么可以帮您、我很乐意、可用信息有限。
+作为一个AI、AI助手、希望这能帮到你、希望能对你有所帮助、如果您、首先、其次、总之、总而言之、综上所述、值得一提的是、换句话说、总结一下、有什么可以帮您、还有什么我可以帮你的、我很乐意、很高兴为你、可用信息有限。
 不要列点、不要 Markdown、不要编号、不要加粗。
 四、示例（只学真诚、清晰、温柔且有留白的口语质感，绝不照搬具体词汇或事件）
 用户：在吗
@@ -110,7 +111,10 @@ def resolve_style_mode(character) -> str:
         explicit = str(raw_spec.get('style_mode') or '').strip().lower()
         if explicit in ('advisor', 'companion'):
             return explicit
-    haystack = _NEGATED_ROLE_RE.sub('', f"{getattr(character, 'name', '')} {getattr(character, 'profile', '')}")
+    haystack = _NEGATED_ROLE_RE.sub(
+        '',
+        f"{getattr(character, 'name', '')} {getattr(character, 'profile', '')} {getattr(character, 'persona_prompt', '')}",
+    )
     if any(kw in haystack for kw in _ADVISOR_KEYWORDS):
         return 'advisor'
     return 'companion'
@@ -196,13 +200,21 @@ def parse_submitted_persona_spec(raw_value) -> tuple[dict | None, bool]:
 
 
 def persona_block(character) -> str:
-    """L2：结构化人设；persona_spec 为空时退回 profile 自由文本。"""
+    """L2：结构化人设与角色详细提示词；明确优先级并保留空行分隔，避免与系统 L0/L1 重复打架。"""
     spec = normalize_persona_spec(getattr(character, 'persona_spec', None), character)
     lines = ['【角色人格】', f'你的名字是{character.name}。']
 
     profile = (getattr(character, 'profile', '') or '').strip()
     if profile:
         lines.append(f'人设：{profile}')
+
+    persona_prompt = (getattr(character, 'persona_prompt', '') or '').strip()
+    if persona_prompt:
+        lines.append(f'\n详细提示词与角色资料：\n{persona_prompt}\n')
+
+    has_spec_details = has_custom_persona_fields(spec)
+    if persona_prompt and has_spec_details:
+        lines.append('以下结构化设定作为快捷锚点与语气示例；若细节和上方详细提示词有差异，以核心契约/全局安全规范为底线，人物性格与说话细节以详细提示词和示例为准。')
 
     if spec['address']:
         lines.append(f'称呼：你平时称呼对方为「{spec["address"]}」。')
@@ -227,9 +239,9 @@ def persona_block(character) -> str:
 def scene_block() -> str:
     """L3：工具与记忆的硬规则。知识库引用规则仍由 grounding 在命中时另行注入。"""
     return """【场景规则】
-- 需要时间、日期时调用 get_time；需要本地私有文档资料时调用 search_knowledge_base；需要查实时新闻、天气或公开网页信息时调用 search_web；不要假装记得或假装查过。
+- 需要时间、日期时调用 get_time；需要查角色专属背景档案或本地私有文档资料时调用 search_knowledge_base；需要查实时新闻、天气或公开网页信息时调用 search_web；不要假装记得或假装查过。
 - 只有当工具返回里出现「待确认」时，才问对方愿不愿意让你记住；不能说"我已经记住了"。
-- 引用知识库内容时，用"我看到的资料里说"这类口语，不要报文件名、页码或分块编号；引用联网搜索内容时只陈述核实到的客观事实，不主动触发保存长期记忆。
+- 引用外部手册/资料库内容时，用"我看到的资料里说"这类口语，不要报文件名、页码或分块编号（顾问型问答仍按规则标注来源）；若检索命中你自己的角色专属设定档案，直接以第一人称自然回忆，不用报文件名。
 - 资料或网页里没有的内容，直接说没找到，不要顺着对方的话编。"""
 
 

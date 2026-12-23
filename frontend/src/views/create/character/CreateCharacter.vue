@@ -2,6 +2,7 @@
 import Photo from "@/views/create/character/components/Photo.vue";
 import Name from "@/views/create/character/components/Name.vue";
 import Profile from "@/views/create/character/components/Profile.vue";
+import PersonaPromptField from "@/views/create/character/components/PersonaPromptField.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
 import Voice from "@/views/create/character/components/Voice.vue";
 import KnowledgeBinding from "@/views/create/character/components/KnowledgeBinding.vue";
@@ -19,6 +20,7 @@ const photoRef = useTemplateRef('photo-ref')
 const nameRef = useTemplateRef('name-ref')
 const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
+const personaPromptRef = useTemplateRef('persona-prompt-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
 const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
@@ -29,12 +31,19 @@ function resolveCharacterMeta() {
   return {
     name: nameRef.value?.myName || '',
     profile: profileRef.value?.myProfile || '',
+    personaPrompt: personaPromptRef.value?.myPersonaPrompt || '',
   }
 }
 
 function applySuggestedProfile(text) {
   if (text && profileRef.value?.setProfile) {
     profileRef.value.setProfile(text)
+  }
+}
+
+function applySuggestedPrompt(text) {
+  if (text && personaPromptRef.value?.setPersonaPrompt) {
+    personaPromptRef.value.setPersonaPrompt(text)
   }
 }
 
@@ -85,6 +94,7 @@ async function handleCreate() {
     formData.append('name', name)
     formData.append('voice_id', voice)
     formData.append('profile', profile)
+    formData.append('persona_prompt', (personaPromptRef.value?.myPersonaPrompt || '').trim())
     formData.append('knowledge_scope', knowledgeRef.value?.myScope || 'hybrid_global')
     if (personaSpecRef.value) {
       formData.append('persona_spec', JSON.stringify(personaSpecRef.value.getSpecPayload()))
@@ -136,12 +146,14 @@ async function handleCreate() {
         <Name ref="name-ref" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" />
+        <PersonaPromptField ref="persona-prompt-ref" />
         <PersonaSpecField
           ref="persona-spec-ref"
           :resolveMeta="resolveCharacterMeta"
           :strictPreviewOnCreate="true"
           :submitting="creating"
           @apply-suggested-profile="applySuggestedProfile"
+          @apply-suggested-prompt="applySuggestedPrompt"
           @confirm-submit="handleCreate"
         />
         <BackgroundImage ref="background-image-ref" />

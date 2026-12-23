@@ -26,6 +26,7 @@ class CreateCharacterView(APIView):
 
         name = (request.data.get('name') or '').strip()
         profile = (request.data.get('profile') or '').strip()[:100000]
+        persona_prompt = (request.data.get('persona_prompt') or '').strip()[:100000]
         photo = request.FILES.get('photo')
         background_image = request.FILES.get('background_image')
         voice_id = request.data.get('voice_id')
@@ -54,6 +55,7 @@ class CreateCharacterView(APIView):
             author=user_profile,
             name=name,
             profile=profile,
+            persona_prompt=persona_prompt,
             photo=photo,
             background_image=background_image,
             voice=voice,
@@ -71,6 +73,7 @@ class CreateCharacterView(APIView):
                 character.id,
                 expected_name=name,
                 expected_profile=profile,
+                expected_prompt=persona_prompt,
             )
         return Response({
             'result': 'success',

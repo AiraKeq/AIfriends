@@ -20,9 +20,17 @@ defineExpose({
 </script>
 
 <template>
-  <fieldset>
-    <label class="'label text-base'">角色介绍</label>
-    <textarea v-model="myProfile" rows="6" class="textarea w-108"></textarea>
+  <fieldset class="fieldset w-full">
+    <label class="label text-base flex items-center justify-between gap-2">
+      <span>角色介绍</span>
+      <span class="badge badge-xs badge-ghost font-normal">展示在主页与空间卡片</span>
+    </label>
+    <textarea
+      v-model="myProfile"
+      rows="3"
+      placeholder="写 1~3 句给访客看的简介（展示在主页卡片，如：热爱画画的都市插画师，说话真诚温柔、喜欢听雨声）"
+      class="textarea textarea-bordered w-full bg-base-100 text-sm leading-relaxed"
+    ></textarea>
   </fieldset>
 </template>
 

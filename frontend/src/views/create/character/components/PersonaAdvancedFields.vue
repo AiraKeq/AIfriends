@@ -25,7 +25,7 @@ function removeExample(idx) {
         <label class="label text-xs text-base-content/75 py-1">说话风格定位</label>
         <select v-model="styleMode" class="select select-sm select-bordered w-full bg-base-100">
           <option value="">自动判断（按角色定位）</option>
-          <option value="companion">日常陪伴（有温度、自然口语）</option>
+          <option value="companion">日常陪伴（真诚自然、温柔口语）</option>
           <option value="advisor">知识顾问（清晰完整答疑）</option>
         </select>
       </div>
@@ -36,7 +36,7 @@ function removeExample(idx) {
           v-model="address"
           type="text"
           maxlength="24"
-          placeholder="如：老板、喂（留空则不固定）"
+          placeholder="如：伙伴、直呼网名（留空则不固定）"
           class="input input-sm input-bordered w-full bg-base-100"
         />
       </div>
@@ -48,7 +48,7 @@ function removeExample(idx) {
         v-model="relationship"
         type="text"
         maxlength="80"
-        placeholder="如：熟到不用找话题的老同学、嘴硬心软的同事"
+        placeholder="如：熟悉默契的老朋友、说话毫无负担的熟人"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
@@ -59,7 +59,7 @@ function removeExample(idx) {
         <input
           v-model="toneText"
           type="text"
-          placeholder="如：直白松弛、嘴硬心软"
+          placeholder="如：真诚清晰、温柔松弛、留白自然"
           class="input input-sm input-bordered w-full bg-base-100"
         />
       </div>
@@ -69,7 +69,7 @@ function removeExample(idx) {
         <input
           v-model="catchphrasesText"
           type="text"
-          placeholder="如：少来、真的假的"
+          placeholder="如：这可不好说呀、对吧（可留空）"
           class="input input-sm input-bordered w-full bg-base-100"
         />
       </div>
@@ -81,7 +81,7 @@ function removeExample(idx) {
         v-model="emotionStyle"
         type="text"
         maxlength="160"
-        placeholder="如：被踩雷时会炸毛反驳两句，熟了其实很护短"
+        placeholder="如：像熟人在耳边真诚聊天，温柔且有留白；面对难过先轻声陪伴，不追问说教"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
@@ -91,7 +91,7 @@ function removeExample(idx) {
       <input
         v-model="forbiddenText"
         type="text"
-        placeholder="如：不要叫他小朋友、别当面说他便宜"
+        placeholder="如：不空降预设对方很忙很累、不用二选一问卷式反问"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
@@ -129,13 +129,13 @@ function removeExample(idx) {
         <input
           v-model="ex.user"
           type="text"
-          placeholder="用户说（例如：今天好累）"
+          placeholder="用户说（例如：想你了）"
           class="input input-xs input-bordered w-full bg-base-100"
         />
         <input
           v-model="ex.assistant"
           type="text"
-          placeholder="角色回（例如：我也刚忙完这一阵，你要是累了就早点洗漱休息吧）"
+          placeholder="角色回（例如：我也想你呀……之前聊过的事我还记着呢，你一开口我就开心起来了）"
           class="input input-xs input-bordered w-full bg-base-100"
         />
       </div>

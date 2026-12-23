@@ -800,12 +800,16 @@ class LayeredPromptTests(TestCase):
         )
         planner_system = planner_msgs[0].content
         planner_demo = json.loads(planner_msgs[2].content)
-        for anchor in ('【身份与称呼】', '【自称】', '【句法与用词】', '【禁止】', '【硬规则：人设不改事实（优先级最高）】', '【语气样本（参照用，不必逐字复述）】'):
+        self.assertNotIn('【', planner_demo['suggested_profile'])
+        for anchor in ('【身份与背景】', '【自称与称呼】', '【性格喜好与人际】', '【角色专属忌讳】', '【多场景对话示例】'):
             self.assertIn(anchor, planner_system)
-            self.assertIn(anchor, planner_demo['suggested_profile'])
+            self.assertIn(anchor, planner_demo['suggested_prompt'])
         self.assertIn('直接说', planner_system)
+        self.assertIn('直接说', planner_demo['suggested_prompt'])
+        self.assertNotIn('二选一', planner_demo['suggested_prompt'])
+        self.assertNotIn('总而言之', planner_demo['suggested_prompt'])
         self.assertNotIn('80字以内', planner_msgs[3].content)
-        self.assertNotIn('♪', planner_demo['suggested_profile'])
+        self.assertNotIn('♪', planner_demo['suggested_prompt'])
 
         # 7. 允许“本鱼”作俏皮自称，不拦截为第三人称大名自称
         benyu_issues = persona_generator.lint_persona_draft(
@@ -975,3 +979,209 @@ class LayeredPromptTests(TestCase):
         examples_part = persona.COMPANION_STYLE.split('四、示例', 1)[-1]
         for stale in ('准数', '瞎编', '瞎报', '冒出来', '盼你后者'):
             self.assertNotIn(stale, examples_part)
+
+    def test_persona_prompt_separates_card_profile_from_hidden_prompt_and_roundtrips_apis(self):
+        import io
+        import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        from rest_framework.test import APIClient
+
+        def make_img(name):
+            buf = io.BytesIO()
+            Image.new('RGB', (16, 16), color=(60, 120, 200)).save(buf, format='PNG')
+            return SimpleUploadedFile(name, buf.getvalue(), content_type='image/png')
+
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+
+        create_res = client.post(
+            '/api/create/character/create/',
+            {
+                'name': '分离测试角色',
+                'profile': '首页卡片只展示的简洁两句介绍。',
+                'persona_prompt': '【身份与称呼】仅发给模型的详细人物小传与规范。',
+                'photo': make_img('p.png'),
+                'background_image': make_img('bg.png'),
+                'persona_spec': json.dumps({'style_mode': 'companion', 'tone': ['真诚清晰']}),
+            },
+            format='multipart',
+        )
+        self.assertEqual(create_res.status_code, 201)
+        cid = create_res.data['character_id']
+
+        single_res = client.get(f'/api/create/character/get_single/?character_id={cid}')
+        self.assertEqual(single_res.status_code, 200)
+        self.assertEqual(single_res.data['character']['profile'], '首页卡片只展示的简洁两句介绍。')
+        self.assertEqual(
+            single_res.data['character']['persona_prompt'],
+            '【身份与称呼】仅发给模型的详细人物小传与规范。',
+        )
+
+        # 首页公开卡片接口只返回 profile，不泄露详细提示词 persona_prompt
+        home_res = client.get('/api/homepage/index/?page=1')
+        self.assertEqual(home_res.status_code, 200)
+        card = next(item for item in home_res.data['characters'] if item['id'] == cid)
+        self.assertEqual(card['profile'], '首页卡片只展示的简洁两句介绍。')
+        self.assertNotIn('persona_prompt', card)
+
+        # 对话 L2 提示词拼装把简洁 profile 和详细 persona_prompt 同时注入模型
+        char_obj = Character.objects.get(pk=cid)
+        friend_obj = Friend.objects.create(me=self.profile, character=char_obj)
+        sys_prompt = persona.build_system_prompt(friend_obj)
+        self.assertIn('首页卡片只展示的简洁两句介绍。', sys_prompt)
+        self.assertIn('详细提示词与角色资料：\n【身份与称呼】仅发给模型的详细人物小传与规范。', sys_prompt)
+
+        # 更新接口支持回写 persona_prompt，规划预览接口同时返回 suggested_profile 与 suggested_prompt
+        upd_res = client.post(
+            '/api/create/character/update/',
+            {
+                'character_id': cid,
+                'name': '分离测试角色',
+                'profile': '更新后的干净简介。',
+                'persona_prompt': '【身份与称呼】更新后的详细提示词。',
+            },
+            format='multipart',
+        )
+        self.assertEqual(upd_res.status_code, 200)
+        self.assertEqual(upd_res.data['character']['persona_prompt'], '【身份与称呼】更新后的详细提示词。')
+
+        fake_llm = SimpleNamespace(
+            invoke=lambda _msgs: SimpleNamespace(
+                content='{"assistant_summary":"已生成","compliance":{"status":"pass","reason":"合规"},"integration_notes":"已分离简介与提示词","modifications":[],"suggested_profile":"给访客看的两句简介","suggested_prompt":"【身份与称呼】给模型看的详细提示词","persona_spec":{"address":"伙伴","relationship":"熟人","tone":["真诚清晰"],"catchphrases":[],"emotion_style":"温和陪伴","forbidden":[],"examples":[{"user":"嗨","assistant":"我在呀……今天怎么想起找我了？"}]}}'
+            )
+        )
+        with patch('web.persona_generator._build_generator_llm', return_value=fake_llm), \
+             patch('web.persona_generator.research_character_online', return_value={'searched': True, 'found': False, 'summary': '', 'sources': []}):
+            prev_res = client.post(
+                '/api/create/character/persona_preview/',
+                {'name': '分离测试角色', 'profile': '更新后的干净简介。', 'persona_prompt': '【身份与称呼】更新后的详细提示词。'},
+                format='json',
+            )
+        self.assertEqual(prev_res.status_code, 200)
+        self.assertEqual(prev_res.data['suggested_profile'], '给访客看的两句简介')
+        self.assertEqual(prev_res.data['suggested_prompt'], '【身份与称呼】给模型看的详细提示词')
+
+    def test_character_kb_style_recall_conflict_resolution_and_ai_guards(self):
+        import json
+        from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+        from web.views.friend.message.chat.grounding import with_grounding_rules
+        from web.views.friend.message.chat.inference_context import build_inference_messages
+        from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, sanitize_reply_opener
+
+        # 1. persona_prompt 与 persona_spec 共存时：分段清晰，且明确以详细提示词为准的优先级仲裁
+        self.character.persona_prompt = '【身份与背景】守着老街角二层旧书店的店主。'
+        block = persona.persona_block(self.character)
+        self.assertIn(
+            '\n详细提示词与角色资料：\n【身份与背景】守着老街角二层旧书店的店主。\n\n以下结构化设定作为快捷锚点与语气示例',
+            block,
+        )
+
+        def _kb_turn_messages(cid_value: str):
+            return [
+                HumanMessage(content='你在哀丽秘榭最常想起什么？'),
+                AIMessage(
+                    content='',
+                    tool_calls=[{'id': 'kb_1', 'name': 'search_knowledge_base', 'args': {'query': '哀丽秘榭'}}],
+                ),
+                ToolMessage(
+                    content=json.dumps(
+                        {
+                            'status': 'hit',
+                            'passages': [
+                                {
+                                    'document': '角色语音集.md',
+                                    'section': '关于故乡',
+                                    'content': '花海中微风拂过麦田的时候，总会让人想起初遇的约定。',
+                                    'character_id': cid_value,
+                                }
+                            ],
+                        },
+                        ensure_ascii=False,
+                    ),
+                    tool_call_id='kb_1',
+                    name='search_knowledge_base',
+                ),
+            ]
+
+        # 2. companion 命中本角色专属档案时：启用第一人称与风格内化指令，不逼迫报来源
+        char_kb_msgs = build_inference_messages(
+            {
+                'messages': _kb_turn_messages(str(self.character.id)),
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': False,
+            },
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        char_kb_joined = '\n'.join(m.content for m in char_kb_msgs if hasattr(m, 'content'))
+        self.assertIn('【角色专属档案回忆】', char_kb_joined)
+        self.assertIn('禁止出现“我看到的资料里说”', char_kb_joined)
+        self.assertIn('顺着那种风格自然表达', char_kb_joined)
+        self.assertNotIn('【人设口吻保真】', char_kb_joined)
+
+        # 3. companion 命中 global 公共文档时：仍走常规外置手册保真与引用规则
+        global_kb_msgs = build_inference_messages(
+            {
+                'messages': _kb_turn_messages('global'),
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': False,
+            },
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        global_kb_joined = '\n'.join(m.content for m in global_kb_msgs if hasattr(m, 'content'))
+        self.assertIn('【人设口吻保真】', global_kb_joined)
+        self.assertNotIn('【角色专属档案回忆】', global_kb_joined)
+
+        # 4. advisor 即使命中自身 character_id 文档，也严格保留高信息密度+来源标注
+        advisor_char = Character.objects.create(
+            author=self.profile,
+            name='架构顾问测试',
+            profile='技术文档顾问。',
+            photo='character/photos/default.png',
+            background_image='character/background_image/default.png',
+            persona_spec={'style_mode': 'advisor', 'tone': ['理性', '严谨'], 'forbidden': ['不空谈']},
+        )
+        advisor_friend = Friend.objects.create(me=self.profile, character=advisor_char)
+        advisor_kb_msgs = build_inference_messages(
+            {
+                'messages': _kb_turn_messages(str(advisor_char.id)),
+                'friend_id': advisor_friend.id,
+                'character_id': advisor_char.id,
+                'mind_monologue_enabled': False,
+            },
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            max_turns=12,
+            token_budget=24000,
+        )
+        advisor_kb_joined = '\n'.join(m.content for m in advisor_kb_msgs if hasattr(m, 'content'))
+        self.assertIn('【高信息密度输出】', advisor_kb_joined)
+        self.assertNotIn('【角色专属档案回忆】', advisor_kb_joined)
+
+        # 5. AI 套话起手与客服收尾双层清理（全量 + 流式，不误伤正常句）
+        self.assertEqual(
+            sanitize_reply_opener('总而言之，今天天气不错。还有什么我可以帮你的吗？'),
+            '今天天气不错。',
+        )
+        self.assertEqual(
+            sanitize_reply_opener('值得一提的是，这个办法还算稳妥，如果还有其他问题随时告诉我！'),
+            '这个办法还算稳妥。',
+        )
+        self.assertEqual(
+            sanitize_reply_opener('今天顺手帮了同事一个忙，感觉还挺踏实。'),
+            '今天顺手帮了同事一个忙，感觉还挺踏实。',
+        )
+        guard = ChatOpenerGuard()
+        streamed_chunks = ['综上', '所述，', '这段路', '慢点走', '就好。', '如果还有', '其他问题', '随时告诉我！']
+        streamed = ''.join(guard.feed(chunk) for chunk in streamed_chunks) + guard.flush()
+        self.assertEqual(streamed, '这段路慢点走就好。')

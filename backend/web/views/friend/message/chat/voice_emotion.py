@@ -66,7 +66,8 @@ _MAX_SIMPLE_PREFIX_LEN = 16
 _MAX_MIND_PREFIX_LEN = 72
 
 _OPENER_STIFF_RE = re.compile(
-    r'^\s*(?:那挺好|挺好的|挺好|还行吧|还行|挺不错|不错的|那行|行行行|好好好|对对对|是是是)[，,！!。.\s]+(.+)$',
+    r'^\s*(?:那挺好|挺好的|挺好|还行吧|还行|挺不错|不错的|那行|行行行|好好好|对对对|是是是|'
+    r'总而言之|综上所述|值得一提的是|换句话说|具体而言|归根结底|很高兴为你|很高兴能为你|当然可以)[，,！!。.\s]+(.+)$',
     re.DOTALL,
 )
 _OPENER_CHOPPY_GREETING_RE = re.compile(r'^\s*你好你好([，,！!、\s]*)')
@@ -75,12 +76,27 @@ _OPENER_CS_SELF_RE = re.compile(r'^\s*我这边(?=[也先在刚去就正看给�
 _OPENER_PREFIX_CANDIDATES = (
     '那挺好', '挺好的', '挺好', '还行吧', '还行', '挺不错', '不错的', '那行',
     '行行行', '好好好', '对对对', '是是是', '你好你好', '没有没有', '我这边',
+    '总而言之', '综上所述', '值得一提的是', '换句话说', '具体而言', '归根结底',
+    '很高兴为你', '很高兴能为你', '当然可以',
 )
-_MAX_OPENER_GUARD_LEN = 18
+_MAX_OPENER_GUARD_LEN = 20
 _TRAILING_BINARY_CHOICE_RE = re.compile(
     r'([，,。\.！!？?…]+)\s*(?:是不是|是)?[^，,。！？\n]{1,20}[，,、]\s*还是\s*[^。！？\n]{1,20}[？?]+\s*$'
 )
-_BINARY_CLAUSE_TRIGGER_RE = re.compile(r'[，,。\.！!？?…]*\s*(?:是不是|还是)')
+_TRAILING_AI_BOILERPLATE_RE = re.compile(
+    r'([，,。\.！!？?…]+)\s*(?:'
+    r'(?:如果|若)(?:你|您)?还有(?:其他|任何|别的)?问题[^。！？\n]{0,14}(?:随时告诉我|随时问我|欢迎继续问我)|'
+    r'还有什么(?:我)?可以帮(?:到)?(?:你|您)的?(?:吗|嘛)?|'
+    r'有什么(?:需要)?(?:我)?帮(?:你|您)的?(?:吗|嘛)?|'
+    r'希望能?(?:对你|对您)?(?:有所)?帮(?:助|到你)|'
+    r'希望这能帮到你|'
+    r'祝(?:你|您)(?:今天|生活)?愉快|'
+    r'随时为(?:你|您)(?:服务|效劳)'
+    r')[。！!？?\s]*$'
+)
+_BINARY_CLAUSE_TRIGGER_RE = re.compile(
+    r'[，,。\.！!？?…]*\s*(?:是不是|还是|还有什么|(?:如果|若)(?:你|您)?还有|希望能?帮|希望这能帮到你|有什么(?:需要)?(?:我)?帮|祝(?:你|您)|随时为(?:你|您))'
+)
 _MAX_BINARY_TAIL_HOLD_LEN = 42
 _ALIAS_SUFFIX_RE = re.compile(r'[\u4e00-\u9fff]{1,4}(?:娘|姬|酱|君|喵)')
 _GENERIC_ALIAS_SKIP = {'姑娘', '大娘', '新娘', '老娘', '小娘', '红娘', '伴娘'}
@@ -132,9 +148,23 @@ def strip_stacked_self_subject(text: str, self_aliases: tuple[str, ...] | list[s
 
 
 def strip_trailing_binary_choice_question(text: str) -> str:
-    """代码层兜底移除句尾违禁的“是/是不是……还是……”二选一审讯提问，保留前面正文并温和收尾。"""
+    """代码层兜底移除句尾违禁的“是/是不是……还是……”二选一审讯提问与常见 AI 客服收尾套话。"""
     raw = text or ''
-    if not raw or '还是' not in raw or ('？' not in raw and '?' not in raw):
+    if not raw:
+        return raw
+
+    # 先清理常见 AI 客服收尾套话（如“还有什么我可以帮你的吗？”“希望这能帮到你”）
+    m_ai = _TRAILING_AI_BOILERPLATE_RE.search(raw)
+    if m_ai:
+        prefix_ai = raw[:m_ai.start()].rstrip()
+        sep_ai = m_ai.group(1).strip()
+        if len(re.sub(r'[，,。\.！!？?、\s~～…]', '', prefix_ai)) >= 6:
+            if sep_ai in ('。', '！', '!', '？', '?', '…'):
+                raw = f'{prefix_ai}{"……" if sep_ai == "…" and not prefix_ai.endswith("…") else (sep_ai if sep_ai != "…" else "")}'
+            else:
+                raw = f'{prefix_ai.rstrip("，,、")}。'
+
+    if '还是' not in raw or ('？' not in raw and '?' not in raw):
         return raw
     match = _TRAILING_BINARY_CHOICE_RE.search(raw)
     if not match:
@@ -185,6 +215,7 @@ class ChatOpenerGuard:
         self._subj_buf = ''
         self._binary_buf = ''
         self._emitted_meaningful = 0
+        self._last_emitted_sep = ''
 
     def _can_match_candidate(self, trimmed: str) -> bool:
         if any(cand.startswith(trimmed) for cand in _OPENER_PREFIX_CANDIDATES):
@@ -225,42 +256,60 @@ class ChatOpenerGuard:
                 return buf[:-len(suffix)]
         return buf
 
+    def _record_emitted(self, text: str) -> str:
+        if text:
+            self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', text))
+            self._last_emitted_sep = text[-1] if text[-1] in '，,。.！!？?…\n' else ''
+        return text
+
     def _filter_binary_tail_stream(self, chunk: str, *, final: bool = False) -> str:
-        """流式末尾局部观望：仅在出现“是不是/还是”潜在二选一分句时暂留尾部，普通内容零延迟直通。"""
+        """流式末尾局部观望：出现潜在二选一或 AI 客服收尾触发词时暂留尾部，普通内容零延迟直通。"""
         combined = f'{self._binary_buf}{chunk}'
         self._binary_buf = ''
         if not combined:
             return ''
+        lead_punct = '' if re.match(r'^[，,。\.！!？?…\n]', combined) else self._last_emitted_sep
+        marker = f'前文安全占位{lead_punct}'
         if final:
             if self._emitted_meaningful >= 6:
-                marker = '前文安全占位'
-                cleaned = strip_trailing_binary_choice_question(f'{marker}{combined}')
-                # 使用前置占位只为判断 combined 本身末尾是否命中二选一并在前面已有正文的条件下截断
-                if cleaned != f'{marker}{combined}':
-                    out = cleaned[len(marker):]
-                    self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', out))
-                    return out
-            self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', combined))
-            return combined
+                probe = f'{marker}{combined}'
+                cleaned = strip_trailing_binary_choice_question(probe)
+                # 使用前置占位只为判断 combined 本身末尾是否命中二选一或 AI 套话并在前面已有正文的条件下截断
+                if cleaned != probe:
+                    out = cleaned[len('前文安全占位'):]
+                    if lead_punct:
+                        out = '' if len(out) <= len(lead_punct) else out[len(lead_punct):]
+                    return self._record_emitted(out)
+            return self._record_emitted(combined)
 
         trig = _BINARY_CLAUSE_TRIGGER_RE.search(combined)
-        if trig and self._emitted_meaningful >= 6:
-            candidate_tail = combined[trig.start():]
-            if (
-                not re.search(r'[。！!\n]', candidate_tail)
-                and len(candidate_tail) < _MAX_BINARY_TAIL_HOLD_LEN
-                and (
-                    ('？' not in candidate_tail and '?' not in candidate_tail)
-                    or bool(_TRAILING_BINARY_CHOICE_RE.search(f'前文安全占位{candidate_tail}'))
+        if trig:
+            emit_head = combined[:trig.start()]
+            head_meaningful = len(re.sub(r'[，,。\.！!？?、\s~～…]', '', emit_head))
+            if self._emitted_meaningful + head_meaningful >= 6:
+                candidate_tail = combined[trig.start():]
+                body_tail = candidate_tail.lstrip('，,。.！!？?… \t\n')
+                tail_lead = '' if (emit_head or re.match(r'^[，,。\.！!？?…\n]', candidate_tail)) else self._last_emitted_sep
+                probe_tail = f'前文安全占位{tail_lead}{candidate_tail}'
+                matches_trailing_guard = bool(
+                    _TRAILING_BINARY_CHOICE_RE.search(probe_tail)
+                    or _TRAILING_AI_BOILERPLATE_RE.search(probe_tail)
                 )
-            ):
-                emit_head = combined[:trig.start()]
-                self._binary_buf = candidate_tail
-                if emit_head:
-                    self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', emit_head))
-                return emit_head
-        self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', combined))
-        return combined
+                holds_as_completed_guard = matches_trailing_guard and not re.search(
+                    r'[。！!\n]',
+                    body_tail.rstrip('。！!？? \t\n'),
+                )
+                still_open_clause = (
+                    not re.search(r'[。！!\n]', body_tail)
+                    and '？' not in body_tail
+                    and '?' not in body_tail
+                )
+                if len(candidate_tail) < _MAX_BINARY_TAIL_HOLD_LEN and (
+                    holds_as_completed_guard or still_open_clause
+                ):
+                    self._binary_buf = candidate_tail
+                    return self._record_emitted(emit_head)
+        return self._record_emitted(combined)
 
     def feed(self, chunk: str) -> str:
         if not chunk:

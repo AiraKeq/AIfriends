@@ -134,7 +134,6 @@ if _env_bool('DJANGO_BEHIND_HTTPS_PROXY', default=not DEBUG):
 # QQ Bot 内部接口鉴权与管理员配置
 BOT_API_SECRET = (os.getenv('BOT_API_SECRET') or '').strip()
 ADMIN_QQ_IDS = set(_env_list('ADMIN_QQ_IDS', default=[]))
-GPT_SOVITS_API_URL = (os.getenv('GPT_SOVITS_API_URL') or '').strip().rstrip('/')
 PUBLIC_WEB_URL = (
     os.getenv('AIFRIENDS_WEB_URL')
     or os.getenv('PUBLIC_WEB_URL')

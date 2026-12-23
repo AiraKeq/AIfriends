@@ -2,6 +2,7 @@
 import Photo from "@/views/create/character/components/Photo.vue";
 import Name from "@/views/create/character/components/Name.vue";
 import Profile from "@/views/create/character/components/Profile.vue";
+import PersonaPromptField from "@/views/create/character/components/PersonaPromptField.vue";
 import BackgroundImage from "@/views/create/character/components/BackgroundImage.vue";
 import Voice from "@/views/create/character/components/Voice.vue";
 import KnowledgeBinding from "@/views/create/character/components/KnowledgeBinding.vue";
@@ -51,6 +52,7 @@ const photoRef = useTemplateRef('photo-ref')
 const nameRef = useTemplateRef('name-ref')
 const voiceRef = useTemplateRef('voice-ref')
 const profileRef = useTemplateRef('profile-ref')
+const personaPromptRef = useTemplateRef('persona-prompt-ref')
 const backgroundImageRef = useTemplateRef('background-image-ref')
 const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
@@ -61,12 +63,19 @@ function resolveCharacterMeta() {
   return {
     name: nameRef.value?.myName || character.value?.name || '',
     profile: profileRef.value?.myProfile || character.value?.profile || '',
+    personaPrompt: personaPromptRef.value?.myPersonaPrompt ?? character.value?.persona_prompt ?? '',
   }
 }
 
 function applySuggestedProfile(text) {
   if (text && profileRef.value?.setProfile) {
     profileRef.value.setProfile(text)
+  }
+}
+
+function applySuggestedPrompt(text) {
+  if (text && personaPromptRef.value?.setPersonaPrompt) {
+    personaPromptRef.value.setPersonaPrompt(text)
   }
 }
 
@@ -102,6 +111,7 @@ async function handleUpdate() {
     formData.append('name', name)
     formData.append('voice_id', voice)
     formData.append('profile', profile)
+    formData.append('persona_prompt', (personaPromptRef.value?.myPersonaPrompt || '').trim())
     formData.append('knowledge_scope', knowledgeRef.value?.myScope || character.value.knowledge_scope || 'hybrid_global')
     if (personaSpecRef.value) {
       formData.append('persona_spec', JSON.stringify(personaSpecRef.value.getSpecPayload()))
@@ -147,6 +157,7 @@ async function handleUpdate() {
         <Name ref="name-ref" :name="character.name" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" :profile="character.profile" />
+        <PersonaPromptField ref="persona-prompt-ref" :personaPrompt="character.persona_prompt" />
         <PersonaSpecField
           ref="persona-spec-ref"
           :curSpec="character.persona_spec"
@@ -154,6 +165,7 @@ async function handleUpdate() {
           :strictPreviewOnCreate="false"
           :submitting="updating"
           @apply-suggested-profile="applySuggestedProfile"
+          @apply-suggested-prompt="applySuggestedPrompt"
           @confirm-submit="handleUpdate"
         />
         <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />

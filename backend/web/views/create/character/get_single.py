@@ -32,6 +32,7 @@ class GetSingleCharacterView(APIView):
                 'id': character.id,
                 'name': character.name,
                 'profile': character.profile,
+                'persona_prompt': character.persona_prompt or '',
                 'photo': request.build_absolute_uri(character.photo.url),
                 'background_image': request.build_absolute_uri(character.background_image.url),
                 'voice_id': character.voice_id,

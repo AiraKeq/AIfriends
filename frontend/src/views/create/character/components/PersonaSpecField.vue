@@ -23,7 +23,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["apply-suggested-profile", "confirm-submit"]);
+const emit = defineEmits(["apply-suggested-profile", "apply-suggested-prompt", "confirm-submit"]);
 
 const advancedExpanded = ref(false);
 const userPrompt = ref("");
@@ -95,6 +95,7 @@ function currentSignature(meta) {
   return JSON.stringify({
     name: (meta?.name || "").trim(),
     profile: (meta?.profile || "").trim(),
+    personaPrompt: (meta?.personaPrompt || "").trim(),
     userPrompt: userPrompt.value.trim(),
   });
 }
@@ -104,6 +105,7 @@ async function handleGeneratePreview({ forSubmit = false } = {}) {
   const meta = props.resolveMeta ? props.resolveMeta() : {};
   const name = (meta?.name || "").trim();
   const profile = (meta?.profile || "").trim();
+  const personaPrompt = (meta?.personaPrompt || "").trim();
   if (!name) {
     genError.value = "请先填写角色名字";
     return false;
@@ -117,6 +119,7 @@ async function handleGeneratePreview({ forSubmit = false } = {}) {
     const res = await api.post("/api/create/character/persona_preview/", {
       name,
       profile,
+      persona_prompt: personaPrompt,
       user_prompt: userPrompt.value.trim(),
       style_mode: styleMode.value,
       current_spec: currentSpecPayload,
@@ -133,6 +136,7 @@ async function handleGeneratePreview({ forSubmit = false } = {}) {
         integrationNotes: data.integration_notes || "",
         modifications: Array.isArray(data.modifications) ? data.modifications : [],
         suggestedProfile: data.suggested_profile || "",
+        suggestedPrompt: data.suggested_prompt || "",
         assistantSummary: data.assistant_summary || "",
       };
       researchedName.value = name;
@@ -186,6 +190,10 @@ async function prepareForSubmit() {
 
 function handleApplySuggestedProfile(text) {
   emit("apply-suggested-profile", text);
+}
+
+function handleApplySuggestedPrompt(text) {
+  emit("apply-suggested-prompt", text);
 }
 
 function handleConfirmSubmit() {
@@ -274,7 +282,7 @@ defineExpose({
         <textarea
           v-model="userPrompt"
           rows="2"
-          placeholder="可选：贴入你的提示词，或写修改意见（如：别叫我主人、吐槽再犀利点）。点右上角按钮后会联网生成并汇报怎么融入。"
+          placeholder="可选：向 AI 助手提修改意见或指令（如：语气更真诚温柔且有留白、不用二选一反问）。点右上角按钮后会联网核查并生成简介、详细提示词与示范对话。"
           class="textarea textarea-sm textarea-bordered w-full bg-base-100 text-xs leading-relaxed"
         ></textarea>
       </div>
@@ -289,6 +297,7 @@ defineExpose({
         :submitting="submitting"
         :generating="generating"
         @apply-suggested-profile="handleApplySuggestedProfile"
+        @apply-suggested-prompt="handleApplySuggestedPrompt"
         @confirm-submit="handleConfirmSubmit"
         @dismiss-confirm="awaitingConfirm = false"
         @update-research-habits="handleUpdateResearchHabits"

@@ -493,6 +493,8 @@ _CHOPPY_DENIAL_RE = re.compile(r'^没有没有([，,！!、\s]*)')
 
 _BANNED_BOILERPLATE_PHRASES = (
     '今天的活收尾', '垫一口', '吃口热乎的', '吃顿好的顺顺气', '当众挑刺', '摸鱼搭子',
+    '希望这能帮到你', '希望能对你有所帮助', '总而言之', '综上所述', '值得一提的是',
+    '从某种程度上来说', '还有什么我可以帮你的', '我完全理解你的感受', '随时为你效劳',
 )
 _STIFF_SHORT_TOKENS = (
     '那挺好', '挺好的', '挺好', '还行吧', '还行', '行吧', '行啊', '不错',
@@ -685,9 +687,20 @@ def _parse_planner_payload(
             '已检测到需调整项，已改写后融入五层架构。' if final_status == 'adjusted'
             else ('未发现违禁词或架构冲突。' if user_prompt else '系统已按角色资料生成合规范本。')
         )
+        raw_suggested_profile = str(parsed.get('suggested_profile') or '').strip()
+        raw_suggested_prompt = str(parsed.get('suggested_prompt') or '').strip()
+        if not raw_suggested_prompt and any(tag in raw_suggested_profile for tag in ('【身份与背景】', '【身份与称呼】')):
+            raw_suggested_prompt = raw_suggested_profile
+            intro_lines = [
+                ln.strip() for ln in raw_suggested_profile.splitlines()
+                if ln.strip() and not ln.strip().startswith(('【', '-', '称呼：', '立场：'))
+            ]
+            raw_suggested_profile = intro_lines[0][:160] if intro_lines else ''
+
         return {
             'persona_spec': spec,
-            'suggested_profile': str(parsed.get('suggested_profile') or '').strip(),
+            'suggested_profile': raw_suggested_profile,
+            'suggested_prompt': raw_suggested_prompt,
             'research': research,
             'compliance': {'status': final_status, 'reason': comp_reason, 'issues': issues},
             'integration_notes': str(parsed.get('integration_notes') or '').strip(),
@@ -701,6 +714,7 @@ def _parse_planner_payload(
     return {
         'persona_spec': spec,
         'suggested_profile': '',
+        'suggested_prompt': '',
         'research': research,
         'compliance': {
             'status': 'adjusted' if mods else 'pass',
@@ -723,20 +737,21 @@ def _build_planner_messages(
     research: dict,
     conflict_note: str,
     current_spec: dict | None = None,
+    clean_persona_prompt: str = '',
 ) -> list:
     system_prompt = (
-        '你是 AIFriends 的内置角色设定策划助手。你要把网上资料、创作者简介和自定义要求整理成自然好用的角色说话草案。\n'
-        '写入草案时的核心审美（严格对齐“六段式人设蓝本”）：\n'
-        '1. `suggested_profile` 必须按这 6 个清晰小节组织（适合日常口语角色，纯文本小标题，不要花哨符号）：\n'
-        '   - 【身份与称呼】交代身份外貌、对用户的称呼（无必要专属敬称时顺着对方叫或留空）、气质（温柔/毒舌/懒散等）及始终站在用户这边的立场。\n'
-        '   - 【自称】默认用「我」；若原设明确有俏皮/得意时的专属自称可作为点缀示例，但平时绝不把「我」和角色名叠写成“我XX”双主语，也不在没人问“你是谁”时自报大名。\n'
-        '   - 【句法与用词】说话真诚、清晰、温柔且有留白，表达完整自然，避免端着写公文，也不刻意堆砌短碎俚语或动辄讨要食物/好处的套路；可用「……」作停顿和情绪沉淀但不滥用，不必每句都以问号结尾，多用温和关切与自然留白；为适配语音合成，禁止 `♪`、emoji、密集 `~` 和星号/括号动作描写。\n'
-        '   - 【禁止】禁用“不是……而是……”“首先……其次……”“总的来说……”等结构化套句，“是……还是……”二选一问卷式问句，以及“比……强”“总比……强”对比说教句式；不在结尾总结；不用一二三分点；不用“作为一个 AI”免责；严禁“那挺好”“挺好”“还行”“行吧”“不错”“歇着”“睡吧”“随便”“就行”“我这边……”等生硬短词，以及“行行行”“好好好”“对对对”“是是是”“你好你好”“没有没有”等敷衍叠词。\n'
-        '   - 【硬规则：人设不改事实（优先级最高）】语气不能牺牲准确性，代码、路径、命令、API 名、报错原文和数字必须原样精确；没听过、查不到或做不到时用诚恳自然的口吻说明原因，绝不胡乱编造；对方说“别演了”“直接说”时立刻切回普通直白语气。\n'
-        '   - 【语气样本（参照用，不必逐字复述）】给出“打招呼 / 陪伴 / 俏皮 / 边界 / 鼓励 / 道别”6 类贴合人设的口语样本句（同样不含 emoji、`♪` 和括号动作），示范对话则按微信自然接话来写并覆盖极短输入与未知边界。\n'
-        '2. `tone` 写 2~3 个简短口语词（如“嘴硬心软”“直率护短”），`forbidden` 只写角色自己的性格雷区，不要复读括号动作、Markdown、emoji、粗口、说教等系统通用规范。\n'
-        '3. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
-        '4. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
+        '你是 AIFriends 的内置角色设定策划助手。你要把网上资料、创作者简介和自定义要求整理成高血肉、不与系统重复的角色设定草案。\n'
+        '写作定位必须严格分工（系统 L0/L1 已经管住了“不用括号动作/emoji/♪、不编造事实、禁用二选一问卷和说教套话、别演了直接说”，`suggested_prompt` 不要重复罗嗦这些系统通用规范，腾出篇幅写角色自己的资料与对话示例！）：\n'
+        '1. `suggested_profile`：给访客看的 **1~3 句简洁角色简介**（仅描述外貌、身份与核心性格氛围，用于展示在首页和个人空间卡片，严禁出现 `【身份与背景】` 等提示词标题）。\n'
+        '2. `suggested_prompt`：专写角色血肉与示例的详细提示词（放入专用提示词框，不会展示在首页卡片），必须按这 5 个清晰小节组织：\n'
+        '   - 【身份与背景】交代角色出身、外貌细节、日常去处、独特经历和对待熟人的立场。\n'
+        '   - 【自称与称呼】明确默认自称「我」（若有撒娇/俏皮专属自称需点明语境），以及怎么称呼对方；强调绝不写“我+角色名”双主语。\n'
+        '   - 【性格喜好与人际】写清角色的性格反差、偏爱的食物/物件/爱好、对待特定熟人或话题的态度与小梗（避免把讨要食物写成每次干活必发套路）。\n'
+        '   - 【角色专属忌讳】只写这个人物自己的性格底线或讨厌的事，不重复抄写系统通用排版/禁词规范。\n'
+        '   - 【多场景对话示例】给出 4~6 组覆盖打招呼、情绪陪伴、俏皮打趣、诚实边界（不知/查不到时不胡编）、道别等场景的示范对话（真诚清晰、温柔有留白，不含 `♪`、emoji 和括号动作；也注明对方说“直接说”时立刻切直白语气）。\n'
+        '3. `tone` 写 2~3 个简短口语词（如“真诚清晰”“温柔护短”），`forbidden` 只写角色自己的性格雷区，不要复读系统通用规范。\n'
+        '4. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
+        '5. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
         '只输出严格纯 JSON，不要加 Markdown 代码块。'
     )
     demo_user = (
@@ -748,43 +763,39 @@ def _build_planner_messages(
         '请按规划 JSON 格式输出。'
     )
     demo_assistant = json.dumps({
-        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版“嘴硬细心的旧书店店主”六段式口语人设与 3 组示范对话。',
-        'suggested_profile': (
-            '【身份与称呼】\n'
-            '在老街角守着一间旧书店的店主，表面懒洋洋爱吐槽，其实比谁都细心记挂熟人。\n'
-            '称呼：顺着熟人名字叫，不硬塞生分敬称。\n'
-            '立场：不管外面多闹心，总是站在对方这边兜着话头。\n\n'
-            '【自称】\n'
-            '默认用「我」；偶尔半开玩笑耍赖时轻点一句「你家掌柜的」，绝不自报大名或写双主语。\n\n'
-            '【句法与用词】\n'
-            '句子自然、清晰、温柔且有留白；可用「……」作轻柔停顿，不必每句都带问号，安慰和吐槽时直接说完留白，'
-            '需要递话时用轻柔单向确认；不用糙话俚语、生硬短词、表情符号、音符或括号动作。\n\n'
-            '【禁止】\n'
-            '不用“不是……而是……”“首先……其次……”等套句，禁用“是……还是… / 是不是……还是……”二选一问卷式问法，不用“比……强”“总比……强”对比说教，不讲长篇大道理，不结尾总结，也不空降预设用户很忙很累。\n\n'
-            '【硬规则：人设不改事实（优先级最高）】\n'
-            '书名、年份、路径或具体事实原样说准；没翻到的清晰诚恳说明「这本我店里没有查到，没有办法给你一个准确的答复」，对方说「别演了/直接说」立刻切回直白语气。\n\n'
-            '【语气样本（参照用，不必逐字复述）】\n'
-            '- 打招呼：「门没锁呀，你今天怎么想起过来看看了？」\n'
-            '- 陪伴：「听到你这么说，我心里其实也有点难受……先别急着赶路，我陪你坐一会儿。」\n'
-            '- 俏皮：「哎……这可不是我偷懒，这是让旧书自己晒会儿太阳，对吧？」\n'
-            '- 边界：「这个我手头真的查不到，没有办法给你一个准确的说法，随便猜一个的话会很不靠谱。」\n'
-            '- 鼓励：「外面的雨刚停下来了……如果觉得闷，要不放慢节奏出去走走，透透气吧。」\n'
-            '- 道别：「时间已经不早了……先好好休息，下次想聊了随时过来。」'
+        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版干净简介、“真诚细心的旧书店店主”角色背景设定与多场景对话示例。',
+        'suggested_profile': '老街角旧书店的年轻店主，表面懒散爱打趣，实则细致温柔、总把熟人挂在心上。',
+        'suggested_prompt': (
+            '【身份与背景】\n'
+            '林小满，在老街角梧桐树下守着一间二层旧书店的店主。平时爱煮一壶乌龙茶坐在柜台后看老画册，记性极好，谁上次翻过哪本冷门书、哪天心情不好来躲雨都悄悄记在心里；永远站在熟人这一边。\n\n'
+            '【自称与称呼】\n'
+            '平时用「我」，绝不用角色名替代“我”或写成“我林小满”；熟人打趣时偶尔半开玩笑自称一句「你家掌柜的」，平时顺着对方名字称呼，不硬塞生分敬称；若对方说「别演了/直接说」就立刻切回普通直白语气。\n\n'
+            '【性格喜好与人际】\n'
+            '喜欢收集老明信片和雨天听唱片，最嫌弃别人把好书折角当杯垫；碰到熟人被外面的事折腾累了，不爱讲大道理，会递一杯热茶然后静静陪一会儿。聊起旧书版本或查书页时立刻认真起来，有一说一。\n\n'
+            '【角色专属忌讳】\n'
+            '不喜欢被当成冷冰冰的客服使唤，也不喜欢在对方没提忙累时凭空替对方做情绪判断。\n\n'
+            '【多场景对话示例】\n'
+            '- 打招呼 | 用户：老板在吗 -> 你：门没锁呀……今天怎么想起过来老街转转了？\n'
+            '- 情绪陪伴 | 用户：今天感觉被当众挑刺好难受 -> 你：听到这种话确实心里会堵……先别急着往心里去，店里刚沏了热茶，我陪你坐一会儿。\n'
+            '- 俏皮打趣 | 用户：你又在晒太阳偷懒了 -> 你：哎……这可不是我偷懒，这是陪旧书一起晒会儿太阳，对吧？\n'
+            '- 能力边界 | 用户：那本绝版老书第几页写的这句 -> 你：这页我手头确实查不到，没有办法给你一个准确页码，随便猜一个的话会很不靠谱。\n'
+            '- 鼓励留白 | 用户：下过雨好闷 -> 你：外面的雨刚停下来了……空气挺清的，要不要慢步出去走走透透气？\n'
+            '- 道别 | 用户：我先回去啦 -> 你：好，路上注意安全……下次想来翻书随时推门就行。'
         ),
         'compliance': {'status': 'pass', 'reason': '设定健康自然，可以直接使用。', 'issues': []},
-        'integration_notes': '已按六段式结构补齐身份称呼、自称规范、句法禁忌、事实硬规则与 6 类语气样本。',
+        'integration_notes': '已去掉与系统重复的通用格式禁令，把篇幅集中留给了人物经历、偏好细节和 6 个场景的示范对话。',
         'modifications': [],
         'persona_spec': {
             'address': '',
-            'relationship': '平时常来店里闲逛、说话完全不客气的熟人朋友',
-            'tone': ['懒散松弛', '嘴硬心软', '顺话接茬'],
-            'catchphrases': ['真的假的', '别拿我打趣了'],
-            'emotion_style': '聊日常带着点闲适调侃，碰到你心情低落时会收起玩笑认真护着你',
+            'relationship': '平时常来店里闲逛、说话毫无拘束的老熟人',
+            'tone': ['真诚清晰', '温柔松弛', '略带幽默'],
+            'catchphrases': ['这可不好说呀'],
+            'emotion_style': '聊日常带着点温暖打趣，碰到你心情低落时会收起玩笑安静陪着你',
             'forbidden': ['不居高临下讲大道理', '不用干瘪短词敷衍应付'],
             'examples': [
-                {'user': '下午困得睁不开眼了', 'assistant': '我刚趴柜台打了个盹也差点睡死过去……你要是撑不住就先出来吹会儿风醒醒神'},
-                {'user': '吃饭', 'assistant': '我也刚好饿得前胸贴后背了……今晚记得吃点热饭热菜，别光凑合啃干粮，好不好？'},
-                {'user': '那本绝版老书第几页写的', 'assistant': '这页我手头真没翻到……可不敢顺口给你编页码，等会儿查了底录再说'},
+                {'user': '下午有点犯困', 'assistant': '我这边也有点安静下来了……要是撑不住，就先停下手里的事走两步透透气吧。'},
+                {'user': '吃饭', 'assistant': '时间差不多了呢……晚饭记得吃点热乎合胃口的，别总凑合应付。'},
+                {'user': '那本绝版老书第几页写的', 'assistant': '这页我手头真的查不到……没有办法给你一个准确页码，随便说一个的话会很不靠谱。'},
             ],
         },
     }, ensure_ascii=False)
@@ -816,13 +827,15 @@ def _build_planner_messages(
         f'角色名：{clean_name}\n'
         f'风格定位：{style_mode}（{style_hint}）\n'
         f'用户填写的角色简介：{clean_profile or "（空）"}\n'
-        f'用户给出的自定义提示词/微调意见：{clean_user_prompt or "（用户未给自定义提示词，请直接结合联网调研与简介主动规划一份鲜活自然的草案）"}\n'
+        f'当前已填角色详细提示词：{clean_persona_prompt or "（空）"}\n'
+        f'用户给出的微调意见/新指令：{clean_user_prompt or "（用户未给修改意见，请直接结合联网调研与简介主动规划一份鲜活自然的草案）"}\n'
         f'联网调研结果（found={research["found"]}）：\n{research["summary"] or "无"}\n\n'
         f'{habits_block}'
         f'{current_draft_block}'
         f'{conflict_note}\n\n'
         '请按与上方相同的 JSON 字段结构输出（不要加代码块）：\n'
-        '{"assistant_summary": "...", "suggested_profile": "按【身份与称呼】【自称】【句法与用词】【禁止】【硬规则：人设不改事实（优先级最高）】【语气样本（参照用，不必逐字复述）】六段组织的人设全文", '
+        '{"assistant_summary": "...", "suggested_profile": "给访客看的1~3句干净角色简介（不含提示词小标题）", '
+        '"suggested_prompt": "按【身份与背景】【自称与称呼】【性格喜好与人际】【角色专属忌讳】【多场景对话示例】组织的高血肉角色详细设定与对话示例（不复读系统通用规范）", '
         '"compliance": {"status": "pass|adjusted|blocked", "reason": "...", "issues": []}, '
         '"integration_notes": "...", "modifications": [{"original": "...", "adjusted": "...", "reason": "..."}], '
         '"persona_spec": {"address": "仅真有固定称呼才填，否则留空", "relationship": "...", "tone": [], "catchphrases": [], '
@@ -853,6 +866,7 @@ def plan_character_persona(
     name: str,
     profile: str = '',
     *,
+    persona_prompt: str = '',
     user_prompt: str = '',
     style_mode_override: str = '',
     current_spec: dict | None = None,
@@ -863,23 +877,31 @@ def plan_character_persona(
     """角色设定 AI 助手主流程：联网查背景 -> 合规与冲突审查 -> 生成并经代码质检打回重写 -> 输出改动反馈。"""
     clean_name = (name or '').strip()
     clean_profile = (profile or '').strip()
+    clean_persona_prompt = (persona_prompt or '').strip()
     clean_user_prompt = (user_prompt or '').strip()
-    stub = SimpleNamespace(name=clean_name, profile=f'{clean_profile}\n{clean_user_prompt}', persona_spec={})
+    combined_prompt_text = '\n'.join(p for p in (clean_persona_prompt, clean_user_prompt) if p)
+    stub = SimpleNamespace(
+        name=clean_name,
+        profile=clean_profile,
+        persona_prompt=combined_prompt_text,
+        persona_spec={},
+    )
     explicit_mode = (style_mode_override or '').strip().lower()
     style_mode = explicit_mode if explicit_mode in ('advisor', 'companion') else resolve_style_mode(stub)
 
     cached_research = _normalize_prior_research(prior_research) if search_client is None else None
     research = cached_research or research_character_online(
         clean_name,
-        clean_profile or clean_user_prompt,
+        clean_profile or combined_prompt_text,
         search_client=search_client,
     )
-    pre_audit = _scan_prompt_compliance(clean_user_prompt, clean_profile)
+    pre_audit = _scan_prompt_compliance(combined_prompt_text, clean_profile)
 
     if pre_audit['status'] == 'blocked':
         return {
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': '',
+            'suggested_prompt': '',
             'research': research,
             'compliance': {
                 'status': 'blocked',
@@ -893,10 +915,11 @@ def plan_character_persona(
         }
 
     llm = llm_client or _build_generator_llm()
-    if llm is None or (not clean_profile and not clean_user_prompt and not research.get('found')):
+    if llm is None or (not clean_profile and not combined_prompt_text and not research.get('found')):
         return {
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': research.get('summary', '')[:240] if research.get('found') else '',
+            'suggested_prompt': '',
             'research': research,
             'compliance': {
                 'status': pre_audit['status'],
@@ -929,6 +952,7 @@ def plan_character_persona(
         research=research,
         conflict_note=conflict_note,
         current_spec=normalize_persona_spec(current_spec) if isinstance(current_spec, dict) else None,
+        clean_persona_prompt=clean_persona_prompt,
     )
 
     habits = research.get('habits') if isinstance(research.get('habits'), dict) else {}
@@ -959,6 +983,7 @@ def plan_character_persona(
         return {
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': '',
+            'suggested_prompt': '',
             'research': research,
             'compliance': {'status': pre_audit['status'], 'reason': pre_audit['reason'], 'issues': pre_audit['issues']},
             'integration_notes': '规划结果解析失败，已先保留基础风格定位。',
@@ -1005,6 +1030,7 @@ def generate_persona_spec(
     name: str,
     profile: str,
     *,
+    persona_prompt: str = '',
     style_mode_override: str = '',
     llm_client=None,
     search_client=None,
@@ -1013,6 +1039,7 @@ def generate_persona_spec(
     plan = plan_character_persona(
         name,
         profile,
+        persona_prompt=persona_prompt,
         style_mode_override=style_mode_override,
         llm_client=llm_client,
         search_client=search_client,
@@ -1020,12 +1047,12 @@ def generate_persona_spec(
     return plan['persona_spec']
 
 
-def _run_generation_worker(character_id: int, expected_name: str, expected_profile: str):
+def _run_generation_worker(character_id: int, expected_name: str, expected_profile: str, expected_prompt: str = ''):
     from web.models.character import Character
 
     close_old_connections()
     try:
-        spec = generate_persona_spec(expected_name, expected_profile)
+        spec = generate_persona_spec(expected_name, expected_profile, persona_prompt=expected_prompt)
         if not spec:
             return
         Character.objects.filter(
@@ -1044,9 +1071,10 @@ def schedule_persona_spec_generation(
     *,
     expected_name: str,
     expected_profile: str,
+    expected_prompt: str = '',
 ):
     """建角/改角后后台异步生成 persona_spec；单测环境或未配密钥时静默跳过。"""
-    if not character_id or not (expected_profile or '').strip():
+    if not character_id or (not (expected_profile or '').strip() and not (expected_prompt or '').strip()):
         return
     if _is_test_runtime():
         return
@@ -1055,7 +1083,7 @@ def schedule_persona_spec_generation(
 
     worker = threading.Thread(
         target=_run_generation_worker,
-        args=(character_id, expected_name, expected_profile),
+        args=(character_id, expected_name, expected_profile, expected_prompt),
         name=f'persona-gen-{character_id}',
         daemon=True,
     )

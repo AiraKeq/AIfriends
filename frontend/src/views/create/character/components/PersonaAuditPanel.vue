@@ -26,11 +26,21 @@ const props = defineProps({
 
 const emit = defineEmits([
   "apply-suggested-profile",
+  "apply-suggested-prompt",
   "confirm-submit",
   "dismiss-confirm",
   "update-research-habits",
   "regenerate-from-research",
 ]);
+
+function applyAllSuggested() {
+  if (props.report?.suggestedProfile) {
+    emit("apply-suggested-profile", props.report.suggestedProfile);
+  }
+  if (props.report?.suggestedPrompt) {
+    emit("apply-suggested-prompt", props.report.suggestedPrompt);
+  }
+}
 
 const editingHabits = ref(false);
 
@@ -132,7 +142,7 @@ const complianceBadgeText = {
             <input
               :value="habits.self_reference || ''"
               type="text"
-              placeholder="自称习惯（如：我 / 鲸鱼娘 / 咱）"
+              placeholder="自称习惯（如：我 / 本鱼 / 咱）"
               class="input input-xs input-bordered w-full bg-base-100"
               @input="updateHabitField('self_reference', $event.target.value, false)"
             />
@@ -231,16 +241,34 @@ const complianceBadgeText = {
 
     <!-- 3. 生成草案一眼预览 -->
     <div class="space-y-1.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="font-semibold text-base-content">3. 生成的角色说话草案</span>
-        <button
-          v-if="report.suggestedProfile"
-          type="button"
-          class="btn btn-xs btn-ghost text-primary"
-          @click="emit('apply-suggested-profile', report.suggestedProfile)"
-        >
-          将润色简介填入「角色介绍」
-        </button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-semibold text-base-content">3. 生成的角色设定草案</span>
+        <div class="flex flex-wrap items-center gap-1">
+          <button
+            v-if="report.suggestedProfile && report.suggestedPrompt"
+            type="button"
+            class="btn btn-xs btn-primary btn-outline"
+            @click="applyAllSuggested"
+          >
+            一键填入简介与提示词
+          </button>
+          <button
+            v-if="report.suggestedProfile"
+            type="button"
+            class="btn btn-xs btn-ghost text-primary"
+            @click="emit('apply-suggested-profile', report.suggestedProfile)"
+          >
+            填入「角色介绍」
+          </button>
+          <button
+            v-if="report.suggestedPrompt"
+            type="button"
+            class="btn btn-xs btn-ghost text-primary"
+            @click="emit('apply-suggested-prompt', report.suggestedPrompt)"
+          >
+            填入「详细提示词」
+          </button>
+        </div>
       </div>
       <p v-if="report.assistantSummary" class="text-base-content/85 leading-relaxed">
         {{ report.assistantSummary }}
@@ -249,7 +277,13 @@ const complianceBadgeText = {
         v-if="report.suggestedProfile"
         class="rounded border border-base-content/10 bg-base-200/60 p-2 text-base-content/80"
       >
-        <span class="font-medium text-base-content">建议角色介绍：</span>{{ report.suggestedProfile }}
+        <span class="font-medium text-base-content">建议主页简介：</span>{{ report.suggestedProfile }}
+      </div>
+      <div
+        v-if="report.suggestedPrompt"
+        class="rounded border border-base-content/10 bg-base-200/60 p-2 text-base-content/80 max-h-40 overflow-y-auto whitespace-pre-line"
+      >
+        <span class="font-medium text-base-content">建议详细提示词：</span>{{ report.suggestedPrompt }}
       </div>
 
       <div v-if="report.compliance?.status !== 'blocked'" class="space-y-1 text-base-content/80">
