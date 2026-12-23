@@ -25,7 +25,8 @@ _COMPANION_CUE_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         'time_query',
         re.compile(
-            r'现在几点|几点了|钟点|今天几号|明天几号|星期几|周几|礼拜几|哪一天|当前(?:时间|日期)|查一下时间',
+            r'现在几点|几点了|钟点|几月几[日号]?|今天几[号日]|明天几[号日]|星期几|周几|礼拜几|哪一天|哪一年|'
+            r'当前(?:时间|日期)|(?:查|看|问)(?:一?[下遍])?(?:时间|日期|日历)|日期是多少|日期',
             re.IGNORECASE,
         ),
     ),
@@ -40,6 +41,8 @@ _COMPANION_CUE_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
         'explicit_search_or_url',
         re.compile(
             r'查(?:一|查|看|下|清|找|明|到|过)|搜(?:一|搜|索|看|下|查|到)|再(?:查|搜|翻|找)|'
+            r'(?:^|[\s，,。！？!?.])(?:你|请|帮我)?(?:搜|查)(?:$|[\s，,。！？!?.])|'
+            r'(?:调用|使用|用)工具|看看(?:日期|时间|日历|天气|新闻)|'
             r'上网|网上|网页|全网|外网|联网|百度|必应|谷歌|google|https?://|www\.',
             re.IGNORECASE,
         ),
@@ -47,7 +50,7 @@ _COMPANION_CUE_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         'kb_or_tech_doc',
         re.compile(
-            r'文档|资料|手册|官网|报错|错误码|401|500|怎么实现|怎么配置|什么原因|什么原理|多少钱|收费|价格',
+            r'文档|资料|手册|官网|报错|错误码|401|500|怎么实现|实现架构|程序架构|代码架构|怎么配置|什么原因|什么原理|多少钱|收费|价格',
             re.IGNORECASE,
         ),
     ),
@@ -68,6 +71,12 @@ _COMPANION_CUE_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _CLAIMED_INABILITY_RE = re.compile(
     r'(?:联网搜索|网上搜|全网搜|外网搜索|search_web).{0,14}(?:做不到|办不到|不支持|用不了|查不了|没法用|没有这个功能|没有权限|真做不了)'
     r'|(?:我|本鱼|人家)(?:这边)?(?:目前|暂时|真)?(?:没法|无法|不能|做不到)(?:直接)?(?:联网搜索|上网搜|实时联网|检索网页)',
+    re.IGNORECASE,
+)
+
+_CLAIMED_TIME_INABILITY_RE = re.compile(
+    r'(?:看不到|查不到|拿不到|没有|没法获取|缺少)(?:准确的?)?(?:实时|当前)?(?:日期|时间|钟点|日历|实时时钟)'
+    r'|没有(?:个)?靠谱的?(?:实时)?时钟',
     re.IGNORECASE,
 )
 
@@ -134,12 +143,14 @@ def companion_uses_plain_chat(state, char_obj, style_mode: str, *, single_pass_t
 
 
 def detect_ungrounded_search_claim(text: str) -> str:
-    """检测未调用搜索工具时回复中是否出现“声称不能联网”或“假装刚搜过”违规表述。"""
+    """检测未调用工具时回复中是否出现虚假能力否定或假装刚搜过表述。"""
     raw = (text or '').strip()
     if not raw:
         return ''
     if _CLAIMED_INABILITY_RE.search(raw):
         return 'claimed_inability_to_search'
+    if _CLAIMED_TIME_INABILITY_RE.search(raw):
+        return 'claimed_inability_to_get_time'
     if _CLAIMED_FRESH_SEARCH_RE.search(raw):
         return 'claimed_unexecuted_search'
     return ''
@@ -149,11 +160,18 @@ def evaluate_turn_compliance(state, ai_message) -> str:
     """校验模型无工具响应是否违反检索与工具规范；合规返回空串，违规返回原因标识。"""
     if getattr(ai_message, 'tool_calls', None) or getattr(ai_message, 'invalid_tool_calls', None):
         return ''
-    if state.get('kb_searched_this_turn') or state.get('web_searched_this_turn'):
-        return ''
     if state.get('compliance_retried') or state.get('answer_ready'):
         return ''
-    return detect_ungrounded_search_claim(visible_answer(ai_message))
+    violation = detect_ungrounded_search_claim(visible_answer(ai_message))
+    if not violation:
+        return ''
+    if violation == 'claimed_inability_to_get_time':
+        if 'get_time' in (state.get('tool_history') or ()):
+            return ''
+        return violation
+    if state.get('kb_searched_this_turn') or state.get('web_searched_this_turn'):
+        return ''
+    return violation
 
 
 def build_compliance_correction_note(violation: str, pending_web_query: str = '') -> str:
@@ -162,6 +180,12 @@ def build_compliance_correction_note(violation: str, pending_web_query: str = ''
         return (
             '【系统校验拦截】你已挂载可用的实时联网搜索工具 search_web，绝不允许回答“做不到/不支持联网搜索”。'
             '请立刻根据用户意图直接发起 search_web 工具调用。'
+        )
+    if violation == 'claimed_inability_to_get_time':
+        return (
+            '【系统校验拦截】你已挂载可用的本地时间查询工具 get_time（且系统可提供准确时间），'
+            '绝不允许声称自己看不到实时日期、没有实时时钟或让用户看自己手机。'
+            '请立刻直接调用 get_time 工具获取当前日期与时间后再回答用户。'
         )
     topic_hint = f'（上一轮联网检索主题：「{pending_web_query}」）' if pending_web_query else ''
     return (

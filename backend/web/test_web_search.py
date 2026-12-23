@@ -525,6 +525,115 @@ class WebSearchSecurityAndToolTests(SimpleTestCase):
             self.assertEqual(r3.get('web_followup_ttl'), 0)
             self.assertIsNone(r3.get('web_pending_query'))
 
-            # 第4轮日常闲聊自动回到无工具 plain:temp=0.75
+            # 第4轮日常闲聊自动回到轻量级闲聊模型 temp=0.75（仍挂载按需工具）
             app.invoke({'messages': [HumanMessage('吃撑了想睡觉')], 'steps': 0, 'friend_id': 9, 'character_id': 7}, cfg)
-            self.assertEqual(invocations[-1][0], 'plain:temp=0.75')
+            self.assertEqual(invocations[-1][0], 'bound:plain:temp=0.75')
+
+    def test_date_tool_cues_casual_auto_tool_no_gettime_loop_and_bot_temporal(self):
+        from datetime import datetime
+        from langgraph.checkpoint.memory import MemorySaver
+        from web.views.friend.message.chat import graph as graph_mod
+        from web.views.friend.message.chat.inference_context import _format_temporal_note
+        from web.views.friend.message.chat.service import run_bot_chat
+
+        char_stub = SimpleNamespace(
+            name='大肥鱼',
+            profile='蓝发鲸鱼娘',
+            knowledge_scope='hybrid_global',
+            persona_spec={'style_mode': 'companion', 'examples': [{'user': '早', 'assistant': '早呀，今天怎么样？'}]},
+        )
+        for tool_q in ('今天是几月几日', '日期', '你可以调用工具', '你搜', '或者你调用工具看看日期', '你的实现架构是什么'):
+            decision = decide_turn_route({'messages': [HumanMessage(tool_q)], 'steps': 0}, char_stub, 'companion', single_pass_tools=True)
+            self.assertEqual(decision.route, 'tool_task', f'预期放行 tool_task：{tool_q}')
+        self.assertEqual(
+            decide_turn_route({'messages': [HumanMessage('今天是几月几日')], 'steps': 0}, char_stub, 'companion', single_pass_tools=True).reason,
+            'time_query',
+        )
+        self.assertEqual(
+            decide_turn_route({'messages': [HumanMessage('你搜')], 'steps': 0}, char_stub, 'companion', single_pass_tools=True).reason,
+            'explicit_search_or_url',
+        )
+        self.assertEqual(
+            detect_ungrounded_search_claim('我看不到实时日期，没法给你准数。'),
+            'claimed_inability_to_get_time',
+        )
+
+        class FakeBound:
+            def __init__(self, tag):
+                self.tag = tag
+
+        class FakeLLM:
+            def __init__(self, **kwargs):
+                self.tag = f"plain:temp={kwargs.get('temperature')}"
+
+            def bind_tools(self, _tools, **_kw):
+                return FakeBound(f"bound:{self.tag}")
+
+        fake_friend = SimpleNamespace(character=char_stub, character_id=7, memory='', session_summary='')
+        invocations = []
+        time_calls = []
+
+        def fake_invoke(llm_obj, messages, writer=None):
+            invocations.append((llm_obj.tag, list(messages)))
+            idx = len(invocations)
+            # 第1轮 time_query：首次嘴硬看不到日期 -> 合规门纠偏；第二次调 get_time；第三次工具后拿无工具 llm 总结
+            if idx == 1:
+                return AIMessage(content='我看不到实时日期，没有办法给你一个准确的时间。')
+            if idx == 2:
+                return AIMessage(content='', tool_calls=[{'id': 't1', 'name': 'get_time', 'args': {}}])
+            if idx == 3:
+                return AIMessage(content='今天是 2026 年 12 月 23 日呀。')
+            # 第2轮纯闲聊兜底：允许直接触发 get_time（casual_llm_with_tools）
+            if idx == 4:
+                return AIMessage(content='', tool_calls=[{'id': 't2', 'name': 'get_time', 'args': {}}])
+            return AIMessage(content='我帮你看了一眼，现在是上午。')
+
+        def fake_localtime(_dt=None):
+            time_calls.append(1)
+            return datetime(2026, 12, 23, 10, 0, 0)
+
+        with patch.object(graph_mod, 'get_checkpointer', return_value=MemorySaver()), \
+             patch.object(graph_mod, 'ChatOpenAI', side_effect=lambda **kw: FakeLLM(**kw)), \
+             patch.object(graph_mod, 'invoke_chat_model', side_effect=fake_invoke), \
+             patch.object(graph_mod, 'localtime', side_effect=fake_localtime), \
+             patch.object(graph_mod, 'resolve_state_context', return_value=(fake_friend, char_stub, 'companion')), \
+             patch('web.views.friend.message.chat.inference_context.resolve_state_context', return_value=(fake_friend, char_stub, 'companion')):
+            app = graph_mod.ChatGraph.create_app()
+            cfg = {'configurable': {'thread_id': 'langgraph-gettime-guard-1'}}
+            r1 = app.invoke({'messages': [HumanMessage('今天是几月几日')], 'steps': 0, 'friend_id': 9, 'character_id': 7}, cfg)
+            self.assertEqual(len(time_calls), 1)
+            self.assertTrue(r1['last_turn_trace']['compliance_retried'])
+            self.assertIn('2026 年 12 月 23 日', r1['messages'][-1].content)
+            # get_time 执行后，time_query 收尾调用应摘掉工具绑定，防止死循环
+            self.assertFalse(invocations[2][0].startswith('bound:'))
+
+            # 日常闲聊即使落入 casual_plain，也能在模型需要时发起工具调用
+            r2 = app.invoke({'messages': [HumanMessage('哈哈太好了')], 'steps': 0, 'friend_id': 9, 'character_id': 7}, {'configurable': {'thread_id': 'casual-tool-auto-2'}})
+            self.assertEqual(invocations[3][0], 'bound:plain:temp=0.75')
+            self.assertEqual(len(time_calls), 2)
+            self.assertIn('上午', r2['messages'][-1].content)
+
+        # duplicate get_time 防循环提示 & 跨天时间语境检查
+        bundle = build_agent_tools(get_time_str_fn=lambda: '2026-12-23 10:00:00', retrieve_kb_fn=lambda _q, _s: [], base_schema_reserve=2048)
+        dup_upd = execute_tool_calls(
+            {'messages': [AIMessage(content='', tool_calls=[{'id': 't_dup', 'name': 'get_time', 'args': {}}])], 'tool_history': ['get_time'], 'steps': 0},
+            tool_map=bundle['tool_map'],
+            check_run_fn=lambda: None,
+            emit_status_fn=lambda *_a, **_kw: None,
+        )
+        self.assertIn('不要再重复调用 get_time', dup_upd['messages'][0].content)
+
+        temporal_note = _format_temporal_note('2026-12-22 20:32（晚上）', 'companion')
+        self.assertIn('绝不能用「刚 / 刚才」', temporal_note)
+
+        # run_bot_chat 必须透传 include_temporal=True
+        prep_calls = []
+        fake_bot_friend = SimpleNamespace(id=10, character=char_stub)
+        with patch('web.views.friend.message.chat.service.prepare_chat_run', side_effect=lambda f, msg, **kw: (prep_calls.append(kw) or (object(), {'messages': [], 'turn_id': 'bot1'}, {'callbacks': None}, 't10'))) as _prep, \
+             patch('web.views.friend.message.chat.service.iter_chat_events', return_value=[{'content': '我在呀。', 'usage': {}}]), \
+             patch('web.views.friend.message.chat.service.get_pending_interrupt', return_value=None), \
+             patch('web.views.friend.message.chat.service.record_friend_message'), \
+             patch('web.views.friend.message.chat.service.record_chat_trace'):
+            res = run_bot_chat(fake_bot_friend, '想你了')
+        self.assertEqual(prep_calls, [{'include_temporal': True}])
+        self.assertEqual(res['content'], '我在呀。')

@@ -308,20 +308,28 @@ class ChatGraph:
                 and (state.get('steps') or 0) == 0
                 and not state.get('answer_ready')
             )
+            tool_history = state.get('tool_history') or []
+            time_checked_this_turn = 'get_time' in tool_history
             if use_casual_plain:
                 instruction = None
             elif clients.single_pass_tools:
-                base_inst = (
-                    '本轮已检索过知识库。除非确实缺少另一问项证据，不要重复检索相同内容；'
-                    '请直接基于已有工具结果以当前角色身份回答用户，并遵守知识库证据与来源规范。'
-                    if state.get('kb_searched_this_turn')
-                    else (
+                if state.get('kb_searched_this_turn'):
+                    base_inst = (
+                        '本轮已检索过知识库。除非确实缺少另一问项证据，不要重复检索相同内容；'
+                        '请直接基于已有工具结果以当前角色身份回答用户，并遵守知识库证据与来源规范。'
+                    )
+                elif time_checked_this_turn and not state.get('web_searched_this_turn'):
+                    base_inst = (
+                        '本轮已通过 get_time 获取到准确的当前本地日期与时间（见上方工具结果），'
+                        '严禁再次调用 get_time。若无需额外搜索网页或知识库，请直接结合时间结果自然回复用户。'
+                    )
+                else:
+                    base_inst = (
                         '如需查询准确时间（get_time）、检索本地知识库（search_knowledge_base）、'
                         '调用 search_web 实时联网搜索（问外部公开事实/新版本/用户要求上网搜时优先调用，绝不要声称不支持或做不到联网搜索），'
                         '或登记待确认记忆（save_memory），请直接发出工具调用且正文与标签完全留空'
                         '（绝不在调用前写开场白或试探性回答）；无需调用工具时，直接以当前角色身份自然回复用户。'
                     )
-                )
                 instruction = build_reply_instruction(state, base_inst)
             else:
                 instruction = (
@@ -339,6 +347,7 @@ class ChatGraph:
                 and any(call.get('name') == 'search_web' for call in (getattr(m, 'tool_calls', None) or []))
                 for m in (state.get('messages') or [])[-8:]
             )
+            route_reason = state.get('task_route_reason') or ''
             defer_first_pass_stream = (
                 clients.single_pass_tools
                 and (state.get('steps') or 0) == 0
@@ -348,12 +357,25 @@ class ChatGraph:
                 and (
                     style_mode == 'advisor'
                     or bool(state.get('web_followup_turn'))
+                    or route_reason in ('time_query', 'explicit_search_or_url')
                     or recent_search_in_history
                 )
             )
             writer = None if defer_first_pass_stream else (get_stream_writer() if clients.single_pass_tools else None)
-            if use_casual_plain:
-                active_llm = clients.casual_llm
+            time_only_turn = (
+                time_checked_this_turn
+                and not state.get('web_searched_this_turn')
+                and not state.get('kb_searched_this_turn')
+                and (
+                    route_reason == 'time_query'
+                    or state.get('compliance_retry_reason') == 'claimed_inability_to_get_time'
+                )
+            )
+            if time_only_turn or tool_history.count('get_time') >= 2:
+                active_llm = clients.casual_llm if style_mode == 'companion' else clients.llm
+            elif use_casual_plain:
+                # 允许日常闲聊也挂载工具（tool_choice='auto'），防止自然语言漏过短词表而被剥夺调工具能力。
+                active_llm = clients.casual_llm_with_tools if clients.single_pass_tools else clients.casual_llm
             elif clients.single_pass_tools and not state.get('kb_searched_this_turn') and style_mode == 'companion':
                 active_llm = clients.casual_llm_with_tools
             else:
@@ -381,9 +403,15 @@ class ChatGraph:
 
         def guard_retry(state: AgentState) -> dict:
             """合规门纠偏节点：强制升级为 tool_task 并标记已纠偏，禁止无工具伪造检索。"""
+            existing_reason = state.get('task_route_reason')
+            kept_reason = (
+                existing_reason
+                if state.get('task_route') == 'tool_task' and existing_reason and existing_reason != 'pure_casual'
+                else 'compliance_escalation'
+            )
             return {
                 'task_route': 'tool_task',
-                'task_route_reason': 'compliance_escalation',
+                'task_route_reason': kept_reason,
                 'compliance_retried': True,
                 'compliance_retry_needed': False,
             }

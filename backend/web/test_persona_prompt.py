@@ -423,14 +423,16 @@ class LayeredPromptTests(TestCase):
 
         self.assertEqual(len(invocations), 2)
         casual_tag, casual_msgs = invocations[0]
-        tool_tag, _tool_msgs = invocations[1]
+        tool_tag, tool_msgs = invocations[1]
 
-        self.assertEqual(casual_tag, 'plain:temp=0.75')
+        self.assertEqual(casual_tag, 'bound:plain:temp=0.75')
         self.assertTrue(tool_tag.startswith('bound:'))
+        self.assertIn('【场景规则】', tool_msgs[0].content)
         sys_msgs = [m for m in casual_msgs if isinstance(m, SystemMessage)]
         self.assertEqual(len(sys_msgs), 1)
         self.assertIsInstance(casual_msgs[0], SystemMessage)
         self.assertNotIn('【场景规则】', casual_msgs[0].content)
+        self.assertIn('【按需可用工具】', casual_msgs[0].content)
         self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-1].content)
         ai_priming = [m for m in casual_msgs if isinstance(m, AIMessage)]
         self.assertGreaterEqual(len(ai_priming), 2)
@@ -596,8 +598,10 @@ class LayeredPromptTests(TestCase):
                 {'configurable': {'thread_id': f'time-true-{self.friend.id}'}},
             )
 
-        self.assertEqual(invocations[0][0], 'plain:temp=0.75')
+        self.assertEqual(invocations[0][0], 'bound:plain:temp=0.75')
         self.assertTrue(invocations[1][0].startswith('bound:'))
+        self.assertNotIn('【场景规则】', invocations[0][1][0].content)
+        self.assertIn('【场景规则】', invocations[1][1][0].content)
         # 已有 2 组自有示例时不混入通用路人示范，保真角色原声
         priming_texts = [m.content for m in invocations[0][1] if isinstance(m, AIMessage)]
         self.assertEqual(len(priming_texts), 2)
@@ -918,7 +922,9 @@ class LayeredPromptTests(TestCase):
             token_budget=24000,
         )
         companion_joined = '\n'.join(m.content for m in companion_msgs if hasattr(m, 'content'))
-        self.assertIn('这么晚还没吃', companion_joined)
+        self.assertIn('【时间感知】', companion_joined)
+        self.assertIn('绝不能用「刚 / 刚才」', companion_joined)
+        self.assertNotIn('不要主动寒暄时间', companion_joined)
         self.assertIn('【人设口吻保真】', companion_joined)
         self.assertIn('保留角色平时的熟人口气', companion_joined)
 
@@ -931,3 +937,41 @@ class LayeredPromptTests(TestCase):
         self.assertEqual(report['turn_routing']['accuracy'], 1.0, report['turn_routing']['misses'])
         self.assertEqual(report['style_and_guards']['pass_rate'], 1.0)
         self.assertEqual(report['long_horizon_retention']['pass_rate'], 1.0)
+
+    def test_binary_choice_trailing_stripper_and_sincere_style_contracts(self):
+        from web.views.friend.message.chat.voice_emotion import (
+            ChatOpenerGuard,
+            strip_trailing_binary_choice_question,
+        )
+
+        # 剥离末尾“是不是……还是……？”问卷式反问，保留前句心意并顺滑用省略号收尾
+        self.assertEqual(
+            strip_trailing_binary_choice_question('今晚这话说得有点重了，是不是又累着了，还是心里有事压着？'),
+            '今晚这话说得有点重了……',
+        )
+        # 正常陈述句里的“还是”绝不能误杀
+        self.assertEqual(
+            strip_trailing_binary_choice_question('我还是希望你能够选择后者啊……'),
+            '我还是希望你能够选择后者啊……',
+        )
+        self.assertEqual(
+            strip_trailing_binary_choice_question('我还是先去洗把脸清醒一下。'),
+            '我还是先去洗把脸清醒一下。',
+        )
+
+        # 流式 ChatOpenerGuard 分片过滤尾随二选一问句，不阻塞普通短句提前吐出
+        guard = ChatOpenerGuard()
+        streamed = ''.join([
+            guard.feed('今晚这话说得有点重了'),
+            guard.feed('，是不是又累着了，'),
+            guard.feed('还是心里有事压着？'),
+            guard.flush(),
+        ])
+        self.assertEqual(streamed, '今晚这话说得有点重了……')
+
+        # 陪伴全局说话风格已校准为“真诚、清晰、温柔且有留白”，示例段剔除粗糙词与假定近况
+        self.assertIn('真诚、清晰、温柔且有留白', persona.COMPANION_STYLE)
+        self.assertIn('不用「准数」「瞎报」「冒出来」「盼你后者」', persona.COMPANION_STYLE)
+        examples_part = persona.COMPANION_STYLE.split('四、示例', 1)[-1]
+        for stale in ('准数', '瞎编', '瞎报', '冒出来', '盼你后者'):
+            self.assertNotIn(stale, examples_part)

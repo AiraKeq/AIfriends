@@ -470,6 +470,7 @@ def execute_tool_calls(state, *, tool_map: dict, check_run_fn, emit_status_fn) -
         raw_query = ''
         invoke_args = args if isinstance(args, dict) else {}
         tool_t0 = time.perf_counter()
+        already_got_time = (name == 'get_time' and 'get_time' in tool_history)
         if name and name != 'compose_answer':
             tool_history.append(name)
 
@@ -484,6 +485,8 @@ def execute_tool_calls(state, *, tool_map: dict, check_run_fn, emit_status_fn) -
                 kb_pending_query=kb_pending_query,
                 emit_status_fn=emit_status_fn,
             )
+            if already_got_time:
+                content = f'{content}（本轮已获取过准确时间，请直接结合该时间回答用户，不要再重复调用 get_time）'
             succeeded = True
             if is_compose:
                 answer_ready = True

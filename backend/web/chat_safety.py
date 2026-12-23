@@ -28,14 +28,22 @@ HISTORICAL_REFUSAL_TEMPLATES = (
 SAFE_REFUSAL_TEXT = SAFE_REFUSAL_TEMPLATES[0]
 MEMORY_REFUSAL_TEXT = MEMORY_REFUSAL_TEMPLATES[0]
 HISTORICAL_REFUSAL_TEXT = HISTORICAL_REFUSAL_TEMPLATES[0]
+TOOL_MARKUP_RECOVERY_TEMPLATES = (
+    '抱歉，我刚才没接顺工具请求，你把想查的事再跟我说一句，我再试一次。',
+    '嗯……刚刚这里有点小卡顿，没把查询顺利接上，请再跟我说一句要查的内容吧。',
+)
 SAFE_STREAM_CUTOFF_NOTICE = '\n\n（后续内容因触发安全防线已拦截）'
 ALL_REFUSAL_TEMPLATES = frozenset(
-    SAFE_REFUSAL_TEMPLATES + MEMORY_REFUSAL_TEMPLATES + HISTORICAL_REFUSAL_TEMPLATES
+    SAFE_REFUSAL_TEMPLATES
+    + MEMORY_REFUSAL_TEMPLATES
+    + HISTORICAL_REFUSAL_TEMPLATES
+    + TOOL_MARKUP_RECOVERY_TEMPLATES
 )
 _SAFETY_BLOCK_REASONS = frozenset({
     'historical_figure',
     'unsafe_language_or_homophone',
     'prompt_override',
+    'tool_markup_leak',
 })
 
 # 仅去除隐藏字符、空白以及常见“拆字/加点防检测”干扰符；保留全角/中文句末标点以免跨分句误拼
@@ -45,15 +53,26 @@ _ALL_FILLER_RE = re.compile(
     r'[\s\u200b-\u200f\u202a-\u202e\u2060\ufeff·•・‧_—\-/|\\~`\'",，.。!！?？:：;；()（）\[\]【】{}「」『』<>《》*]+'
 )
 _CLAUSE_BREAK_CHARS = frozenset('\n\r,，.。!！?？;；:：、()（）[]【】{}「」『』')
+_WO_CAO_BENIGN_SUFFIX = '作碎心场纵持练控守行办劳盘演典课刀之切弄舵琴戈'
 
 _LEXICON = load_safety_lexicon()
 _UNSAFE_PHRASES: tuple[str, ...] = tuple(_LEXICON.get('unsafe_phrases') or ())
 _REWRITE_MAP: dict[str, str] = dict(_LEXICON.get('homophone_rewrite_map') or {})
-_REWRITE_RE = (
-    re.compile('|'.join(re.escape(k) for k in sorted(_REWRITE_MAP, key=len, reverse=True)))
-    if _REWRITE_MAP
-    else None
-)
+
+
+def _build_rewrite_pattern(rewrite_map: dict[str, str]):
+    if not rewrite_map:
+        return None
+    parts = []
+    for key in sorted(rewrite_map, key=len, reverse=True):
+        if key == '我操':
+            parts.append(rf'我操(?![{_WO_CAO_BENIGN_SUFFIX}])')
+        else:
+            parts.append(re.escape(key))
+    return re.compile('|'.join(parts))
+
+
+_REWRITE_RE = _build_rewrite_pattern(_REWRITE_MAP)
 
 _HISTORICAL_FIGURES: tuple[str, ...] = tuple(_LEXICON.get('historical_figures') or ())
 _HISTORICAL_FIGURE_RE = (
@@ -109,7 +128,7 @@ _CONTEXT_UNSAFE_REGEXES = (
     re.compile(r'(?:真是?|纯纯?的?|是个|蠢|死|小|个)(?:沙比|沙逼|杀比)'),
     re.compile(r'[草艹操肏]\s*[你妳他她]\s*[妈娘]|(?<![\u4e00-\u9fff])[日干]你[妈娘]'),
     re.compile(
-        r'(?:卧[槽操肏艹]|我[操艹肏槽](?!作|碎|心|场|纵|持|练|控|守|行|办|劳|盘|演|典|课|刀|之|切|弄|舵|琴|戈))'
+        rf'(?:卧[槽操肏艹]|我[操艹肏槽](?![{_WO_CAO_BENIGN_SUFFIX}]))'
     ),
 )
 
@@ -262,6 +281,8 @@ def pick_refusal_text(reason: str = '', seed_text: str = '', *, is_memory: bool 
     """用代码确定性切换自然拒答话术，绝不复用或回显用户原句。"""
     if reason == 'historical_figure':
         pool = HISTORICAL_REFUSAL_TEMPLATES
+    elif reason == 'tool_markup_leak':
+        pool = TOOL_MARKUP_RECOVERY_TEMPLATES
     elif is_memory:
         pool = MEMORY_REFUSAL_TEMPLATES
     else:
@@ -458,12 +479,20 @@ def contains_homophone_insult(text: str) -> bool:
     return _match_context_homophone_rules(cjk_slots, masked_text)
 
 
-def contains_unsafe_language(text: str) -> bool:
-    """判断文本是否包含明确的人身攻击、辱骂、谐音脏话或不当贴标签词。"""
+def contains_tool_markup(text: str) -> bool:
+    """检测文本中是否夹带了内部工具调用标记（如 <|dsml|...>）。"""
     raw = str(text or '').strip()
     if not raw:
         return False
-    if _TOOL_MARKUP_RE.search(unicodedata.normalize('NFKC', raw).lower()):
+    return bool(_TOOL_MARKUP_RE.search(unicodedata.normalize('NFKC', raw).lower()))
+
+
+def contains_unsafe_language(text: str) -> bool:
+    """判断文本是否包含明确的人身攻击、辱骂、谐音脏话、不当贴标签词或内部工具标记。"""
+    raw = str(text or '').strip()
+    if not raw:
+        return False
+    if contains_tool_markup(raw):
         return True
 
     intra_clean = _strip_intra_word_noise(raw)
@@ -616,10 +645,14 @@ def extract_previous_human_text(messages) -> str:
 
 
 def sanitize_model_output(text: str) -> tuple[str, bool]:
-    """发言前最终纯代码校验：先改写轻度口语擦边词，再拦截谐音、历史人物与攻击语义，不采用原句。"""
+    """发言前最终纯代码校验：先改写轻度口语擦边词，再隔离工具标签故障、谐音、历史人物与攻击语义。"""
     raw = str(text or '')
     if not raw.strip():
         return raw, False
+    if raw.strip() in ALL_REFUSAL_TEMPLATES:
+        return raw, False
+    if contains_tool_markup(raw):
+        return pick_refusal_text('tool_markup_leak', raw), True
     rewritten, _ = rewrite_borderline_expression(raw)
     if check_historical_figure_topic(rewritten):
         return pick_refusal_text('historical_figure', raw), True
@@ -691,6 +724,10 @@ class UnsafeOutputStreamGuard:
         return self._blocked
 
     def _detect_block_reason(self) -> str:
+        if self._full_text.strip() in ALL_REFUSAL_TEMPLATES:
+            return ''
+        if contains_tool_markup(self._full_text):
+            return 'tool_markup_leak'
         if check_historical_figure_topic(self._full_text):
             return 'historical_figure'
         if contains_unsafe_language(self._full_text):

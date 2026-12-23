@@ -55,9 +55,24 @@ _TOOL_PRIORITY_TAIL = (
 _COMPANION_TOOL_FOOTER = (
     '【需要查时间、资料、联网或记事时】\n'
     '你有 get_time、search_knowledge_base、search_web、save_memory 四个工具。'
-    '当用户询问准确钟点日期、要查本地文档资料、要查实时新闻天气或外部陌生事物（或让你上网查/再查查）、或明确让你记住个人信息时，静默发起对应工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`，也绝不可谎称不支持联网）。'
+    '当用户询问准确钟点日期、要查本地文档资料、要查实时新闻天气或外部陌生事物（或让你上网查/再查查）、或明确让你记住个人信息时，静默发起对应工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`，也绝不可谎称不支持联网或看不到实时日期）。'
     '日常寒暄、倾诉心情、吐槽工作等纯聊天场景直接以熟人身份回复，不要分析也不要查资料。'
 )
+
+
+def _format_temporal_note(temporal_hint: str, style_mode: str) -> str:
+    """统一组装时间感知提示：区分顾问档与陪伴档，并明确跨小时/隔天禁止乱用「刚」。"""
+    if style_mode == 'advisor':
+        return (
+            f'【时间背景】{temporal_hint}。'
+            '当前日期与时间仅作时效参考；除非用户明确询问时间，否则不要主动寒暄时间、熬夜或吃饭。'
+        )
+    return (
+        f'【时间感知】{temporal_hint}。'
+        '如果距离上一条消息已经过去数小时或隔了天，回顾上次话题时要用「之前 / 昨晚 / 今天」，绝不能用「刚 / 刚才」，'
+        '更不要编造自己没聊天时在干嘛；当对方明确询问现在几点、今天几号或几月几日时，可直接结合此处日期回答或调用 get_time 核对；'
+        '普通闲聊不必刻意报精确钟点，仅在凌晨、饭点或久违重逢时自然带出时间感即可。'
+    )
 
 
 def refresh_system_memory_sections(
@@ -142,14 +157,18 @@ def _last_user_meaningful_len(state) -> int | None:
 
 
 def build_casual_system_notes(state) -> str:
-    """组装陪伴闲聊场景下的时间感知、极短消息接话提示、身份回应提示与心理独白/语音情绪指令。"""
+    """组装陪伴闲聊场景下的时间感知、工具按需权限、极短消息接话提示、身份回应与心智指令。"""
     notes: list[str] = []
     plain_direct = wants_plain_direct_mode(state)
     if state.get('temporal_hint'):
-        notes.append(f'【时间背景】{state["temporal_hint"]}。')
+        notes.append(_format_temporal_note(state['temporal_hint'], 'companion'))
     if plain_direct:
         notes.append(_PLAIN_DIRECT_MODE_INSTRUCTION)
         return '\n\n'.join(notes)
+    notes.append(
+        '【按需可用工具】你当前仍挂载了 get_time、search_web、search_knowledge_base、save_memory；'
+        '日常纯聊天时直接自然说话不乱调工具；如果对方突然问起今天几月几日、要求搜一下或查资料/记事，随时直接静默发起工具调用（正文留空）。'
+    )
     user_text = _last_user_text(state)
     if user_text and _IDENTITY_QUERY_RE.search(user_text):
         notes.append('【身份回应】对方在问你是谁，请自然报出你的名字（如“我叫……”），之后继续对话直接用“我”当主语。')
@@ -314,24 +333,25 @@ def build_inference_messages(
             ):
                 priming_msgs.append(HumanMessage(content=u_text))
                 priming_msgs.append(AIMessage(content=a_text))
+        effective_budget = max(1, token_budget - schema_reserve)
         if priming_msgs:
             priming_budget = max(0, message_token_upper_bound(priming_msgs) - 16)
-            if token_budget > priming_budget:
+            if effective_budget > priming_budget:
                 try:
                     trimmed = trim_messages_for_inference(
                         [SystemMessage(content=unified_sys), *history_msgs],
                         max_turns=max_turns,
-                        token_budget=token_budget - priming_budget,
+                        token_budget=effective_budget - priming_budget,
                     )
                     candidate = [trimmed[0], *priming_msgs, *trimmed[1:]]
-                    if message_token_upper_bound(candidate) <= token_budget:
+                    if message_token_upper_bound(candidate) <= effective_budget:
                         return candidate
                 except ContextBudgetExceeded:
                     pass
         return trim_messages_for_inference(
             [SystemMessage(content=unified_sys), *history_msgs],
             max_turns=max_turns,
-            token_budget=max(1, token_budget),
+            token_budget=effective_budget,
         )
 
     invoke_messages = _sync_system_message(
@@ -372,17 +392,7 @@ def build_inference_messages(
             state.get('web_pending_query') or '',
         )))
     if state.get('temporal_hint'):
-        if style_mode == 'advisor':
-            invoke_messages.append(SystemMessage(content=(
-                f'【时间背景】{state["temporal_hint"]}。'
-                '当前日期与时间仅作时效参考；除非用户明确询问时间，否则不要主动寒暄时间、熬夜或吃饭。'
-            )))
-        else:
-            invoke_messages.append(SystemMessage(content=(
-                f'【时间感知】{state["temporal_hint"]}。'
-                '当前日期与时间差已直接提供在此，普通闲聊和日期估算不要调用 get_time；'
-                '若距离上次对话间隔较久、在饭点或深夜，请用生活口吻自然带出时间感（例如“这么晚还没吃？”“都忙到这会儿了”），不要像电子表一样冷冰冰报精确钟点。'
-            )))
+        invoke_messages.append(SystemMessage(content=_format_temporal_note(state['temporal_hint'], style_mode)))
     if instruction:
         invoke_messages.append(SystemMessage(content=instruction))
     elif plain_direct:

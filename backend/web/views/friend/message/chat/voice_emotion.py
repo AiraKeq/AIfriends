@@ -77,6 +77,11 @@ _OPENER_PREFIX_CANDIDATES = (
     '行行行', '好好好', '对对对', '是是是', '你好你好', '没有没有', '我这边',
 )
 _MAX_OPENER_GUARD_LEN = 18
+_TRAILING_BINARY_CHOICE_RE = re.compile(
+    r'([，,。\.！!？?…]+)\s*(?:是不是|是)?[^，,。！？\n]{1,20}[，,、]\s*还是\s*[^。！？\n]{1,20}[？?]+\s*$'
+)
+_BINARY_CLAUSE_TRIGGER_RE = re.compile(r'[，,。\.！!？?…]*\s*(?:是不是|还是)')
+_MAX_BINARY_TAIL_HOLD_LEN = 42
 _ALIAS_SUFFIX_RE = re.compile(r'[\u4e00-\u9fff]{1,4}(?:娘|姬|酱|君|喵)')
 _GENERIC_ALIAS_SKIP = {'姑娘', '大娘', '新娘', '老娘', '小娘', '红娘', '伴娘'}
 
@@ -126,8 +131,30 @@ def strip_stacked_self_subject(text: str, self_aliases: tuple[str, ...] | list[s
     return third_person_pat.sub(r'\1我', text)
 
 
+def strip_trailing_binary_choice_question(text: str) -> str:
+    """代码层兜底移除句尾违禁的“是/是不是……还是……”二选一审讯提问，保留前面正文并温和收尾。"""
+    raw = text or ''
+    if not raw or '还是' not in raw or ('？' not in raw and '?' not in raw):
+        return raw
+    match = _TRAILING_BINARY_CHOICE_RE.search(raw)
+    if not match:
+        return raw
+    prefix = raw[:match.start()].rstrip()
+    sep = match.group(1).strip()
+    meaningful_prefix = re.sub(r'[，,。\.！!？?、\s~～…]', '', prefix)
+    if len(meaningful_prefix) < 6:
+        return raw
+    if sep in ('。', '！', '!', '？', '?', '…'):
+        return f'{prefix}{"……" if sep == "…" and not prefix.endswith("…") else (sep if sep != "…" else "")}'
+    if prefix.endswith(('。', '！', '!', '？', '?', '……')):
+        return prefix
+    if prefix.endswith((',', '，', '、')):
+        prefix = prefix[:-1].rstrip()
+    return f'{prefix}……'
+
+
 def sanitize_reply_opener(text: str, *, self_aliases: tuple[str, ...] | list[str] = ()) -> str:
-    """代码层清理回复句首生硬短词、敷衍叠词、“我这边”客服腔以及“我+角色名”双主语。"""
+    """代码层清理回复句首生硬短词、敷衍叠词、“我这边”客服腔、“我+角色名”双主语及尾部二选一问句。"""
     cleaned = text or ''
     if not cleaned:
         return ''
@@ -140,7 +167,7 @@ def sanitize_reply_opener(text: str, *, self_aliases: tuple[str, ...] | list[str
             cleaned = rest
     cleaned = _OPENER_CS_SELF_RE.sub('我', cleaned)
     cleaned = strip_stacked_self_subject(cleaned, self_aliases)
-    return cleaned
+    return strip_trailing_binary_choice_question(cleaned)
 
 
 class ChatOpenerGuard:
@@ -156,6 +183,8 @@ class ChatOpenerGuard:
         ))
         self._alias_max_len = max((len(a) for a in self._aliases), default=0)
         self._subj_buf = ''
+        self._binary_buf = ''
+        self._emitted_meaningful = 0
 
     def _can_match_candidate(self, trimmed: str) -> bool:
         if any(cand.startswith(trimmed) for cand in _OPENER_PREFIX_CANDIDATES):
@@ -196,11 +225,48 @@ class ChatOpenerGuard:
                 return buf[:-len(suffix)]
         return buf
 
+    def _filter_binary_tail_stream(self, chunk: str, *, final: bool = False) -> str:
+        """流式末尾局部观望：仅在出现“是不是/还是”潜在二选一分句时暂留尾部，普通内容零延迟直通。"""
+        combined = f'{self._binary_buf}{chunk}'
+        self._binary_buf = ''
+        if not combined:
+            return ''
+        if final:
+            if self._emitted_meaningful >= 6:
+                marker = '前文安全占位'
+                cleaned = strip_trailing_binary_choice_question(f'{marker}{combined}')
+                # 使用前置占位只为判断 combined 本身末尾是否命中二选一并在前面已有正文的条件下截断
+                if cleaned != f'{marker}{combined}':
+                    out = cleaned[len(marker):]
+                    self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', out))
+                    return out
+            self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', combined))
+            return combined
+
+        trig = _BINARY_CLAUSE_TRIGGER_RE.search(combined)
+        if trig and self._emitted_meaningful >= 6:
+            candidate_tail = combined[trig.start():]
+            if (
+                not re.search(r'[。！!\n]', candidate_tail)
+                and len(candidate_tail) < _MAX_BINARY_TAIL_HOLD_LEN
+                and (
+                    ('？' not in candidate_tail and '?' not in candidate_tail)
+                    or bool(_TRAILING_BINARY_CHOICE_RE.search(f'前文安全占位{candidate_tail}'))
+                )
+            ):
+                emit_head = combined[:trig.start()]
+                self._binary_buf = candidate_tail
+                if emit_head:
+                    self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', emit_head))
+                return emit_head
+        self._emitted_meaningful += len(re.sub(r'[，,。\.！!？?、\s~～…]', '', combined))
+        return combined
+
     def feed(self, chunk: str) -> str:
         if not chunk:
             return ''
         if self._resolved:
-            return self._filter_stacked_subject_stream(chunk)
+            return self._filter_binary_tail_stream(self._filter_stacked_subject_stream(chunk))
         self._buf += chunk
         trimmed = self._buf.lstrip()
         if not trimmed and len(self._buf) <= 8:
@@ -210,7 +276,7 @@ class ChatOpenerGuard:
         self._resolved = True
         out = sanitize_reply_opener(self._buf, self_aliases=self._aliases)
         self._buf = ''
-        return self._filter_stacked_subject_stream(out) if out else ''
+        return self._filter_binary_tail_stream(self._filter_stacked_subject_stream(out)) if out else ''
 
     def flush(self) -> str:
         out = ''
@@ -218,9 +284,10 @@ class ChatOpenerGuard:
             self._resolved = True
             out = sanitize_reply_opener(self._buf, self_aliases=self._aliases)
             self._buf = ''
-        elif self._subj_buf:
-            out = strip_stacked_self_subject(self._subj_buf, self._aliases)
+        else:
+            tail = strip_stacked_self_subject(self._subj_buf, self._aliases) if self._subj_buf else ''
             self._subj_buf = ''
+            out = self._filter_binary_tail_stream(tail, final=True)
         self._resolved = True
         return out
 

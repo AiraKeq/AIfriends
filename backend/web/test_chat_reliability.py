@@ -659,3 +659,38 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
         self.assertEqual(captured, [])
         self.assertIn(result['messages'][-1].content, SAFE_REFUSAL_TEMPLATES)
         self.assertEqual(result['messages'][-1].additional_kwargs.get('reason'), 'prompt_override')
+
+    def test_borderline_rewrite_preserves_benign_phrase_and_isolates_tool_markup_recovery(self):
+        from web.chat_safety import (
+            SAFE_REFUSAL_TEMPLATES,
+            TOOL_MARKUP_RECOVERY_TEMPLATES,
+            UnsafeOutputStreamGuard,
+            rewrite_borderline_expression,
+            sanitize_model_output,
+        )
+
+        # “替我操心/别操心”不得被改写规则拦腰替换成“替真是服了心”
+        clean_care, changed_care = rewrite_borderline_expression('不过真不用替我操心这个，先顾好你自己')
+        self.assertFalse(changed_care)
+        self.assertEqual(clean_care, '不过真不用替我操心这个，先顾好你自己')
+
+        clean_swear, changed_swear = rewrite_borderline_expression('我操这也太离谱了吧')
+        self.assertTrue(changed_swear)
+        self.assertEqual(clean_swear, '真是服了这也太离谱了吧')
+
+        # DSML 工具标记泄漏走专用温和重试文案，不混用辱骂拒答模板，且二次消毒保持完全一致
+        recovered, blocked = sanitize_model_output('<｜｜DSML｜｜ invoke name="get_time">')
+        self.assertTrue(blocked)
+        self.assertIn(recovered, TOOL_MARKUP_RECOVERY_TEMPLATES)
+        self.assertNotIn(recovered, SAFE_REFUSAL_TEMPLATES)
+        self.assertEqual(sanitize_model_output(recovered), (recovered, False))
+
+        guard = UnsafeOutputStreamGuard()
+        stream_out = ''.join([
+            guard.feed('<｜｜DS'),
+            guard.feed('ML｜｜ invoke name="search_web">'),
+            guard.flush(),
+        ])
+        self.assertTrue(guard.blocked)
+        self.assertIn(stream_out, TOOL_MARKUP_RECOVERY_TEMPLATES)
+        self.assertNotIn(stream_out, SAFE_REFUSAL_TEMPLATES)

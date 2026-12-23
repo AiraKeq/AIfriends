@@ -24,7 +24,7 @@
 | 陪伴编排与门禁回归基准（离线集） | 前缀不变 `10/10` · 意图分流 `24/24` · 风格门禁 `20/20` · 30 轮上下文结构断言 `7/7` | 确定性结构与门禁基线（`evaluate_companion.py`，非真实大模型对话评分） |
 | 真实模型 20 轮陪伴长对话 | 标签/套话/问卷/双主语 **`0` 泄漏**；相邻 2-gram 重复度 `0.0354`；12 轮后召回过敏与杭州；独立裁判 **`4/5`** | `evaluate_real_companion.py` 实跑 `deepseek-flash` + 第 10 轮摘要生成（附检出 4 处细节瑕疵） |
 | 语音 TTFA 优化对照（CosyVoice） | 单路 **`p50 1147.2→616.5 ms (-46.3%)`** · **`p95 1356.6→714.9 ms (-47.3%)`**；2 并发 **`p95 1495.9→686.0 ms (-54.1%)`** | 实连百炼 `cosyvoice-v3-flash` 50 字/秒流式 A/B 测（`tts_latency_report.json`；4 核 4G 含模型与排队 4 并发 `p95 13.329 s`） |
-| 自动化与真浏览器 E2E 回归 | 后端 `193` 项（16 模块含真 LanceDB）+ 前端 Vitest `10` 项 + Playwright Chromium E2E **`3` 项** | 模型与语音在单测/E2E 打桩；E2E 覆盖试玩取消、确认门入库、过期 Token `401` 续期与音色切换 |
+| 自动化与真浏览器 E2E 回归 | 后端 `196` 项（16 模块含真 LanceDB）+ 前端 Vitest `10` 项 + Playwright Chromium E2E **`3` 项** | 模型与语音在单测/E2E 打桩；E2E 覆盖试玩取消、确认门入库、过期 Token `401` 续期与音色切换 |
 
 ## 架构总览
 
@@ -128,7 +128,7 @@ npm run build
 npm run test:e2e
 ```
 
-> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（`190` 项）；正常本机、CI 与 Linux 服务器均执行全量 16 个模块（`193` 项）+ 前端 Vitest（`10` 项），本机额外运行 Playwright Chromium E2E（`3` 项全链路）。
+> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 15 个模块（`193` 项）；正常本机、CI 与 Linux 服务器均执行全量 16 个模块（`196` 项）+ 前端 Vitest（`10` 项），本机额外运行 Playwright Chromium E2E（`3` 项全链路）。
 
 ## 部署边界与延伸文档
 

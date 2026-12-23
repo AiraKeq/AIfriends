@@ -291,7 +291,7 @@ def record_friend_message(friend: Friend, message: str, inputs: dict, full_outpu
 def run_bot_chat(friend: Friend, message: str) -> dict:
     """为 QQ Bot 执行一轮同步对话，返回文本、用量和中断载荷。"""
     t0 = time.perf_counter()
-    app, inputs, config, thread_id = prepare_chat_run(friend, message)
+    app, inputs, config, thread_id = prepare_chat_run(friend, message, include_temporal=True)
     chunks = []
     full_usage = {}
     trace_snapshot = None
