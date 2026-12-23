@@ -43,15 +43,33 @@ def model_for_voice(voice_id: str) -> str:
 
 
 def should_flush_tts_chunk(buffer: str, *, first_chunk: bool = False) -> bool:
-    """判断流式文本缓冲是否应推送给 TTS；首句达短句逗号停顿即发包以降低首音延迟。"""
+    """判断流式文本缓冲是否应推送给 TTS；首句达短句逗号或省略号停顿即提前发包降低首音延迟。"""
     if not buffer:
         return False
     if len(buffer) >= 48 or any(ch in buffer for ch in '。！？!?\n'):
         return True
-    return first_chunk and len(buffer) >= 8 and any(ch in buffer for ch in '，、；：,')
+    if first_chunk and len(buffer) >= 6:
+        if any(ch in buffer for ch in '，、；：,') or '……' in buffer:
+            return True
+    return False
 
 
-def dashscope_run_task_payload(task_id: str, model: str, voice_id: str) -> dict:
+def dashscope_run_task_payload(
+    task_id: str,
+    model: str,
+    voice_id: str,
+    *,
+    emotion: str | None = None,
+) -> dict:
+    from web.views.friend.message.chat.voice_emotion import resolve_voice_tts_params
+
+    params = {
+        'text_type': 'PlainText',
+        'voice': voice_id,
+        'format': 'pcm',
+        'sample_rate': TTS_SAMPLE_RATE,
+        **resolve_voice_tts_params(emotion, model),
+    }
     return {
         'header': {'action': 'run-task', 'task_id': task_id, 'streaming': 'duplex'},
         'payload': {
@@ -59,12 +77,7 @@ def dashscope_run_task_payload(task_id: str, model: str, voice_id: str) -> dict:
             'task': 'tts',
             'function': 'SpeechSynthesizer',
             'model': model,
-            'parameters': {
-                'text_type': 'PlainText',
-                'voice': voice_id,
-                'format': 'pcm',
-                'sample_rate': TTS_SAMPLE_RATE,
-            },
+            'parameters': params,
             'input': {},
         },
     }
@@ -188,7 +201,8 @@ async def stream_dashscope_tts(text_q, out_q, voice: str, *, connect_fn=None, db
         # 确认门可能直接暂停且没有正文，空任务不触发供应商 run-task。
         if await next_text_chunk(text_q, peek=True) is None:
             return
-        await ws.send(json.dumps(dashscope_run_task_payload(task_id, model, voice)))
+        emotion = getattr(getattr(text_q, 'run', None), 'tts_emotion', None)
+        await ws.send(json.dumps(dashscope_run_task_payload(task_id, model, voice, emotion=emotion)))
         await wait_tts_started(ws)
         await run_duplex_pair(sender(), receiver())
 

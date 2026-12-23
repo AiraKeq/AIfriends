@@ -53,10 +53,8 @@ _TOOL_PRIORITY_TAIL = (
     '问实时新闻/天气/陌生产品或概念、或用户让你上网搜/再查查时直接调用 search_web 联网搜索（绝不可声称自己不支持联网），调用前不要输出“搜索中”“我查一下”等过渡文字。'
 )
 _COMPANION_TOOL_FOOTER = (
-    '【需要查时间、资料、联网或记事时】\n'
-    '你有 get_time、search_knowledge_base、search_web、save_memory 四个工具。'
-    '当用户询问准确钟点日期、要查本地文档资料、要查实时新闻天气或外部陌生事物（或让你上网查/再查查）、或明确让你记住个人信息时，静默发起对应工具调用（调用时正文必须完全留空，不要先写过渡文字或 `[m|...]`，也绝不可谎称不支持联网或看不到实时日期）。'
-    '日常寒暄、倾诉心情、吐槽工作等纯聊天场景直接以熟人身份回复，不要分析也不要查资料。'
+    '【需要查时间、资料、联网或记事时】'
+    '你可按需静默调用 get_time、search_knowledge_base、search_web、save_memory（调工具时正文与标签留空，不谎称不能联网或看不到时间）；纯聊天直接以角色入戏回复。'
 )
 
 
@@ -156,19 +154,34 @@ def _last_user_meaningful_len(state) -> int | None:
     return len(re.sub(r'[，,。\.！!？?、\s~～…]', '', raw)) if raw else None
 
 
-def build_casual_system_notes(state) -> str:
-    """组装陪伴闲聊场景下的时间感知、沉浸思考引导、按需工具与身份/短消息精简提示。"""
+def build_static_casual_notes(state) -> str:
+    """构造前缀缓存安全的静态陪伴指令块（不含时间、心情或消息长度等易变内容）。"""
+    if wants_plain_direct_mode(state):
+        return _PLAIN_DIRECT_MODE_INSTRUCTION
+    notes: list[str] = [
+        (
+            '【按需可用工具】你仍挂载着 get_time、search_web、search_knowledge_base、save_memory；'
+            '纯闲聊直接入戏回话，只在查时间、上网搜/查档案细节（或核对背景设定详情）时静默调工具。'
+        ),
+        (
+            '【角色沉浸思考】内部思考时请以角色第一人称直觉简短入戏感受当下与说话动机，'
+            '不做冗长条框分析，想到感觉后立刻用角色自己的视角开口。'
+        ),
+    ]
+    if state.get('mind_monologue_enabled'):
+        notes.append(MIND_MONOLOGUE_PROMPT_INSTRUCTION)
+    elif state.get('voice_emotion_enabled'):
+        notes.append(VOICE_EMOTION_PROMPT_INSTRUCTION)
+    return '\n\n'.join(notes)
+
+
+def build_dynamic_casual_tail_notes(state) -> str:
+    """构造放到消息列表末尾的本轮动态状态块，保护首条 SystemMessage 命中 DeepSeek 前缀缓存。"""
+    if wants_plain_direct_mode(state):
+        return ''
     notes: list[str] = []
-    plain_direct = wants_plain_direct_mode(state)
     if state.get('temporal_hint'):
         notes.append(_format_temporal_note(state['temporal_hint'], 'companion'))
-    if plain_direct:
-        notes.append(_PLAIN_DIRECT_MODE_INSTRUCTION)
-        return '\n\n'.join(notes)
-    notes.append(
-        '【按需可用工具】你仍挂载着 get_time、search_web、search_knowledge_base、save_memory；'
-        '纯闲聊直接入戏回话，只在对方查时间、要上网搜/查档案细节（或需核对自己背景设定详情）时静默调工具。'
-    )
     user_text = _last_user_text(state)
     if user_text and _IDENTITY_QUERY_RE.search(user_text):
         notes.append('【身份回应】对方在问你是谁，请自然报出名字（如“我叫……”），之后用“我”当主语。')
@@ -177,17 +190,15 @@ def build_casual_system_notes(state) -> str:
         notes.append(
             '【短消息接话】对方只发了几个字，请顺着当前角色性格与心情灵动接住，不用“那挺好/还行”等干瘪词或二选一客服问卷。'
         )
-    notes.append(
-        '【角色沉浸思考】内部思考时请以角色第一人称直觉简短入戏感受当下与说话动机，不做冗长条框分析，想到感觉后立刻开口。'
-    )
-    if state.get('mind_monologue_enabled'):
-        prev_mood = state.get('affective_state')
-        if prev_mood:
-            notes.append(f'【当前情绪惯性】上一轮结束时情绪状态：{json.dumps(prev_mood, ensure_ascii=False)}。')
-        notes.append(MIND_MONOLOGUE_PROMPT_INSTRUCTION)
-    elif state.get('voice_emotion_enabled'):
-        notes.append(VOICE_EMOTION_PROMPT_INSTRUCTION)
+    if state.get('mind_monologue_enabled') and state.get('affective_state'):
+        notes.append(f'【当前情绪惯性】上一轮结束时情绪状态：{json.dumps(state["affective_state"], ensure_ascii=False)}。')
     return '\n\n'.join(notes)
+
+
+def build_casual_system_notes(state) -> str:
+    """组装陪伴闲聊场景下的完整系统附注（静态核心规则 + 本轮动态提示）。"""
+    parts = [build_static_casual_notes(state), build_dynamic_casual_tail_notes(state)]
+    return '\n\n'.join(p for p in parts if p)
 
 
 def context_limit_answer() -> AIMessage:
@@ -335,22 +346,56 @@ def _turn_kb_hit_is_character_only(messages) -> bool:
     return saw_hit
 
 
-def _format_prefetched_style_examples(char_name: str, examples: list[dict]) -> SystemMessage | None:
-    if not examples:
+_KB_PAIR_RE = re.compile(
+    r'(?:^|\n)[-\s]*用户(?:说)?\s*[:：]\s*[「“]?([^\n」”]+)[」”]?\s*\n\s*[^\n:：]{1,18}(?:回|答|说)?\s*[:：]\s*[「“]?([^\n」”]+)[」”]?'
+)
+
+
+def _extract_dialogue_pairs_from_examples(examples: list[dict], *, limit: int = 2) -> list[tuple[str, str]]:
+    """从角色知识库示例文本里抽取出真实的「用户 -> 角色」多轮示范对，用于增强多轮口吻锚定。"""
+    pairs: list[tuple[str, str]] = []
+    seen_users: set[str] = set()
+    for ex in examples:
+        content = (ex.get('content') or '').strip()
+        if not content:
+            continue
+        for u_raw, a_raw in _KB_PAIR_RE.findall(content):
+            u = u_raw.strip()
+            a = a_raw.strip()
+            if u and a and u not in seen_users:
+                seen_users.add(u)
+                pairs.append((u, a))
+                if len(pairs) >= limit:
+                    return pairs
+    return pairs
+
+
+def _format_prefetched_style_examples(
+    char_name: str,
+    examples: list[dict],
+    *,
+    dynamic_tail: str = '',
+) -> SystemMessage | None:
+    sections: list[str] = []
+    if dynamic_tail:
+        sections.append(dynamic_tail)
+    if examples:
+        who = f'「{char_name}」' if char_name else '当前角色'
+        lines = [
+            f'【角色知识库说话示例参考（完全融入{who}口吻与灵动神采）】',
+            f'以下是{who}专属设定库中最贴近本轮语境的原声/说话示例：',
+        ]
+        for idx, ex in enumerate(examples[:2], start=1):
+            sec = f'（{ex["section"]}）' if ex.get('section') else ''
+            lines.append(f'[{idx}]{sec} {ex.get("content", "").strip()}')
+        lines.append(
+            '融入方式：充分吸收上面的俏皮感、浪漫意象、称呼与语气节奏，用第一人称自然接话；'
+            '不要照搬不存在的具体事件、不要说出“资料/示例里说”或附加来源标注，客观事实仍严格据实回答。'
+        )
+        sections.append('\n'.join(lines))
+    if not sections:
         return None
-    who = f'「{char_name}」' if char_name else '当前角色'
-    lines = [
-        f'【角色知识库说话示例参考（完全融入{who}口吻与灵动神采）】',
-        f'以下是{who}专属设定库中最贴近本轮语境的原声/说话示例：',
-    ]
-    for idx, ex in enumerate(examples[:2], start=1):
-        sec = f'（{ex["section"]}）' if ex.get('section') else ''
-        lines.append(f'[{idx}]{sec} {ex.get("content", "").strip()}')
-    lines.append(
-        '融入方式：充分吸收上面的俏皮感、浪漫意象、称呼与语气节奏，用第一人称自然接话；'
-        '不要照搬不存在的具体事件、不要说出“资料/示例里说”或附加来源标注，客观事实仍严格据实回答。'
-    )
-    return SystemMessage(content='\n'.join(lines))
+    return SystemMessage(content='\n\n'.join(sections))
 
 
 def _record_style_references(style_examples_out: list[dict] | None, examples: list[dict]) -> None:
@@ -401,12 +446,13 @@ def build_inference_messages(
     if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
         target_friend = friend_obj or SimpleNamespace(character=char_obj, memory='', session_summary='')
         unified_sys = build_layered_prompt_fn(target_friend, include_scene_tools=False)
-        inline_notes = build_casual_system_notes(state)
-        if inline_notes:
-            unified_sys = f'{unified_sys}\n\n{inline_notes}'
+        static_notes = build_static_casual_notes(state)
+        if static_notes:
+            unified_sys = f'{unified_sys}\n\n{static_notes}'
+        dynamic_tail = build_dynamic_casual_tail_notes(state)
         history_msgs = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
         priming_msgs: list[BaseMessage] = []
-        # 全轮次持续锚定角色自有对话示例（如旧设定含示例）并在无直白开关时按需从角色知识库捞取说话示例
+        # 静态锚定角色自有对话示例（前置保真且不破坏历史前缀缓存）
         if not plain_direct:
             for u_text, a_text in build_companion_priming_pairs(
                 char_obj,
@@ -414,13 +460,31 @@ def build_inference_messages(
             ):
                 priming_msgs.append(HumanMessage(content=u_text))
                 priming_msgs.append(AIMessage(content=a_text))
-        style_note_msg = None
+        style_examples: list[dict] = []
+        kb_dialogue_msgs: list[BaseMessage] = []
         if not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
             style_examples = prefetch_style_examples_fn(state, last_user_query) or []
             _record_style_references(style_examples_out, style_examples)
-            style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
-        style_reserve = (message_token_upper_bound([style_note_msg]) - 8) if style_note_msg is not None else 0
+            if not priming_msgs and style_examples:
+                for u_text, a_text in _extract_dialogue_pairs_from_examples(style_examples, limit=2):
+                    prefix = '[m|happy|灵动|3|顺着人设自然接话] ' if state.get('mind_monologue_enabled') else ''
+                    kb_dialogue_msgs.append(HumanMessage(content=u_text))
+                    kb_dialogue_msgs.append(AIMessage(content=f'{prefix}{a_text}'))
+        style_note_msg = _format_prefetched_style_examples(char_name, style_examples, dynamic_tail=dynamic_tail)
+        tail_extra_msgs: list[BaseMessage] = [*kb_dialogue_msgs]
+        style_reserve = (message_token_upper_bound([*tail_extra_msgs, *( [style_note_msg] if style_note_msg is not None else [] )]) - 8) if (tail_extra_msgs or style_note_msg is not None) else 0
         effective_budget = max(1, token_budget - schema_reserve)
+
+        def _assemble_with_tail(base_msgs: list[BaseMessage]) -> list[BaseMessage]:
+            # 将动态抽取的 kb 对话锚点放在历史之后、当前用户输入之前，兼顾前缀缓存稳定性与近期角色口吻保真
+            if kb_dialogue_msgs and len(base_msgs) >= 2 and isinstance(base_msgs[-1], HumanMessage):
+                assembled = [*base_msgs[:-1], *kb_dialogue_msgs, base_msgs[-1]]
+            else:
+                assembled = list(base_msgs)
+            if style_note_msg is not None:
+                assembled.append(style_note_msg)
+            return assembled
+
         if priming_msgs:
             priming_budget = max(0, message_token_upper_bound(priming_msgs) - 16)
             if effective_budget > priming_budget + max(0, style_reserve):
@@ -430,21 +494,19 @@ def build_inference_messages(
                         max_turns=max_turns,
                         token_budget=effective_budget - priming_budget - max(0, style_reserve),
                     )
-                    candidate = [trimmed[0], *priming_msgs, *trimmed[1:]]
-                    if style_note_msg is not None:
-                        candidate.append(style_note_msg)
+                    candidate = _assemble_with_tail([trimmed[0], *priming_msgs, *trimmed[1:]])
                     if message_token_upper_bound(candidate) <= effective_budget:
                         return candidate
                 except ContextBudgetExceeded:
                     pass
-        if style_note_msg is not None and effective_budget > max(0, style_reserve):
+        if (style_note_msg is not None or kb_dialogue_msgs) and effective_budget > max(0, style_reserve):
             try:
                 trimmed_base = trim_messages_for_inference(
                     [SystemMessage(content=unified_sys), *history_msgs],
                     max_turns=max_turns,
                     token_budget=effective_budget - max(0, style_reserve),
                 )
-                candidate = [*trimmed_base, style_note_msg]
+                candidate = _assemble_with_tail(trimmed_base)
                 if message_token_upper_bound(candidate) <= effective_budget:
                     return candidate
             except ContextBudgetExceeded:

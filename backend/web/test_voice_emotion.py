@@ -370,16 +370,34 @@ class SinglePassMindAndDedupeTests(TestCase):
         self.assertFalse(should_flush_tts_chunk('今天好累', first_chunk=True))
         # 首段满 8 字遇逗号停顿即提早发包给 TTS，减少等待句末句号的延迟
         self.assertTrue(should_flush_tts_chunk('今天实在太累了，', first_chunk=True))
+        # 首段满 6 字遇逗号或“……”停顿即提早发包，减少等待句末延迟
+        self.assertTrue(should_flush_tts_chunk('嗨，你来啦……', first_chunk=True))
+        self.assertTrue(should_flush_tts_chunk('今天实在太累了，', first_chunk=True))
         # 后续分片恢复整句 / 48 字聚合策略，仅遇终结标点或满长才切段
         self.assertFalse(should_flush_tts_chunk('先躺下来歇一会儿吧，', first_chunk=False))
         self.assertTrue(should_flush_tts_chunk('先躺下来歇一会儿吧。', first_chunk=False))
 
     def test_sanitize_tts_text_and_multiline_mind_tag_strip(self):
-        from web.views.friend.message.chat.tts_client import sanitize_tts_text
-        from web.views.friend.message.chat.voice_emotion import strip_mind_prefix
+        from web.views.friend.message.chat.tts_client import dashscope_run_task_payload, sanitize_tts_text
+        from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, strip_mind_prefix
 
         self.assertEqual(sanitize_tts_text('一起去看看吧？♪ **记得带伞**'), '一起去看看吧？ 记得带伞')
         clean, emo, mind = strip_mind_prefix('[m|happy|雀跃|3|好开心]\n\n嗨……你好呀。')
         self.assertEqual(emo, 'happy')
         self.assertEqual(mind['mood'], '雀跃')
         self.assertEqual(clean, '嗨……你好呀。')
+
+        # 情绪标签动态注入 DashScope TTS 参数，且“你现在更怕的是……还是……？”二选一问卷在流式端被拦截
+        payload_happy = dashscope_run_task_payload('tid-1', 'cosyvoice-v3.5-plus', 'cosyvoice-v3.5-plus-demo', emotion='happy')
+        self.assertIn('instruction', payload_happy['payload']['parameters'])
+        self.assertGreater(payload_happy['payload']['parameters']['rate'], 1.0)
+
+        guard = ChatOpenerGuard()
+        streamed = ''.join([
+            guard.feed('先别急着下定论。'),
+            guard.feed('你现在更怕的是'),
+            guard.feed('找不到工作，'),
+            guard.feed('还是更怕家里人不满意？'),
+            guard.flush(),
+        ])
+        self.assertEqual(streamed, '先别急着下定论。')

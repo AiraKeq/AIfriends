@@ -188,6 +188,8 @@ class MessageChatView(APIView):
                         return
                     buffer += text
                     if should_flush_tts_chunk(buffer, first_chunk=not first_tts_sent):
+                        if not first_tts_sent:
+                            run.tts_emotion = parser.emotion
                         text_q.put(buffer)
                         buffer = ''
                         first_tts_sent = True
@@ -197,15 +199,21 @@ class MessageChatView(APIView):
                     run.check()
                     if event.get('content'):
                         # 按句子或长度送TTS，SSE仍即时发送；同步剥离内部心智标签、句首生硬短词并拦截违禁输出。
-                        _, clean_text = parser.feed(event['content'])
+                        emo, clean_text = parser.feed(event['content'])
+                        if emo is not None:
+                            run.tts_emotion = emo
                         emit_clean(safety_guard.feed(opener_guard.feed(clean_text)))
                     else:
                         out_q.put(event)
-                _, tail = parser.flush()
+                emo_tail, tail = parser.flush()
+                if emo_tail is not None:
+                    run.tts_emotion = emo_tail
                 emit_clean(safety_guard.feed(opener_guard.feed(tail)))
                 emit_clean(safety_guard.feed(opener_guard.flush()))
                 emit_clean(safety_guard.flush())
                 if buffer:
+                    if not first_tts_sent:
+                        run.tts_emotion = parser.emotion
                     text_q.put(buffer)
                 run.pending_interrupt = get_pending_interrupt(app, config)
                 run.graph_snapshot = app.get_state(config).values.get('last_turn_trace')

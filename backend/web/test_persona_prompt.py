@@ -435,12 +435,15 @@ class LayeredPromptTests(TestCase):
         self.assertTrue(tool_tag.startswith('bound:'))
         self.assertIn('【场景规则】', tool_msgs[0].content)
         sys_msgs = [m for m in casual_msgs if isinstance(m, SystemMessage)]
-        self.assertEqual(len(sys_msgs), 1)
+        self.assertEqual(len(sys_msgs), 2)
         self.assertIsInstance(casual_msgs[0], SystemMessage)
+        self.assertIsInstance(casual_msgs[-1], SystemMessage)
         self.assertNotIn('【场景规则】', casual_msgs[0].content)
         self.assertIn('【按需可用工具】', casual_msgs[0].content)
         self.assertIn('【角色沉浸思考】', casual_msgs[0].content)
-        self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-1].content)
+        self.assertNotIn('2026-12-16 15:00', casual_msgs[0].content)
+        self.assertIn('2026-12-16 15:00', casual_msgs[-1].content)
+        self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-2].content)
         ai_priming = [m for m in casual_msgs if isinstance(m, AIMessage)]
         self.assertGreaterEqual(len(ai_priming), 2)
         self.assertTrue(any(m.content.startswith('[m|') for m in ai_priming))
@@ -757,7 +760,8 @@ class LayeredPromptTests(TestCase):
             max_turns=12,
             token_budget=24000,
         )
-        self.assertIn('【短消息接话】', msgs_turn3[0].content)
+        self.assertNotIn('【短消息接话】', msgs_turn3[0].content)
+        self.assertIn('【短消息接话】', msgs_turn3[-1].content)
         primed_ai = [m.content for m in msgs_turn3 if isinstance(m, AIMessage)]
         self.assertTrue(any('我才刚把尾巴甩干' in txt for txt in primed_ai))
 
@@ -1229,6 +1233,52 @@ class LayeredPromptTests(TestCase):
         self.assertFalse(any(isinstance(m, AIMessage) for m in clean_greeting))
         self.assertFalse(any('心里好闷' in str(m.content) or '好沮丧' in str(m.content) for m in clean_greeting))
         self.assertEqual(collected_refs[0]['section'], '初次见面与重逢问候')
+
+        # 1d. 跨分钟变更 temporal_hint 时，首条 SystemMessage 保持逐字节一致以命中 Prefix Cache；
+        #     当知识库片段包含标准对话对时自动抽取为历史之前的真实 Few-Shot 对话锚点
+        kb_pair_sample = (
+            '## 情绪安慰\n'
+            '- 用户说：「最近烦心事好多，扛不住了」\n'
+            '  昔涟回：「听你这么说，心里一定沉甸甸的吧……别急着自己硬扛，有我在呢。」'
+        )
+        turn_a = build_inference_messages(
+            {
+                'messages': [HumanMessage(content='心情不好')],
+                'friend_id': no_ex_friend.id,
+                'character_id': no_ex_char.id,
+                'temporal_hint': '2026年12月24日 01:46 星期四 凌晨',
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            prefetch_style_examples_fn=lambda _st, _q: [
+                {'source': '日常聊天说话示例集.md', 'section': '情绪安慰', 'content': kb_pair_sample}
+            ],
+            max_turns=12,
+            token_budget=24000,
+        )
+        turn_b = build_inference_messages(
+            {
+                'messages': [HumanMessage(content='心情不好'), AIMessage(content='先停一停吧……'), HumanMessage(content='还是难受')],
+                'friend_id': no_ex_friend.id,
+                'character_id': no_ex_char.id,
+                'temporal_hint': '2026年12月24日 01:47 星期四 凌晨',
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            prefetch_style_examples_fn=lambda _st, _q: [
+                {'source': '日常聊天说话示例集.md', 'section': '情绪安慰', 'content': kb_pair_sample}
+            ],
+            max_turns=12,
+            token_budget=24000,
+        )
+        self.assertEqual(turn_a[0].content, turn_b[0].content)
+        self.assertNotIn('01:46', turn_a[0].content)
+        self.assertIn('01:47', turn_b[-1].content)
+        self.assertTrue(any(isinstance(m, AIMessage) and '心里一定沉甸甸的吧' in m.content for m in turn_b))
 
         plain_direct_with_kb = build_inference_messages(
             {
