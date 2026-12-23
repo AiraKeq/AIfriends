@@ -9,6 +9,7 @@ const expanded = ref(false)
 
 const TOOL_LABELS = {
   search_knowledge_base: '知识库检索',
+  search_web: '联网搜索',
   save_memory: '长期记忆确认',
   get_time: '时间查询',
 }
@@ -118,6 +119,22 @@ const userAvatar = computed(() => user.photo || '/media/user/photos/default.png'
                   <span v-if="item.version != null" class="rounded bg-white/15 px-1 text-[10px]">v{{ item.version }}</span>
                 </div>
                 <p v-if="item.excerpt" class="mt-1 line-clamp-4 whitespace-pre-wrap text-[11px] leading-relaxed text-white/75">
+                  {{ item.excerpt }}
+                </p>
+              </div>
+            </div>
+            <div v-else-if="(trace.style_examples || []).length" class="space-y-1.5">
+              <div class="font-medium text-white/90">已融入角色风格示例（未单独触发问答引用）：</div>
+              <div
+                v-for="(item, idx) in trace.style_examples"
+                :key="'style-' + idx"
+                class="rounded-lg border border-white/10 bg-black/35 p-2"
+              >
+                <div class="flex flex-wrap items-center gap-1.5 font-medium text-white">
+                  <span>{{ item.source || '角色专属档案' }}</span>
+                  <span v-if="item.section" class="text-white/75">· {{ item.section }}</span>
+                </div>
+                <p v-if="item.excerpt" class="mt-1 line-clamp-3 whitespace-pre-wrap text-[11px] leading-relaxed text-white/75">
                   {{ item.excerpt }}
                 </p>
               </div>

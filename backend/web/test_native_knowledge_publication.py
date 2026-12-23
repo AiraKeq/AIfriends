@@ -112,6 +112,18 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
                 'metadata': {'source': 'feiyu_examples.md', 'section': '护短', 'character_id': '7', 'doc_id': '101'},
             },
             {
+                'id': 'char7-combat',
+                'vector': [0.0, 1.0],
+                'text': '## 无法战斗\n对不起呀……',
+                'metadata': {'source': 'voice.md', 'section': '无法战斗', 'character_id': '7', 'doc_id': '101'},
+            },
+            {
+                'id': 'char7-greeting',
+                'vector': [0.1, 0.9],
+                'text': '## 初次见面与重逢问候\n嗨，好久不见呀！',
+                'metadata': {'source': '日常聊天说话示例集.md', 'section': '初次见面与重逢问候', 'character_id': '7', 'doc_id': '101'},
+            },
+            {
                 'id': 'global-1',
                 'vector': [0.99, 0.05],
                 'text': '全局系统文档：LangGraph 检查点配置说明。',
@@ -149,7 +161,7 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
         self.assertAlmostEqual(res[0]['distance'], 0.0, places=5)
         self.assertEqual(len(embed_calls), 1)
 
-        # 2. retrieve_character_style_examples 严格只查目标角色专属片段，不串全局文档
+        # 2. retrieve_character_style_examples 严格只查目标角色专属片段，且在问候场景过滤战斗受击台词
         style_hits = retrieve_character_style_examples(
             '哈哈你好胖',
             vdb,
@@ -159,9 +171,22 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             k=2,
             max_distance=1.15,
         )
-        self.assertEqual(len(style_hits), 1)
-        self.assertEqual(style_hits[0]['character_id'], '7')
+        self.assertGreaterEqual(len(style_hits), 1)
+        self.assertTrue(all(hit['character_id'] == '7' for hit in style_hits))
         self.assertIn('流畅流线型', style_hits[0]['content'])
+
+        greeting_hits = retrieve_character_style_examples(
+            '你好啊',
+            vdb,
+            db=self.db,
+            character_id=7,
+            published_versions={'101': 1, '102': 1},
+            k=2,
+            max_distance=1.25,
+        )
+        self.assertEqual(len(greeting_hits), 1)
+        self.assertEqual(greeting_hits[0]['section'], '初次见面与重逢问候')
+        self.assertFalse(any(hit['section'] == '无法战斗' for hit in greeting_hits))
 
         # 3. CustomEmbeddings.embed_query 的 LRU 缓存：同问句重复查询只执行 1 次真实推理
         onnx_runs = []

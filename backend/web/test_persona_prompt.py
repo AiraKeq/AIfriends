@@ -32,6 +32,7 @@ class LayeredPromptTests(TestCase):
                 'forbidden': ['不要叫他小朋友'],
                 'examples': [
                     {'user': '今天不想上班', 'assistant': '行吧，那来店里坐会儿，书管够，班不管。'},
+                    {'user': '店里还有热茶吗', 'assistant': '刚沏好的正山小种，自己倒去，杯子在柜台左边。'},
                 ],
             },
         )
@@ -241,8 +242,13 @@ class LayeredPromptTests(TestCase):
                 {'configurable': {'thread_id': 'test-adv'}},
             )
 
-        self.assertTrue(any(cfg.get('temperature') == 0.75 and cfg.get('frequency_penalty') == 0.35 for cfg in created_configs))
-        self.assertEqual(called_clients, ['temp=0.75', 'temp=None'])
+        self.assertTrue(any(
+            cfg.get('temperature') == 1.0
+            and cfg.get('frequency_penalty') == 0.0
+            and cfg.get('extra_body') == {'thinking': {'type': 'enabled'}}
+            for cfg in created_configs
+        ))
+        self.assertEqual(called_clients, ['temp=1.0', 'temp=None'])
 
     def test_character_api_persists_and_previews_persona_spec(self):
         import json
@@ -425,7 +431,7 @@ class LayeredPromptTests(TestCase):
         casual_tag, casual_msgs = invocations[0]
         tool_tag, tool_msgs = invocations[1]
 
-        self.assertEqual(casual_tag, 'bound:plain:temp=0.75')
+        self.assertEqual(casual_tag, 'bound:plain:temp=1.0')
         self.assertTrue(tool_tag.startswith('bound:'))
         self.assertIn('【场景规则】', tool_msgs[0].content)
         sys_msgs = [m for m in casual_msgs if isinstance(m, SystemMessage)]
@@ -433,10 +439,12 @@ class LayeredPromptTests(TestCase):
         self.assertIsInstance(casual_msgs[0], SystemMessage)
         self.assertNotIn('【场景规则】', casual_msgs[0].content)
         self.assertIn('【按需可用工具】', casual_msgs[0].content)
+        self.assertIn('【角色沉浸思考】', casual_msgs[0].content)
         self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-1].content)
         ai_priming = [m for m in casual_msgs if isinstance(m, AIMessage)]
         self.assertGreaterEqual(len(ai_priming), 2)
         self.assertTrue(any(m.content.startswith('[m|') for m in ai_priming))
+        self.assertFalse(any('心里好闷' in str(m.content) for m in casual_msgs))
 
     def test_persona_planner_runs_research_compliance_and_surfaces_modifications(self):
         import json
@@ -598,7 +606,7 @@ class LayeredPromptTests(TestCase):
                 {'configurable': {'thread_id': f'time-true-{self.friend.id}'}},
             )
 
-        self.assertEqual(invocations[0][0], 'bound:plain:temp=0.75')
+        self.assertEqual(invocations[0][0], 'bound:plain:temp=1.0')
         self.assertTrue(invocations[1][0].startswith('bound:'))
         self.assertNotIn('【场景规则】', invocations[0][1][0].content)
         self.assertIn('【场景规则】', invocations[1][1][0].content)
@@ -1188,6 +1196,39 @@ class LayeredPromptTests(TestCase):
         self.assertNotIn('【角色知识库说话示例参考', casual_with_kb[0].content)
         self.assertIn('【角色知识库说话示例参考', casual_with_kb[-1].content)
         self.assertIn('门没锁呀……进来喝杯热茶躲躲雨', casual_with_kb[-1].content)
+
+        # 未填写 examples、依赖 persona_prompt + 知识库的角色，首轮“你好啊”不得注入通用悲伤伪历史
+        no_ex_char = Character.objects.create(
+            author=self.profile,
+            name='昔涟测试',
+            profile='温柔浪漫的旅途少女。',
+            persona_prompt='说话轻快浪漫，喜欢星辰与花瓣。',
+            photo='character/photos/default.png',
+            background_image='character/background_image/default.png',
+            persona_spec={'style_mode': 'companion', 'examples': []},
+        )
+        no_ex_friend = Friend.objects.create(me=self.profile, character=no_ex_char)
+        collected_refs = []
+        clean_greeting = build_inference_messages(
+            {
+                'messages': [HumanMessage(content='你好啊')],
+                'friend_id': no_ex_friend.id,
+                'character_id': no_ex_char.id,
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            prefetch_style_examples_fn=lambda _st, _q: [
+                {'source': '日常聊天说话示例集.md', 'section': '初次见面与重逢问候', 'content': '嗨，好久不见呀！'}
+            ],
+            style_examples_out=collected_refs,
+            max_turns=12,
+            token_budget=24000,
+        )
+        self.assertFalse(any(isinstance(m, AIMessage) for m in clean_greeting))
+        self.assertFalse(any('心里好闷' in str(m.content) or '好沮丧' in str(m.content) for m in clean_greeting))
+        self.assertEqual(collected_refs[0]['section'], '初次见面与重逢问候')
 
         plain_direct_with_kb = build_inference_messages(
             {

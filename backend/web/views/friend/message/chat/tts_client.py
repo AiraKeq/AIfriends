@@ -7,6 +7,7 @@ import io
 import json
 import os
 from queue import Empty
+import re
 import uuid
 import wave
 
@@ -18,6 +19,12 @@ DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
 DASHSCOPE_TTS_MODEL = 'cosyvoice-v3-flash'
 TTS_SAMPLE_RATE = 24000
 DEEPSEEK_VOICES = ('stella', 'tide')
+_TTS_ORNAMENT_RE = re.compile(r'[♪♫🎵🎶]+|\*\*?|__|`')
+
+
+def sanitize_tts_text(text: str) -> str:
+    """剥离音乐符与 Markdown 装饰符号，保留纯粹可朗读文本送入语音合成。"""
+    return _TTS_ORNAMENT_RE.sub('', str(text or '')).strip()
 
 _COSYVOICE_PREFIXES = (
     'cosyvoice-v3-plus',
@@ -66,7 +73,7 @@ def dashscope_run_task_payload(task_id: str, model: str, voice_id: str) -> dict:
 def dashscope_text_payload(task_id: str, text: str) -> dict:
     return {
         'header': {'action': 'continue-task', 'task_id': task_id, 'streaming': 'duplex'},
-        'payload': {'input': {'text': text}},
+        'payload': {'input': {'text': sanitize_tts_text(text) or text}},
     }
 
 
@@ -156,7 +163,7 @@ async def stream_dashscope_tts(text_q, out_q, voice: str, *, connect_fn=None, db
             if text is None:
                 await ws.send(json.dumps(dashscope_finish_payload(task_id)))
                 break
-            await ws.send(json.dumps(dashscope_text_payload(task_id, text)))
+            await ws.send(json.dumps(dashscope_text_payload(task_id, sanitize_tts_text(text) or text)))
 
     async def receiver():
         audio_frames = 0
@@ -206,7 +213,9 @@ async def stream_deepseek_tts(text_q, out_q, voice: str, *, connect_fn=None) -> 
             if text is None:
                 await ws.send(json.dumps({'event': 'finish_text'}))
                 break
-            await ws.send(json.dumps({'event': 'text', 'text': text}))
+            spoken = sanitize_tts_text(text)
+            if spoken:
+                await ws.send(json.dumps({'event': 'text', 'text': spoken}))
 
     async def receiver():
         async for msg in ws:
@@ -250,7 +259,7 @@ async def dashscope_tts_pcm(text: str, voice_id: str) -> bytes:
     ) as ws:
         await ws.send(json.dumps(dashscope_run_task_payload(task_id, model, voice_id)))
         await wait_tts_started(ws)
-        await ws.send(json.dumps(dashscope_text_payload(task_id, text)))
+        await ws.send(json.dumps(dashscope_text_payload(task_id, sanitize_tts_text(text) or text)))
         await ws.send(json.dumps(dashscope_finish_payload(task_id)))
 
         async for msg in ws:

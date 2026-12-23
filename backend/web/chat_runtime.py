@@ -16,12 +16,14 @@ def cancelled_tool_responses(messages):
             for call_id, name in pending.items()]
 
 
-def provider_request_options(base_url: str, model: str) -> dict:
-    """当前OpenAI适配器不保存DeepSeek推理字段，Agent明确使用非思考模式。"""
+def provider_request_options(base_url: str, model: str, *, thinking: str | bool | None = None) -> dict:
+    """组装 DeepSeek 请求选项；按显式参数或环境默认切换非思考与轻思考模式。"""
     if (urlparse(base_url).hostname or '').lower() != 'api.deepseek.com':
         return {}
     if model.lower() == 'deepseek-reasoner':
         raise ValueError('当前Agent使用非思考模式，请将CHAT_MODEL改为deepseek-chat或支持非思考模式的模型。')
+    if thinking is True or str(thinking or '').strip().lower() in ('enabled', 'on', 'true', '1'):
+        return {'extra_body': {'thinking': {'type': 'enabled'}}}
     return {'extra_body': {'thinking': {'type': 'disabled'}}}
 
 

@@ -168,6 +168,7 @@ class AgentState(TypedDict):
     mind_monologue_enabled: bool | None
     temporal_hint: str | None
     affective_state: dict | None
+    style_examples: list[dict] | None
 
 
 class ChatGraph:
@@ -250,6 +251,7 @@ class ChatGraph:
             allow_retry_hint=True,
             instruction=None,
             casual_plain: bool = False,
+            style_examples_out: list[dict] | None = None,
         ):
             # 保留直接调用 build_layered_prompt(...) 的显式入口以热同步最新五层提示词并满足静态门禁。
             return build_inference_messages(
@@ -262,6 +264,7 @@ class ChatGraph:
                 build_layered_prompt_fn=lambda friend_obj, **kw: build_layered_prompt(friend_obj, **kw),
                 with_grounding_rules_fn=lambda msgs: with_grounding_rules(msgs),
                 prefetch_style_examples_fn=_prefetch_character_examples,
+                style_examples_out=style_examples_out,
                 max_turns=CHAT_HISTORY_WINDOW_TURNS,
                 token_budget=CHAT_INPUT_TOKEN_BUDGET,
             )
@@ -373,8 +376,14 @@ class ChatGraph:
                     '无需继续查资料/操作时调用compose_answer，最终回答将在独立阶段生成。'
                 )
 
+            collected_styles: list[dict] = []
             try:
-                invoke_messages = inference_view(state, instruction=instruction, casual_plain=use_casual_plain)
+                invoke_messages = inference_view(
+                    state,
+                    instruction=instruction,
+                    casual_plain=use_casual_plain,
+                    style_examples_out=collected_styles,
+                )
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()], 'compliance_retry_needed': False}
 
@@ -433,6 +442,8 @@ class ChatGraph:
                     res = res.model_copy(update={'content': f'{res.content.rstrip()}\n\n{note}'})
             res, mind = finalize_reply(state, res)
             out = {'messages': [res], 'compliance_retry_needed': False}
+            if collected_styles:
+                out['style_examples'] = collected_styles
             if mind is not None:
                 out['affective_state'] = mind
             return out
@@ -602,6 +613,7 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'style_examples': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 0,
                 'web_pending_query': None,
@@ -628,6 +640,7 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'style_examples': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 0,
                 'web_pending_query': None,
@@ -652,6 +665,7 @@ class ChatGraph:
                 'kb_retry_turn': False,
                 'kb_sources': [],
                 'kb_snippets': [],
+                'style_examples': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 1 if keep_web_followup else 0,
                 'web_pending_query': state.get('web_pending_query') if keep_web_followup else None,

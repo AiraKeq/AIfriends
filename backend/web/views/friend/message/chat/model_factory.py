@@ -27,16 +27,24 @@ def single_pass_tools_enabled(base_url: str) -> bool:
 
 
 def casual_sampling_options() -> tuple[float, float]:
-    """读取陪伴闲聊档位使用的温度与重复惩罚参数。"""
+    """读取陪伴闲聊档位使用的温度与重复惩罚参数（对齐 DSH 角色扮演高鲜活度默认配置）。"""
     try:
-        temp = float(os.getenv('CHAT_CASUAL_TEMPERATURE') or '0.75')
+        temp = float(os.getenv('CHAT_CASUAL_TEMPERATURE') or '1.0')
     except (TypeError, ValueError):
-        temp = 0.75
+        temp = 1.0
     try:
-        penalty = float(os.getenv('CHAT_CASUAL_FREQUENCY_PENALTY') or '0.35')
+        penalty = float(os.getenv('CHAT_CASUAL_FREQUENCY_PENALTY') or '0.0')
     except (TypeError, ValueError):
-        penalty = 0.35
+        penalty = 0.0
     return temp, penalty
+
+
+def casual_thinking_mode() -> str:
+    """读取陪伴闲聊档位的轻思考模式开关（默认 enabled，对齐 DeepSeek 角色沉浸习惯）。"""
+    raw = (os.getenv('CHAT_CASUAL_THINKING') or 'enabled').strip().lower()
+    if raw in ('0', 'false', 'no', 'off', 'disabled'):
+        return 'disabled'
+    return 'enabled'
 
 
 @dataclass(frozen=True)
@@ -58,6 +66,7 @@ def build_llm_client(
     chat_openai_cls=ChatOpenAI,
     temperature: float | None = None,
     frequency_penalty: float | None = None,
+    thinking: str | bool | None = None,
 ):
     """按 base_url 选模型客户端（本地 Ollama 必须走原生 ChatOllama 接口）。"""
     if '11434' in base_url:
@@ -83,7 +92,7 @@ def build_llm_client(
         timeout=30,
         max_retries=1,
         **extra,
-        **provider_request_options(base_url, model),
+        **provider_request_options(base_url, model, thinking=thinking),
         model_kwargs={
             'stream_options': {
                 'include_usage': True,   # 输出 token 消耗数量
@@ -129,6 +138,7 @@ def build_chat_clients(
             chat_openai_cls=chat_openai_cls,
             temperature=casual_temp,
             frequency_penalty=casual_penalty,
+            thinking=casual_thinking_mode(),
         )
         casual_llm_with_tools = casual_llm.bind_tools(planner_tools, tool_choice=tool_choice)
 

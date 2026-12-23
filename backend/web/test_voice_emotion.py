@@ -373,3 +373,13 @@ class SinglePassMindAndDedupeTests(TestCase):
         # 后续分片恢复整句 / 48 字聚合策略，仅遇终结标点或满长才切段
         self.assertFalse(should_flush_tts_chunk('先躺下来歇一会儿吧，', first_chunk=False))
         self.assertTrue(should_flush_tts_chunk('先躺下来歇一会儿吧。', first_chunk=False))
+
+    def test_sanitize_tts_text_and_multiline_mind_tag_strip(self):
+        from web.views.friend.message.chat.tts_client import sanitize_tts_text
+        from web.views.friend.message.chat.voice_emotion import strip_mind_prefix
+
+        self.assertEqual(sanitize_tts_text('一起去看看吧？♪ **记得带伞**'), '一起去看看吧？ 记得带伞')
+        clean, emo, mind = strip_mind_prefix('[m|happy|雀跃|3|好开心]\n\n嗨……你好呀。')
+        self.assertEqual(emo, 'happy')
+        self.assertEqual(mind['mood'], '雀跃')
+        self.assertEqual(clean, '嗨……你好呀。')

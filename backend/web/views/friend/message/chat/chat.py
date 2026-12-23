@@ -417,6 +417,7 @@ class MessageChatView(APIView):
             'kb_sources': list(snap.get('kb_sources') or []),
             'kb_results': list(snap.get('kb_results') or []),
             'kb_snippets': list(snap.get('kb_snippets') or []),
+            'style_examples': list(snap.get('style_examples') or []),
             'latency_ms': latency_ms,
             'first_text_ms': timings.get('first_text_ms'),
             'first_audio_ms': timings.get('first_audio_ms'),

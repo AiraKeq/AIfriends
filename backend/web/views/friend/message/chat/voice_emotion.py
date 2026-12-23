@@ -59,9 +59,9 @@ MIND_MONOLOGUE_PROMPT_INSTRUCTION = (
     '注意：如果需要调用任何工具，正文和标签都不要输出，直接发起工具调用；只有不调工具、直接给用户回话时才带这行标签，正文里严禁出现方括号、尖括号或心理描写。'
 )
 
-_SIMPLE_TAG_RE = re.compile(r'^\s*\[([a-zA-Z]+)\](?:[ \t]+|\r?\n)?(.*)$', re.DOTALL)
-_MIND_TAG_RE = re.compile(r'^\s*\[[mM]\|([^\[\]\r\n]+)\](?:[ \t]+|\r?\n)?(.*)$', re.DOTALL)
-_INLINE_MIND_TAG_RE = re.compile(r'\[[mM]\|([^\[\]\r\n]+)\](?:[ \t]+|\r?\n)?')
+_SIMPLE_TAG_RE = re.compile(r'^\s*\[([a-zA-Z]+)\](?:[ \t]+|(?:\r?\n)+)?(.*)$', re.DOTALL)
+_MIND_TAG_RE = re.compile(r'^\s*\[[mM]\|([^\[\]\r\n]+)\](?:[ \t]+|(?:\r?\n)+)?(.*)$', re.DOTALL)
+_INLINE_MIND_TAG_RE = re.compile(r'\[[mM]\|([^\[\]\r\n]+)\](?:[ \t]+|(?:\r?\n)+)?')
 _MAX_SIMPLE_PREFIX_LEN = 16
 _MAX_MIND_PREFIX_LEN = 72
 

@@ -785,6 +785,16 @@ def hybrid_retrieve(
     return results
 
 
+_NON_CASUAL_STYLE_SECTION_RE = re.compile(
+    r'无法战斗|重回战斗|回复生命|迷宫普攻|受击|轻伤|重伤|倒下|战斗胜利|发现敌方目标|'
+    r'开启.*战利品|解谜成功|角色晋阶|角色满级|行迹激活|星魂激活|队伍编成|返回城镇|'
+    r'终结技|战技|普攻|秘技|忆灵技'
+)
+_CASUAL_GREETING_QUERY_RE = re.compile(r'你好|您好|嗨|哈喽|早安?|午安|晚安|在吗|在不在|初遇|见面|打招呼|最近好吗')
+_CASUAL_GREETING_TARGET_RE = re.compile(r'初次见面|重逢|问候|打招呼|道别|日常|闲谈|你好|嗨')
+_STYLE_DOC_PRIORITY_RE = re.compile(r'示例|日常聊天|对话|口吻|语录')
+
+
 def retrieve_character_style_examples(
     query: str,
     vector_db,
@@ -793,9 +803,9 @@ def retrieve_character_style_examples(
     character_id,
     published_versions: dict[str, int] | None = None,
     k: int = 2,
-    max_distance: float = 1.15,
+    max_distance: float = 1.25,
 ) -> list[dict]:
-    """日常闲聊极速检索当前角色的专属说话示例/风格档案（仅查角色单作用域，跳过全局与二次查询）。"""
+    """日常闲聊极速检索当前角色的专属说话示例/风格档案（排除战斗语音噪点，优先日常对话范例）。"""
     clean_query = (query or '').strip()
     if not clean_query or character_id is None or vector_db is None:
         return []
@@ -810,13 +820,20 @@ def retrieve_character_style_examples(
     raw = _search_vector_candidates(
         vector_db,
         clean_query,
-        max(k * 3, 6),
+        max(k * 10, 24),
         {cid},
         published_versions,
         query_vec=query_vec,
         hot_table=hot_table,
     )
-    examples: list[dict] = []
+    is_greeting_query = bool(_CASUAL_GREETING_QUERY_RE.search(clean_query))
+    zh_chunks = re.findall(r'[\u4e00-\u9fff]{2,}', clean_query)
+    query_tokens = [
+        *[chunk[i:i + 2] for chunk in zh_chunks for i in range(max(1, len(chunk) - 1))],
+        *re.findall(r'[a-zA-Z0-9_]{2,}', clean_query),
+    ]
+    query_tokens = list(dict.fromkeys(tok for tok in query_tokens if len(tok) >= 2))
+    scored_candidates: list[tuple[float, float, dict]] = []
     seen_contents: set[str] = set()
     for doc, score in raw:
         if score is None or float(score) > max_distance:
@@ -824,15 +841,33 @@ def retrieve_character_style_examples(
         content = (getattr(doc, 'page_content', '') or '').strip()
         if not content or content in seen_contents:
             continue
-        seen_contents.add(content)
         meta = getattr(doc, 'metadata', None) or {}
-        examples.append({
-            'source': meta.get('source') or '角色专属档案',
-            'section': meta.get('section') or '',
-            'character_id': str(meta.get('character_id') or cid),
-            'content': content,
-            'distance': round(float(score), 4),
-        })
-        if len(examples) >= k:
-            break
-    return examples
+        source = str(meta.get('source') or '角色专属档案')
+        section = str(meta.get('section') or '')
+        if _NON_CASUAL_STYLE_SECTION_RE.search(section):
+            continue
+        seen_contents.add(content)
+
+        effective_rank = float(score)
+        if _STYLE_DOC_PRIORITY_RE.search(source) or _STYLE_DOC_PRIORITY_RE.search(section):
+            effective_rank -= 0.14
+        if is_greeting_query and _CASUAL_GREETING_TARGET_RE.search(f'{section}\n{content}'):
+            effective_rank -= 0.18
+        if query_tokens:
+            haystack = f'{section}\n{content}'.lower()
+            hits = sum(1 for tok in query_tokens if tok in haystack)
+            effective_rank -= min(0.18, hits * 0.09)
+
+        scored_candidates.append((
+            effective_rank,
+            float(score),
+            {
+                'source': source,
+                'section': section,
+                'character_id': str(meta.get('character_id') or cid),
+                'content': content,
+                'distance': round(float(score), 4),
+            },
+        ))
+    scored_candidates.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in scored_candidates[:k]]

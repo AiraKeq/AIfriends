@@ -157,7 +157,7 @@ def _last_user_meaningful_len(state) -> int | None:
 
 
 def build_casual_system_notes(state) -> str:
-    """组装陪伴闲聊场景下的时间感知、工具按需权限、极短消息接话提示、身份回应与心智指令。"""
+    """组装陪伴闲聊场景下的时间感知、沉浸思考引导、按需工具与身份/短消息精简提示。"""
     notes: list[str] = []
     plain_direct = wants_plain_direct_mode(state)
     if state.get('temporal_hint'):
@@ -166,21 +166,20 @@ def build_casual_system_notes(state) -> str:
         notes.append(_PLAIN_DIRECT_MODE_INSTRUCTION)
         return '\n\n'.join(notes)
     notes.append(
-        '【按需可用工具】你当前仍挂载了 get_time、search_web、search_knowledge_base、save_memory；'
-        '日常纯聊天时直接自然说话不乱调工具；如果对方突然问起今天几月几日、要求搜一下或查资料/记事，'
-        '或者聊到你自己的详细往事、背景人物与专属设定档案需要核对时，随时直接静默发起工具调用（正文留空）。'
+        '【按需可用工具】你仍挂载着 get_time、search_web、search_knowledge_base、save_memory；'
+        '纯闲聊直接入戏回话，只在对方查时间、要上网搜/查档案细节（或需核对自己背景设定详情）时静默调工具。'
     )
     user_text = _last_user_text(state)
     if user_text and _IDENTITY_QUERY_RE.search(user_text):
-        notes.append('【身份回应】对方在问你是谁，请自然报出你的名字（如“我叫……”），之后继续对话直接用“我”当主语。')
-    else:
-        notes.append('【自称规范】平时默认用“我”作主语（仅在人设允许的俏皮或得意瞬间才自然点缀专属自称），严禁用角色名自称或写成“我+名字”双主语。')
+        notes.append('【身份回应】对方在问你是谁，请自然报出名字（如“我叫……”），之后用“我”当主语。')
     short_len = _last_user_meaningful_len(state)
     if short_len is not None and 0 < short_len <= 6:
         notes.append(
-            '【短消息接话】对方刚才只回了很短的几个字。请不要用“那挺好/挺好/还行/不错”等生硬评价或“我这边”起手，'
-            '也别在结尾抛“还有什么能帮你的”这类客服问句或“是……还是……”二选一问卷式提问；不必硬加问号，顺着人设当下的心情自然留白接住或只做轻快单向确认。'
+            '【短消息接话】对方只发了几个字，请顺着当前角色性格与心情灵动接住，不用“那挺好/还行”等干瘪词或二选一客服问卷。'
         )
+    notes.append(
+        '【角色沉浸思考】内部思考时请以角色第一人称直觉简短入戏感受当下与说话动机，不做冗长条框分析，想到感觉后立刻开口。'
+    )
     if state.get('mind_monologue_enabled'):
         prev_mood = state.get('affective_state')
         if prev_mood:
@@ -246,6 +245,7 @@ def turn_trace_snapshot(state, override_status: str | None = None) -> dict:
         'kb_results': list(state.get('kb_results') or []),
         'kb_references': list(state.get('kb_references') or []),
         'kb_snippets': list(state.get('kb_snippets') or []),
+        'style_examples': list(state.get('style_examples') or []),
     }
 
 
@@ -340,18 +340,29 @@ def _format_prefetched_style_examples(char_name: str, examples: list[dict]) -> S
         return None
     who = f'「{char_name}」' if char_name else '当前角色'
     lines = [
-        f'【角色知识库说话示例参考（仅内化{who}口吻，严禁照抄或泄露出处）】',
-        '以下是当前角色专属知识库中最贴近本轮语境的说话示例与档案节奏：',
+        f'【角色知识库说话示例参考（完全融入{who}口吻与灵动神采）】',
+        f'以下是{who}专属设定库中最贴近本轮语境的原声/说话示例：',
     ]
     for idx, ex in enumerate(examples[:2], start=1):
         sec = f'（{ex["section"]}）' if ex.get('section') else ''
         lines.append(f'[{idx}]{sec} {ex.get("content", "").strip()}')
     lines.append(
-        '使用原则：只吸收其中的语气节奏、口癖、自称与态度，用第一人称自然接话；'
-        '不要把示例里的具体事件当成刚刚真实发生过，不要逐字背诵，也不要说出“资料/示例里说”或附加（来源：...）；'
-        '若涉及客观事实（时间/代码/文档依据），仍严格据实作答。'
+        '融入方式：充分吸收上面的俏皮感、浪漫意象、称呼与语气节奏，用第一人称自然接话；'
+        '不要照搬不存在的具体事件、不要说出“资料/示例里说”或附加来源标注，客观事实仍严格据实回答。'
     )
     return SystemMessage(content='\n'.join(lines))
+
+
+def _record_style_references(style_examples_out: list[dict] | None, examples: list[dict]) -> None:
+    if style_examples_out is None or not examples:
+        return
+    for ex in examples[:2]:
+        excerpt = (ex.get('content') or '').strip()
+        style_examples_out.append({
+            'source': ex.get('source') or '角色专属档案',
+            'section': ex.get('section') or '',
+            'excerpt': excerpt[:140] + ('...' if len(excerpt) > 140 else ''),
+        })
 
 
 def _last_human_query(messages) -> str:
@@ -375,6 +386,7 @@ def build_inference_messages(
     build_layered_prompt_fn,
     with_grounding_rules_fn,
     prefetch_style_examples_fn=None,
+    style_examples_out: list[dict] | None = None,
     max_turns: int,
     token_budget: int,
 ) -> list[BaseMessage]:
@@ -405,6 +417,7 @@ def build_inference_messages(
         style_note_msg = None
         if not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
             style_examples = prefetch_style_examples_fn(state, last_user_query) or []
+            _record_style_references(style_examples_out, style_examples)
             style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
         style_reserve = (message_token_upper_bound([style_note_msg]) - 8) if style_note_msg is not None else 0
         effective_budget = max(1, token_budget - schema_reserve)
@@ -522,6 +535,7 @@ def build_inference_messages(
                 )))
     elif not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
         style_examples = prefetch_style_examples_fn(state, last_user_query) or []
+        _record_style_references(style_examples_out, style_examples)
         style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
         if style_note_msg is not None:
             final_messages.append(style_note_msg)

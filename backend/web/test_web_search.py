@@ -525,9 +525,9 @@ class WebSearchSecurityAndToolTests(SimpleTestCase):
             self.assertEqual(r3.get('web_followup_ttl'), 0)
             self.assertIsNone(r3.get('web_pending_query'))
 
-            # 第4轮日常闲聊自动回到轻量级闲聊模型 temp=0.75（仍挂载按需工具）
+            # 第4轮日常闲聊自动回到轻量级闲聊模型 temp=1.0（仍挂载按需工具）
             app.invoke({'messages': [HumanMessage('吃撑了想睡觉')], 'steps': 0, 'friend_id': 9, 'character_id': 7}, cfg)
-            self.assertEqual(invocations[-1][0], 'bound:plain:temp=0.75')
+            self.assertEqual(invocations[-1][0], 'bound:plain:temp=1.0')
 
     def test_date_tool_cues_casual_auto_tool_no_gettime_loop_and_bot_temporal(self):
         from datetime import datetime
@@ -609,7 +609,7 @@ class WebSearchSecurityAndToolTests(SimpleTestCase):
 
             # 日常闲聊即使落入 casual_plain，也能在模型需要时发起工具调用
             r2 = app.invoke({'messages': [HumanMessage('哈哈太好了')], 'steps': 0, 'friend_id': 9, 'character_id': 7}, {'configurable': {'thread_id': 'casual-tool-auto-2'}})
-            self.assertEqual(invocations[3][0], 'bound:plain:temp=0.75')
+            self.assertEqual(invocations[3][0], 'bound:plain:temp=1.0')
             self.assertEqual(len(time_calls), 2)
             self.assertIn('上午', r2['messages'][-1].content)
 
