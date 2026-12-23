@@ -24,7 +24,11 @@ class PersonaSpecPreviewView(APIView):
         persona_prompt = (request.data.get('persona_prompt') or '').strip()[:100000]
         user_prompt = (request.data.get('user_prompt') or '').strip()[:20000]
         style_mode = (request.data.get('style_mode') or '').strip()
+        action = (request.data.get('action') or 'auto').strip().lower()
+        if action not in ('auto', 'summarize', 'sync_from_spec', 'draft'):
+            action = 'auto'
         current_spec, has_current = parse_submitted_persona_spec(request.data.get('current_spec'))
+        base_spec, has_base = parse_submitted_persona_spec(request.data.get('base_spec'))
         prior_research = request.data.get('prior_research')
         if not name:
             return Response({'result': '请先填写角色名字'}, status=status.HTTP_400_BAD_REQUEST)
@@ -36,14 +40,18 @@ class PersonaSpecPreviewView(APIView):
             user_prompt=user_prompt,
             style_mode_override=style_mode,
             current_spec=current_spec if has_current else None,
+            base_spec=base_spec if has_base else None,
+            action=action,
             prior_research=prior_research if isinstance(prior_research, dict) else None,
         )
         return Response({
             'result': 'success',
+            'action': plan.get('action', action),
             'generated': has_custom_persona_fields(plan['persona_spec']),
             'persona_spec': plan['persona_spec'],
             'suggested_profile': plan['suggested_profile'],
             'suggested_prompt': plan.get('suggested_prompt', ''),
+            'suggested_kb_examples': plan.get('suggested_kb_examples', ''),
             'research': plan['research'],
             'compliance': plan['compliance'],
             'integration_notes': plan['integration_notes'],

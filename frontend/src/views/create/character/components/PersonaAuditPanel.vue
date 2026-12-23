@@ -22,6 +22,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  savingExamples: {
+    type: Boolean,
+    default: false,
+  },
+  examplesSavedMsg: {
+    type: String,
+    default: "",
+  },
 });
 
 const emit = defineEmits([
@@ -31,7 +39,12 @@ const emit = defineEmits([
   "dismiss-confirm",
   "update-research-habits",
   "regenerate-from-research",
+  "save-kb-examples",
 ]);
+
+const showResearchSection = computed(() =>
+  Boolean(props.report?.research?.searched || props.report?.research?.found || props.report?.action === "draft")
+);
 
 function applyAllSuggested() {
   if (props.report?.suggestedProfile) {
@@ -87,8 +100,8 @@ const complianceBadgeText = {
 
 <template>
   <div class="rounded-lg border border-base-content/15 bg-base-100/90 p-3 space-y-3 text-xs">
-    <!-- 1. 联网调研结果 -->
-    <div class="space-y-1.5">
+    <!-- 1. 联网调研结果（仅联网起草/调研时展示） -->
+    <div v-if="showResearchSection" class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
         <span class="font-semibold text-base-content">1. 网络公开背景与说话习惯核查</span>
         <div class="flex items-center gap-1.5">
@@ -192,12 +205,14 @@ const complianceBadgeText = {
       </div>
     </div>
 
-    <div class="border-t border-base-content/10"></div>
+    <div v-if="showResearchSection" class="border-t border-base-content/10"></div>
 
-    <!-- 2. 合规与角色架构融入 -->
+    <!-- 2. Agent 理解、合规与同步说明 -->
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-semibold text-base-content">2. 提示词合规与架构融入说明</span>
+        <span class="font-semibold text-base-content">
+          {{ report.action === "sync_from_spec" ? "已按调整后的设定同步提示词" : report.action === "summarize" ? "Agent 对提示词的理解总结" : "提示词合规与架构融入说明" }}
+        </span>
         <span
           class="badge badge-xs"
           :class="complianceBadgeClass[report.compliance?.status] || 'badge-ghost'"
@@ -205,7 +220,10 @@ const complianceBadgeText = {
           {{ complianceBadgeText[report.compliance?.status] || "已审查" }}
         </span>
       </div>
-      <p class="text-base-content/85 leading-relaxed">
+      <p v-if="report.assistantSummary" class="text-base-content leading-relaxed font-medium">
+        {{ report.assistantSummary }}
+      </p>
+      <p class="text-base-content/80 leading-relaxed">
         {{ report.compliance?.reason }}
       </p>
       <p v-if="report.integrationNotes" class="text-base-content/75 leading-relaxed">
@@ -217,7 +235,7 @@ const complianceBadgeText = {
         class="rounded-md border border-warning/35 bg-warning/10 p-2 space-y-1.5 mt-1"
       >
         <div class="font-medium text-base-content">
-          为融入系统架构，已对原设定做了以下调整（供核对）：
+          本次对原提示词做的改动清单（供核对）：
         </div>
         <div
           v-for="(mod, mIdx) in report.modifications"
@@ -237,15 +255,16 @@ const complianceBadgeText = {
       </div>
     </div>
 
-    <div class="border-t border-base-content/10"></div>
-
-    <!-- 3. 生成草案一眼预览 -->
-    <div class="space-y-1.5">
+    <!-- 3. 生成草案与知识库示例预览 -->
+    <div
+      v-if="report.suggestedProfile || (report.suggestedPrompt && report.action === 'draft') || report.suggestedKbExamples"
+      class="space-y-1.5 pt-2 border-t border-base-content/10"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="font-semibold text-base-content">3. 生成的角色设定草案</span>
+        <span class="font-semibold text-base-content">生成草案预览（确认后填入主表单）</span>
         <div class="flex flex-wrap items-center gap-1">
           <button
-            v-if="report.suggestedProfile && report.suggestedPrompt"
+            v-if="report.suggestedProfile && report.suggestedPrompt && report.action === 'draft'"
             type="button"
             class="btn btn-xs btn-primary btn-outline"
             @click="applyAllSuggested"
@@ -261,18 +280,15 @@ const complianceBadgeText = {
             填入「角色介绍」
           </button>
           <button
-            v-if="report.suggestedPrompt"
+            v-if="report.suggestedPrompt && report.action === 'draft'"
             type="button"
             class="btn btn-xs btn-ghost text-primary"
             @click="emit('apply-suggested-prompt', report.suggestedPrompt)"
           >
-            填入「详细提示词」
+            填入「角色提示词」
           </button>
         </div>
       </div>
-      <p v-if="report.assistantSummary" class="text-base-content/85 leading-relaxed">
-        {{ report.assistantSummary }}
-      </p>
       <div
         v-if="report.suggestedProfile"
         class="rounded border border-base-content/10 bg-base-200/60 p-2 text-base-content/80"
@@ -280,36 +296,32 @@ const complianceBadgeText = {
         <span class="font-medium text-base-content">建议主页简介：</span>{{ report.suggestedProfile }}
       </div>
       <div
-        v-if="report.suggestedPrompt"
+        v-if="report.suggestedPrompt && report.action === 'draft'"
         class="rounded border border-base-content/10 bg-base-200/60 p-2 text-base-content/80 max-h-40 overflow-y-auto whitespace-pre-line"
       >
         <span class="font-medium text-base-content">建议详细提示词：</span>{{ report.suggestedPrompt }}
       </div>
 
-      <div v-if="report.compliance?.status !== 'blocked'" class="space-y-1 text-base-content/80">
-        <div v-if="spec.relationship">
-          <span class="font-medium text-base-content">关系定位：</span>{{ spec.relationship }}
-        </div>
-        <div v-if="spec.tone?.length">
-          <span class="font-medium text-base-content">说话语气：</span>{{ spec.tone.join("、") }}
-        </div>
-        <div v-if="spec.catchphrases?.length">
-          <span class="font-medium text-base-content">口头禅：</span>{{ spec.catchphrases.join("、") }}
-        </div>
-        <div v-if="spec.emotion_style">
-          <span class="font-medium text-base-content">情绪表达：</span>{{ spec.emotion_style }}
-        </div>
-        <div v-if="spec.examples?.length" class="pt-1 space-y-1">
-          <div class="font-medium text-base-content">示范聊天节奏：</div>
-          <div
-            v-for="(ex, idx) in spec.examples"
-            :key="idx"
-            class="rounded border border-base-content/10 bg-base-200/45 px-2 py-1.5 space-y-0.5"
+      <div
+        v-if="report.suggestedKbExamples"
+        class="rounded-md border border-info/35 bg-info/10 p-2.5 space-y-2"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-semibold text-base-content">建议存入「角色知识库」的说话示例</span>
+          <button
+            type="button"
+            class="btn btn-xs btn-primary"
+            :disabled="savingExamples"
+            @click="emit('save-kb-examples', report.suggestedKbExamples)"
           >
-            <div class="text-base-content/65">用户：{{ ex.user }}</div>
-            <div class="text-base-content">{{ spec.style_mode === 'advisor' ? '顾问' : 'TA' }}：{{ ex.assistant }}</div>
-          </div>
+            <span v-if="savingExamples" class="loading loading-spinner loading-xs"></span>
+            {{ savingExamples ? "存入中..." : "一键存入角色知识库" }}
+          </button>
         </div>
+        <div class="text-base-content/80 max-h-36 overflow-y-auto whitespace-pre-line leading-relaxed">
+          {{ report.suggestedKbExamples }}
+        </div>
+        <p v-if="examplesSavedMsg" class="text-success font-medium">{{ examplesSavedMsg }}</p>
       </div>
     </div>
 

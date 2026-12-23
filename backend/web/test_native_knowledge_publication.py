@@ -88,3 +88,93 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
         rows = self.db.open_table(writer.TABLE_NAME).to_arrow().to_pylist()
         self.assertEqual(len(rows), 2)
         self.assertTrue(any(row['text'] == 'MAX_TOOL_ROUNDS old' for row in rows))
+
+    def test_hot_vector_cache_exact_distance_and_character_style_example_lookup(self):
+        import types
+        import numpy as np
+        import pyarrow as pa
+        from langchain_community.vectorstores import LanceDB
+        from web.documents.utils.custom_embeddings import CustomEmbeddings, clear_query_embedding_cache
+        from web.documents.utils.retriever import (
+            clear_retrieval_caches,
+            hybrid_retrieve,
+            retrieve_character_style_examples,
+        )
+
+        clear_retrieval_caches()
+        clear_query_embedding_cache()
+
+        rows = pa.Table.from_pylist([
+            {
+                'id': 'char7-1',
+                'vector': [1.0, 0.0],
+                'text': '大肥鱼回：胡说，这叫流体力学里阻尼最小的流畅流线型！',
+                'metadata': {'source': 'feiyu_examples.md', 'section': '护短', 'character_id': '7', 'doc_id': '101'},
+            },
+            {
+                'id': 'global-1',
+                'vector': [0.99, 0.05],
+                'text': '全局系统文档：LangGraph 检查点配置说明。',
+                'metadata': {'source': 'arch.md', 'section': '架构', 'character_id': 'global', 'doc_id': '102'},
+            },
+        ])
+        self.db.create_table(writer.TABLE_NAME, data=rows, mode='overwrite')
+
+        embed_calls = []
+
+        class StubEmb:
+            model_dir = 'stub-test'
+
+            def embed_query(self, q):
+                embed_calls.append(q)
+                if '流线型' in q or '胖' in q:
+                    return [1.0, 0.0]
+                return [0.0, 1.0]
+
+        vdb = LanceDB(connection=self.db, embedding=StubEmb(), table_name=writer.TABLE_NAME)
+        # 1. hybrid_retrieve 使用内存热索引并在 preferred_scope 场景只算一次向量，不重复触发 embed_query
+        res = hybrid_retrieve(
+            '感觉你胖了一圈是流线型吗',
+            vdb,
+            db=self.db,
+            k=2,
+            mode='vector',
+            allowed_scopes=('7', 'global'),
+            preferred_scope='7',
+            published_versions={'101': 1, '102': 1},
+            distance_threshold=0.5,
+        )
+        self.assertEqual(len(res), 2)
+        self.assertEqual(res[0]['character_id'], '7')
+        self.assertAlmostEqual(res[0]['distance'], 0.0, places=5)
+        self.assertEqual(len(embed_calls), 1)
+
+        # 2. retrieve_character_style_examples 严格只查目标角色专属片段，不串全局文档
+        style_hits = retrieve_character_style_examples(
+            '哈哈你好胖',
+            vdb,
+            db=self.db,
+            character_id=7,
+            published_versions={'101': 1, '102': 1},
+            k=2,
+            max_distance=1.15,
+        )
+        self.assertEqual(len(style_hits), 1)
+        self.assertEqual(style_hits[0]['character_id'], '7')
+        self.assertIn('流畅流线型', style_hits[0]['content'])
+
+        # 3. CustomEmbeddings.embed_query 的 LRU 缓存：同问句重复查询只执行 1 次真实推理
+        onnx_runs = []
+
+        def fake_embed(self_inst, texts):
+            onnx_runs.append(list(texts))
+            return np.array([[0.6, 0.8]], dtype=np.float32)
+
+        with patch.object(CustomEmbeddings, '_load', return_value=(None, None, [])), \
+             patch.object(CustomEmbeddings, '_embed', fake_embed):
+            emb = CustomEmbeddings()
+            v1 = emb.embed_query('在吗')
+            v2 = emb.embed_query('  在吗  ')
+            self.assertEqual(len(onnx_runs), 1)
+            self.assertEqual(len(v1), 2)
+            self.assertAlmostEqual(v1[0], v2[0], places=6)

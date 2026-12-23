@@ -112,6 +112,31 @@ function removePendingFile(idx) {
   pendingFiles.value.splice(idx, 1);
 }
 
+function addPendingExampleFile(filename, content) {
+  const cleanName = (filename || '说话示例.md').trim();
+  const file = new File([String(content || '')], cleanName, { type: 'text/markdown' });
+  const existingIdx = pendingFiles.value.findIndex(p => p.name === cleanName);
+  if (existingIdx >= 0) {
+    pendingFiles.value.splice(existingIdx, 1, file);
+  } else {
+    pendingFiles.value.push(file);
+  }
+  statusMsg.value = `已将「${cleanName}」放入待入库列表，点击创建后自动存入角色知识库`;
+}
+
+async function uploadTextDocument(filename, content) {
+  const cleanName = (filename || '说话示例.md').trim();
+  const text = String(content || '').trim();
+  if (!text) return false;
+  if (!isEditMode.value) {
+    addPendingExampleFile(cleanName, text);
+    return true;
+  }
+  const file = new File([text], cleanName, { type: 'text/markdown' });
+  await uploadFilesNow([file]);
+  return !errorMsg.value;
+}
+
 async function deleteDoc(docId) {
   errorMsg.value = '';
   statusMsg.value = '';
@@ -138,13 +163,15 @@ defineExpose({
   myScope,
   pendingFiles,
   resetPending,
+  addPendingExampleFile,
+  uploadTextDocument,
 });
 </script>
 
 <template>
   <fieldset class="fieldset">
     <div class="flex items-center justify-between gap-2">
-      <label class="label text-base">专属知识库与隔离模式</label>
+      <label class="label text-base">专属知识库（说话示例与背景档案）</label>
       <RouterLink :to="{ name: 'knowledge-index' }" class="link link-hover text-xs opacity-75">
         知识库与观测台 →
       </RouterLink>
@@ -158,7 +185,7 @@ defineExpose({
 
     <div class="mt-2 rounded-box border border-base-content/20 bg-base-200/70 p-3 space-y-2.5 w-100 max-w-full">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs opacity-80">支持上传 .md / .txt / .pdf（单文件 ≤ 20MB）</span>
+        <span class="text-xs opacity-80">支持 .md / .txt / .pdf（说话示例、语音档案、百科，≤ 20MB）</span>
         <button
           type="button"
           class="btn btn-xs btn-outline"

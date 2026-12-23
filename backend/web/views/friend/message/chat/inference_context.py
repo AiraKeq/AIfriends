@@ -335,6 +335,35 @@ def _turn_kb_hit_is_character_only(messages) -> bool:
     return saw_hit
 
 
+def _format_prefetched_style_examples(char_name: str, examples: list[dict]) -> SystemMessage | None:
+    if not examples:
+        return None
+    who = f'「{char_name}」' if char_name else '当前角色'
+    lines = [
+        f'【角色知识库说话示例参考（仅内化{who}口吻，严禁照抄或泄露出处）】',
+        '以下是当前角色专属知识库中最贴近本轮语境的说话示例与档案节奏：',
+    ]
+    for idx, ex in enumerate(examples[:2], start=1):
+        sec = f'（{ex["section"]}）' if ex.get('section') else ''
+        lines.append(f'[{idx}]{sec} {ex.get("content", "").strip()}')
+    lines.append(
+        '使用原则：只吸收其中的语气节奏、口癖、自称与态度，用第一人称自然接话；'
+        '不要把示例里的具体事件当成刚刚真实发生过，不要逐字背诵，也不要说出“资料/示例里说”或附加（来源：...）；'
+        '若涉及客观事实（时间/代码/文档依据），仍严格据实作答。'
+    )
+    return SystemMessage(content='\n'.join(lines))
+
+
+def _last_human_query(messages) -> str:
+    for msg in reversed(messages or ()):
+        if isinstance(msg, HumanMessage):
+            content = msg.content
+            if isinstance(content, str):
+                return content.strip()
+            return ''.join(b.get('text', '') for b in content if isinstance(b, dict)).strip()
+    return ''
+
+
 def build_inference_messages(
     state,
     messages=None,
@@ -345,6 +374,7 @@ def build_inference_messages(
     schema_reserve: int = 0,
     build_layered_prompt_fn,
     with_grounding_rules_fn,
+    prefetch_style_examples_fn=None,
     max_turns: int,
     token_budget: int,
 ) -> list[BaseMessage]:
@@ -353,6 +383,7 @@ def build_inference_messages(
     friend_obj, char_obj, style_mode = resolve_state_context(state)
     char_name = getattr(char_obj, 'name', '') or ''
     char_spec = getattr(char_obj, 'persona_spec', None) or {}
+    last_user_query = _last_human_query(invoke_messages)
 
     plain_direct = wants_plain_direct_mode(state)
     if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
@@ -363,7 +394,7 @@ def build_inference_messages(
             unified_sys = f'{unified_sys}\n\n{inline_notes}'
         history_msgs = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
         priming_msgs: list[BaseMessage] = []
-        # 全轮次持续锚定角色自有对话示例，防止第3轮之后退化为通用AI客服腔；用户要求“别演了/直接说”时暂撤闲聊示例
+        # 全轮次持续锚定角色自有对话示例（如旧设定含示例）并在无直白开关时按需从角色知识库捞取说话示例
         if not plain_direct:
             for u_text, a_text in build_companion_priming_pairs(
                 char_obj,
@@ -371,21 +402,40 @@ def build_inference_messages(
             ):
                 priming_msgs.append(HumanMessage(content=u_text))
                 priming_msgs.append(AIMessage(content=a_text))
+        style_note_msg = None
+        if not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
+            style_examples = prefetch_style_examples_fn(state, last_user_query) or []
+            style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
+        style_reserve = (message_token_upper_bound([style_note_msg]) - 8) if style_note_msg is not None else 0
         effective_budget = max(1, token_budget - schema_reserve)
         if priming_msgs:
             priming_budget = max(0, message_token_upper_bound(priming_msgs) - 16)
-            if effective_budget > priming_budget:
+            if effective_budget > priming_budget + max(0, style_reserve):
                 try:
                     trimmed = trim_messages_for_inference(
                         [SystemMessage(content=unified_sys), *history_msgs],
                         max_turns=max_turns,
-                        token_budget=effective_budget - priming_budget,
+                        token_budget=effective_budget - priming_budget - max(0, style_reserve),
                     )
                     candidate = [trimmed[0], *priming_msgs, *trimmed[1:]]
+                    if style_note_msg is not None:
+                        candidate.append(style_note_msg)
                     if message_token_upper_bound(candidate) <= effective_budget:
                         return candidate
                 except ContextBudgetExceeded:
                     pass
+        if style_note_msg is not None and effective_budget > max(0, style_reserve):
+            try:
+                trimmed_base = trim_messages_for_inference(
+                    [SystemMessage(content=unified_sys), *history_msgs],
+                    max_turns=max_turns,
+                    token_budget=effective_budget - max(0, style_reserve),
+                )
+                candidate = [*trimmed_base, style_note_msg]
+                if message_token_upper_bound(candidate) <= effective_budget:
+                    return candidate
+            except ContextBudgetExceeded:
+                pass
         return trim_messages_for_inference(
             [SystemMessage(content=unified_sys), *history_msgs],
             max_turns=max_turns,
@@ -470,6 +520,11 @@ def build_inference_messages(
                     f'转述口吻仍须保持{who}的人设（语气：{tone}{address_hint}；禁区：{forbidden}），'
                     '说清重点和出处后保留角色平时的熟人口气，不要变成冷冰冰的客服、电报或说明书。'
                 )))
+    elif not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
+        style_examples = prefetch_style_examples_fn(state, last_user_query) or []
+        style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
+        if style_note_msg is not None:
+            final_messages.append(style_note_msg)
 
     return trim_messages_for_inference(
         final_messages,

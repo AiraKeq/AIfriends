@@ -6,23 +6,18 @@ const toneText = defineModel("toneText", { type: String, default: "" });
 const catchphrasesText = defineModel("catchphrasesText", { type: String, default: "" });
 const emotionStyle = defineModel("emotionStyle", { type: String, default: "" });
 const forbiddenText = defineModel("forbiddenText", { type: String, default: "" });
-const examples = defineModel("examples", { type: Array, default: () => [] });
+const legacyExamples = defineModel("legacyExamples", { type: Array, default: () => [] });
 
-function addExample() {
-  if (examples.value.length >= 3) return;
-  examples.value.push({ user: "", assistant: "" });
-}
-
-function removeExample(idx) {
-  examples.value.splice(idx, 1);
+function clearLegacyExamples() {
+  legacyExamples.value = [];
 }
 </script>
 
 <template>
-  <div class="pt-2 space-y-3 border-t border-base-content/10">
+  <div class="pt-2 space-y-2.5 border-t border-base-content/10">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
       <div>
-        <label class="label text-xs text-base-content/75 py-1">说话风格定位</label>
+        <label class="label text-xs text-base-content/75 py-1">说话模式定位</label>
         <select v-model="styleMode" class="select select-sm select-bordered w-full bg-base-100">
           <option value="">自动判断（按角色定位）</option>
           <option value="companion">日常陪伴（真诚自然、温柔口语）</option>
@@ -43,23 +38,23 @@ function removeExample(idx) {
     </div>
 
     <div>
-      <label class="label text-xs text-base-content/75 py-1">双方关系</label>
+      <label class="label text-xs text-base-content/75 py-1">双方关系定位</label>
       <input
         v-model="relationship"
         type="text"
         maxlength="80"
-        placeholder="如：熟悉默契的老朋友、说话毫无负担的熟人"
+        placeholder="Agent 理解到的角色立场（如：混在人类圈子里的熟人朋友）"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
       <div>
-        <label class="label text-xs text-base-content/75 py-1">说话语气（顿号/逗号分隔）</label>
+        <label class="label text-xs text-base-content/75 py-1">说话语气（顿号分隔）</label>
         <input
           v-model="toneText"
           type="text"
-          placeholder="如：真诚清晰、温柔松弛、留白自然"
+          placeholder="如：真诚清晰、温柔松弛、护短灵气"
           class="input input-sm input-bordered w-full bg-base-100"
         />
       </div>
@@ -69,7 +64,7 @@ function removeExample(idx) {
         <input
           v-model="catchphrasesText"
           type="text"
-          placeholder="如：这可不好说呀、对吧（可留空）"
+          placeholder="如：这是流畅流线型（可留空）"
           class="input input-sm input-bordered w-full bg-base-100"
         />
       </div>
@@ -81,68 +76,31 @@ function removeExample(idx) {
         v-model="emotionStyle"
         type="text"
         maxlength="160"
-        placeholder="如：像熟人在耳边真诚聊天，温柔且有留白；面对难过先轻声陪伴，不追问说教"
+        placeholder="Agent 理解到的情绪节奏（如：低落时先共情留白，不急着追问说教）"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
 
     <div>
-      <label class="label text-xs text-base-content/75 py-1">人设忌讳（顿号/逗号分隔）</label>
+      <label class="label text-xs text-base-content/75 py-1">角色忌讳（顿号分隔）</label>
       <input
         v-model="forbiddenText"
         type="text"
-        placeholder="如：不空降预设对方很忙很累、不用二选一问卷式反问"
+        placeholder="Agent 总结出的角色雷区（如：不喊主人、不拿米饭当开场白）"
         class="input input-sm input-bordered w-full bg-base-100"
       />
     </div>
 
-    <div class="space-y-2">
-      <div class="flex items-center justify-between">
-        <label class="label text-xs text-base-content/75 py-1">
-          示范对话（最多 3 组，作为真实对话历史示范）
-        </label>
-        <button
-          v-if="examples.length < 3"
-          type="button"
-          class="btn btn-xs btn-ghost"
-          @click="addExample"
-        >
-          + 添加一组
-        </button>
-      </div>
-
-      <div
-        v-for="(ex, idx) in examples"
-        :key="idx"
-        class="rounded-lg border border-base-content/10 bg-base-100/80 p-2.5 space-y-1.5"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs text-base-content/60">示范 {{ idx + 1 }}</span>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost text-error"
-            @click="removeExample(idx)"
-          >
-            删除
-          </button>
-        </div>
-        <input
-          v-model="ex.user"
-          type="text"
-          placeholder="用户说（例如：想你了）"
-          class="input input-xs input-bordered w-full bg-base-100"
-        />
-        <input
-          v-model="ex.assistant"
-          type="text"
-          placeholder="角色回（例如：我也想你呀……之前聊过的事我还记着呢，你一开口我就开心起来了）"
-          class="input input-xs input-bordered w-full bg-base-100"
-        />
-      </div>
-
-      <p v-if="!examples.length" class="text-xs text-base-content/55">
-        暂未填写示范对话；点击上方「联网生成/审核设定」即可由 AI 助手生成草案供你确认。
-      </p>
+    <div
+      v-if="legacyExamples.length"
+      class="rounded-md border border-base-content/15 bg-base-100/75 px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+    >
+      <span class="text-base-content/75">
+        当前保留 {{ legacyExamples.length }} 组旧版内置示范对话（新架构推荐将说话示例放在下方「角色知识库」）
+      </span>
+      <button type="button" class="btn btn-xs btn-ghost text-error shrink-0" @click="clearLegacyExamples">
+        清理旧示例
+      </button>
     </div>
   </div>
 </template>

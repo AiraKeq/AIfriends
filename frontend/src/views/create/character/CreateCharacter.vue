@@ -26,6 +26,9 @@ const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
 const errorMessage = ref('')
 const creating = ref(false)
+const summarizingPrompt = ref(false)
+const savingExamples = ref(false)
+const examplesSavedMsg = ref('')
 
 function resolveCharacterMeta() {
   return {
@@ -44,6 +47,27 @@ function applySuggestedProfile(text) {
 function applySuggestedPrompt(text) {
   if (text && personaPromptRef.value?.setPersonaPrompt) {
     personaPromptRef.value.setPersonaPrompt(text)
+  }
+}
+
+async function handleSummarizePrompt() {
+  if (personaSpecRef.value?.summarizePromptNow) {
+    await personaSpecRef.value.summarizePromptNow()
+  }
+}
+
+async function handleSaveKbExamples(text) {
+  if (!text || !knowledgeRef.value?.uploadTextDocument) return
+  savingExamples.value = true
+  examplesSavedMsg.value = ''
+  try {
+    const cleanName = (nameRef.value?.myName || '角色').trim() || '角色'
+    const ok = await knowledgeRef.value.uploadTextDocument(`${cleanName}_说话示例.md`, text)
+    if (ok) {
+      examplesSavedMsg.value = `已放入待入库列表（${cleanName}_说话示例.md），创建角色后自动存入知识库`
+    }
+  } finally {
+    savingExamples.value = false
   }
 }
 
@@ -146,18 +170,26 @@ async function handleCreate() {
         <Name ref="name-ref" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" />
-        <PersonaPromptField ref="persona-prompt-ref" />
+        <PersonaPromptField
+          ref="persona-prompt-ref"
+          :summarizing="summarizingPrompt"
+          @summarize-prompt="handleSummarizePrompt"
+        />
         <PersonaSpecField
           ref="persona-spec-ref"
           :resolveMeta="resolveCharacterMeta"
           :strictPreviewOnCreate="true"
           :submitting="creating"
+          :savingExamples="savingExamples"
+          :examplesSavedMsg="examplesSavedMsg"
           @apply-suggested-profile="applySuggestedProfile"
           @apply-suggested-prompt="applySuggestedPrompt"
+          @save-kb-examples="handleSaveKbExamples"
+          @generating-change="val => (summarizingPrompt = val)"
           @confirm-submit="handleCreate"
         />
-        <BackgroundImage ref="background-image-ref" />
         <KnowledgeBinding ref="knowledge-ref" />
+        <BackgroundImage ref="background-image-ref" />
 
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 

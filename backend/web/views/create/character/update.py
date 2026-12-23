@@ -48,6 +48,7 @@ class UpdateCharacterView(APIView):
         old_background = character.background_image if background_image else None
 
         submitted_spec, has_custom_submitted = parse_submitted_persona_spec(request.data.get('persona_spec'))
+        sync_spec_from_prompt = str(request.data.get('sync_spec_from_prompt') or '').strip() in ('1', 'true', 'True')
         existing_has_custom = has_custom_persona_fields(character.persona_spec)
         character.name = name
         character.profile = profile
@@ -57,7 +58,9 @@ class UpdateCharacterView(APIView):
         needs_regen = False
         if submitted_spec is not None:
             character.persona_spec = submitted_spec
-            if not has_custom_submitted and ((name != old_name) or (profile != old_profile) or prompt_changed or not existing_has_custom):
+            if (sync_spec_from_prompt and prompt_changed) or (
+                not has_custom_submitted and ((name != old_name) or (profile != old_profile) or prompt_changed or not existing_has_custom)
+            ):
                 spec = dict(submitted_spec)
                 if not spec.get('style_mode'):
                     spec['style_mode'] = resolve_style_mode(character)

@@ -110,7 +110,10 @@ def collect_character_aliases(character) -> tuple[str, ...]:
     name = str(getattr(character, 'name', '') or '').strip()
     if len(name) >= 2:
         aliases.append(name)
-    text_pool = [str(getattr(character, 'profile', '') or '')]
+    text_pool = [
+        str(getattr(character, 'profile', '') or ''),
+        str(getattr(character, 'persona_prompt', '') or ''),
+    ]
     spec = getattr(character, 'persona_spec', None)
     if isinstance(spec, dict):
         text_pool.append(str(spec.get('relationship') or ''))

@@ -1,9 +1,22 @@
+from collections import OrderedDict
 import os
+import threading
 
 import numpy as np
 import onnxruntime as ort
 import tokenizers
 from langchain_core.embeddings import Embeddings
+
+_LOAD_LOCK = threading.Lock()
+_QUERY_VEC_LOCK = threading.Lock()
+_QUERY_VEC_CACHE: OrderedDict[tuple[str, str], tuple[float, ...]] = OrderedDict()
+_QUERY_VEC_MAX_SIZE = 256
+
+
+def clear_query_embedding_cache():
+    """清空进程内高频查询向量 LRU 缓存。"""
+    with _QUERY_VEC_LOCK:
+        _QUERY_VEC_CACHE.clear()
 
 
 class CustomEmbeddings(Embeddings):
@@ -12,26 +25,27 @@ class CustomEmbeddings(Embeddings):
     模型目录由 EMBED_MODEL_DIR 指定，默认 ./models/bge-base-zh-v1.5（相对 backend）。
     目录里需要 tokenizer.json 和 model.onnx 两个文件。
 
-    模型只加载一次（类级缓存），避免每次聊天都重新加载几百 MB 的权重。
+    模型只加载一次（类级缓存），并对高频短查询复用有界 LRU 向量缓存。
     """
 
     _cache = {}
 
     @classmethod
     def _load(cls, model_dir):
-        if model_dir in cls._cache:
+        with _LOAD_LOCK:
+            if model_dir in cls._cache:
+                return cls._cache[model_dir]
+            tokenizer_path = os.path.join(model_dir, 'tokenizer.json')
+            model_path = os.path.join(model_dir, 'model.onnx')
+            if not (os.path.exists(tokenizer_path) and os.path.exists(model_path)):
+                raise FileNotFoundError(
+                    f'找不到本地向量模型：{model_dir}（需要 tokenizer.json 和 model.onnx）'
+                )
+            tokenizer = tokenizers.Tokenizer.from_file(tokenizer_path)
+            session = ort.InferenceSession(model_path, providers=['CPUExecutionProvider'])
+            input_names = [input_node.name for input_node in session.get_inputs()]
+            cls._cache[model_dir] = (tokenizer, session, input_names)
             return cls._cache[model_dir]
-        tokenizer_path = os.path.join(model_dir, 'tokenizer.json')
-        model_path = os.path.join(model_dir, 'model.onnx')
-        if not (os.path.exists(tokenizer_path) and os.path.exists(model_path)):
-            raise FileNotFoundError(
-                f'找不到本地向量模型：{model_dir}（需要 tokenizer.json 和 model.onnx）'
-            )
-        tokenizer = tokenizers.Tokenizer.from_file(tokenizer_path)
-        session = ort.InferenceSession(model_path, providers=['CPUExecutionProvider'])
-        input_names = [input_node.name for input_node in session.get_inputs()]
-        cls._cache[model_dir] = (tokenizer, session, input_names)
-        return cls._cache[model_dir]
 
     def __init__(self):
         model_dir = os.getenv('EMBED_MODEL_DIR', './models/bge-base-zh-v1.5')
@@ -69,4 +83,19 @@ class CustomEmbeddings(Embeddings):
         return self._embed(texts).tolist()
 
     def embed_query(self, text):
+        cleaned = (text or '').strip()
+        if cleaned and len(cleaned) <= 512:
+            key = (self.model_dir, cleaned)
+            with _QUERY_VEC_LOCK:
+                hit = _QUERY_VEC_CACHE.get(key)
+                if hit is not None:
+                    _QUERY_VEC_CACHE.move_to_end(key)
+                    return list(hit)
+            vec = self._embed([text])[0].tolist()
+            with _QUERY_VEC_LOCK:
+                _QUERY_VEC_CACHE[key] = tuple(vec)
+                _QUERY_VEC_CACHE.move_to_end(key)
+                while len(_QUERY_VEC_CACHE) > _QUERY_VEC_MAX_SIZE:
+                    _QUERY_VEC_CACHE.popitem(last=False)
+            return vec
         return self._embed([text])[0].tolist()

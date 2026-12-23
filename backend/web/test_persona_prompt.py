@@ -801,15 +801,18 @@ class LayeredPromptTests(TestCase):
         planner_system = planner_msgs[0].content
         planner_demo = json.loads(planner_msgs[2].content)
         self.assertNotIn('【', planner_demo['suggested_profile'])
-        for anchor in ('【身份与背景】', '【自称与称呼】', '【性格喜好与人际】', '【角色专属忌讳】', '【多场景对话示例】'):
+        for anchor in ('【身份与背景】', '【自称与称呼】', '【性格喜好与人际】', '【角色专属忌讳】'):
             self.assertIn(anchor, planner_system)
             self.assertIn(anchor, planner_demo['suggested_prompt'])
+        self.assertNotIn('【多场景对话示例】', planner_demo['suggested_prompt'])
+        self.assertIn('- 打招呼 | 用户：', planner_demo['suggested_kb_examples'])
         self.assertIn('直接说', planner_system)
         self.assertIn('直接说', planner_demo['suggested_prompt'])
         self.assertNotIn('二选一', planner_demo['suggested_prompt'])
         self.assertNotIn('总而言之', planner_demo['suggested_prompt'])
         self.assertNotIn('80字以内', planner_msgs[3].content)
         self.assertNotIn('♪', planner_demo['suggested_prompt'])
+        self.assertNotIn('♪', planner_demo['suggested_kb_examples'])
 
         # 7. 允许“本鱼”作俏皮自称，不拦截为第三人称大名自称
         benyu_issues = persona_generator.lint_persona_draft(
@@ -1066,18 +1069,141 @@ class LayeredPromptTests(TestCase):
 
     def test_character_kb_style_recall_conflict_resolution_and_ai_guards(self):
         import json
+        from types import SimpleNamespace
+        from unittest.mock import patch
         from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+        from web import persona_generator
         from web.views.friend.message.chat.grounding import with_grounding_rules
         from web.views.friend.message.chat.inference_context import build_inference_messages
         from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, sanitize_reply_opener
 
-        # 1. persona_prompt 与 persona_spec 共存时：分段清晰，且明确以详细提示词为准的优先级仲裁
+        # 1. 单一来源规则：存在 persona_prompt 时只注入提示词与资料，不重复拼装结构化 persona_spec；无提示词老角色仍回落使用 persona_spec
+        legacy_block = persona.persona_block(self.character)
+        self.assertIn('禁区：不要叫他小朋友', legacy_block)
         self.character.persona_prompt = '【身份与背景】守着老街角二层旧书店的店主。'
-        block = persona.persona_block(self.character)
-        self.assertIn(
-            '\n详细提示词与角色资料：\n【身份与背景】守着老街角二层旧书店的店主。\n\n以下结构化设定作为快捷锚点与语气示例',
-            block,
+        single_source_block = persona.persona_block(self.character)
+        self.assertIn('\n详细提示词与角色资料：\n【身份与背景】守着老街角二层旧书店的店主。', single_source_block)
+        self.assertNotIn('禁区：不要叫他小朋友', single_source_block)
+        self.assertNotIn('称呼：你平时称呼对方为「老板」', single_source_block)
+
+        # 1b. 提示词 -> Agent 总结理解卡片(summarize) & 用户调设定 -> Agent 反向局部改写提示词(sync_from_spec)
+        captured_actions = []
+
+        def fake_invoke(msgs):
+            captured_actions.append(msgs[-1].content)
+            if '任务模式：summarize' in msgs[-1].content:
+                return SimpleNamespace(
+                    content=json.dumps({
+                        'assistant_summary': '我理解小满是个外冷内热的旧书店老板，平时顺着对方名字叫、用“我”自称，不端着讲道理。',
+                        'suggested_profile': '',
+                        'suggested_prompt': '【身份与背景】守着老街角二层旧书店的店主。',
+                        'compliance': {'status': 'pass', 'reason': '无冲突', 'issues': []},
+                        'integration_notes': '已从提示词提炼设定摘要',
+                        'modifications': [],
+                        'persona_spec': {
+                            'address': '小同学',
+                            'relationship': '常来借书的熟人',
+                            'tone': ['温柔吐槽', '嘴硬心软'],
+                            'catchphrases': ['行吧'],
+                            'emotion_style': '嘴上念叨但悄悄记挂对方',
+                            'forbidden': ['不居高临下说教'],
+                            'examples': [],
+                        },
+                        'suggested_kb_examples': '',
+                    }, ensure_ascii=False)
+                )
+            return SimpleNamespace(
+                content=json.dumps({
+                    'assistant_summary': '已按你把称呼改为「伙伴」并新增忌讳同步改写提示词。',
+                    'suggested_profile': '',
+                    'suggested_prompt': '【身份与背景】守着老街角二层旧书店的店主。\n【自称与称呼】改称对方为「伙伴」。',
+                    'compliance': {'status': 'adjusted', 'reason': '已局部同步', 'issues': []},
+                    'integration_notes': '保留原书店背景，仅更新称呼与忌讳',
+                    'modifications': [{'original': '称呼：小同学', 'adjusted': '称呼：伙伴', 'reason': '按设定修改同步提示词'}],
+                    'persona_spec': {
+                        'address': '伙伴',
+                        'relationship': '常来借书的熟人',
+                        'tone': ['温柔吐槽', '嘴硬心软'],
+                        'catchphrases': ['行吧'],
+                        'emotion_style': '嘴上念叨但悄悄记挂对方',
+                        'forbidden': ['不居高临下说教', '不用冷硬客服腔'],
+                        'examples': [],
+                    },
+                    'suggested_kb_examples': '',
+                }, ensure_ascii=False)
+            )
+
+        fake_llm = SimpleNamespace(invoke=fake_invoke)
+        with patch('web.persona_generator.research_character_online') as online_mock:
+            sum_res = persona_generator.plan_character_persona(
+                '小满',
+                '旧书店老板',
+                persona_prompt='【身份与背景】守着老街角二层旧书店的店主。',
+                action='summarize',
+                llm_client=fake_llm,
+            )
+            online_mock.assert_not_called()
+            self.assertEqual(sum_res['action'], 'summarize')
+            self.assertEqual(sum_res['persona_spec']['address'], '小同学')
+            self.assertIn('任务模式：summarize', captured_actions[0])
+
+            sync_res = persona_generator.plan_character_persona(
+                '小满',
+                '旧书店老板',
+                persona_prompt=sum_res['suggested_prompt'],
+                base_spec=sum_res['persona_spec'],
+                current_spec={**sum_res['persona_spec'], 'address': '伙伴', 'forbidden': ['不居高临下说教', '不用冷硬客服腔']},
+                action='sync_from_spec',
+                llm_client=fake_llm,
+            )
+            online_mock.assert_not_called()
+            self.assertEqual(sync_res['action'], 'sync_from_spec')
+            self.assertIn('任务模式：sync_from_spec', captured_actions[1])
+            self.assertIn('调整前的 Agent 理解设定', captured_actions[1])
+            self.assertIn('用户手动调整后的目标角色设定', captured_actions[1])
+            self.assertIn('改称对方为「伙伴」', sync_res['suggested_prompt'])
+
+        # 1c. 日常闲聊自动按角色专属知识库捞取说话示例：保持首条系统前缀缓存不变，并在直白模式自动停用
+        prefetched_calls = []
+
+        def fake_prefetch(st, q):
+            prefetched_calls.append(q)
+            return [{'source': '小满语音示例.md', 'section': '雨天招呼', 'content': '门没锁呀……进来喝杯热茶躲躲雨。'}]
+
+        casual_with_kb = build_inference_messages(
+            {
+                'messages': [HumanMessage(content='外面下雨了，我过来躲会雨')],
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+                'mind_monologue_enabled': True,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            prefetch_style_examples_fn=fake_prefetch,
+            max_turns=12,
+            token_budget=24000,
         )
+        self.assertEqual(prefetched_calls, ['外面下雨了，我过来躲会雨'])
+        self.assertNotIn('【角色知识库说话示例参考', casual_with_kb[0].content)
+        self.assertIn('【角色知识库说话示例参考', casual_with_kb[-1].content)
+        self.assertIn('门没锁呀……进来喝杯热茶躲躲雨', casual_with_kb[-1].content)
+
+        plain_direct_with_kb = build_inference_messages(
+            {
+                'messages': [HumanMessage(content='别演了，直接说今天几点关门')],
+                'friend_id': self.friend.id,
+                'character_id': self.character.id,
+            },
+            casual_plain=True,
+            build_layered_prompt_fn=persona.build_system_prompt,
+            with_grounding_rules_fn=with_grounding_rules,
+            prefetch_style_examples_fn=fake_prefetch,
+            max_turns=12,
+            token_budget=24000,
+        )
+        self.assertEqual(len(prefetched_calls), 1)
+        self.assertFalse(any('【角色知识库说话示例参考' in getattr(m, 'content', '') for m in plain_direct_with_kb))
 
         def _kb_turn_messages(cid_value: str):
             return [

@@ -13,11 +13,29 @@ def serialize_knowledge_write(function):
     return wrapped
 
 
-def published_document_versions():
+def published_knowledge_snapshot() -> tuple[dict[str, int], frozenset[str]]:
+    """一次查询返回当前激活文档版本映射及拥有专属激活文档的角色 ID 集合。"""
     from web.models.knowledge import KnowledgeDocument
-    return {str(pk): version for pk, version in KnowledgeDocument.objects.filter(
+    versions: dict[str, int] = {}
+    char_ids: set[str] = set()
+    for pk, version, cid in KnowledgeDocument.objects.filter(
         is_active=True, status='indexed',
-    ).values_list('pk', 'version')}
+    ).values_list('pk', 'version', 'character_id'):
+        versions[str(pk)] = version
+        if cid is not None:
+            char_ids.add(str(cid))
+    return versions, frozenset(char_ids)
+
+
+def published_document_versions():
+    return published_knowledge_snapshot()[0]
+
+
+def has_character_documents(character_id) -> bool:
+    if character_id is None:
+        return False
+    _, char_ids = published_knowledge_snapshot()
+    return str(character_id) in char_ids
 
 
 def document_is_visible(doc_id, versions):

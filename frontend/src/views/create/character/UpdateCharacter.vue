@@ -58,6 +58,9 @@ const knowledgeRef = useTemplateRef('knowledge-ref')
 const personaSpecRef = useTemplateRef('persona-spec-ref')
 const errorMessage = ref('')
 const updating = ref(false)
+const summarizingPrompt = ref(false)
+const savingExamples = ref(false)
+const examplesSavedMsg = ref('')
 
 function resolveCharacterMeta() {
   return {
@@ -76,6 +79,27 @@ function applySuggestedProfile(text) {
 function applySuggestedPrompt(text) {
   if (text && personaPromptRef.value?.setPersonaPrompt) {
     personaPromptRef.value.setPersonaPrompt(text)
+  }
+}
+
+async function handleSummarizePrompt() {
+  if (personaSpecRef.value?.summarizePromptNow) {
+    await personaSpecRef.value.summarizePromptNow()
+  }
+}
+
+async function handleSaveKbExamples(text) {
+  if (!text || !knowledgeRef.value?.uploadTextDocument) return
+  savingExamples.value = true
+  examplesSavedMsg.value = ''
+  try {
+    const cleanName = (nameRef.value?.myName || character.value?.name || '角色').trim() || '角色'
+    const ok = await knowledgeRef.value.uploadTextDocument(`${cleanName}_说话示例.md`, text)
+    if (ok) {
+      examplesSavedMsg.value = `已热入库「${cleanName}_说话示例.md」，聊天时自动参考其中说话风格`
+    }
+  } finally {
+    savingExamples.value = false
   }
 }
 
@@ -106,15 +130,24 @@ async function handleUpdate() {
     }
 
     updating.value = true
+    const cleanPrompt = (personaPromptRef.value?.myPersonaPrompt || '').trim()
     const formData = new FormData()
     formData.append('character_id', characterId)
     formData.append('name', name)
     formData.append('voice_id', voice)
     formData.append('profile', profile)
-    formData.append('persona_prompt', (personaPromptRef.value?.myPersonaPrompt || '').trim())
+    formData.append('persona_prompt', cleanPrompt)
     formData.append('knowledge_scope', knowledgeRef.value?.myScope || character.value.knowledge_scope || 'hybrid_global')
     if (personaSpecRef.value) {
       formData.append('persona_spec', JSON.stringify(personaSpecRef.value.getSpecPayload()))
+      const promptChanged = cleanPrompt !== (character.value?.persona_prompt || '').trim()
+      if (
+        promptChanged &&
+        !personaSpecRef.value.isSpecModifiedFromBaseline?.() &&
+        !personaSpecRef.value.wasPromptAlreadySynced?.(cleanPrompt)
+      ) {
+        formData.append('sync_spec_from_prompt', '1')
+      }
     }
 
     if (photo !== character.value.photo) {
@@ -157,23 +190,32 @@ async function handleUpdate() {
         <Name ref="name-ref" :name="character.name" />
         <Voice ref="voice-ref" :voices="voices" :curVoiceId="curVoiceId" />
         <Profile ref="profile-ref" :profile="character.profile" />
-        <PersonaPromptField ref="persona-prompt-ref" :personaPrompt="character.persona_prompt" />
+        <PersonaPromptField
+          ref="persona-prompt-ref"
+          :personaPrompt="character.persona_prompt"
+          :summarizing="summarizingPrompt"
+          @summarize-prompt="handleSummarizePrompt"
+        />
         <PersonaSpecField
           ref="persona-spec-ref"
           :curSpec="character.persona_spec"
           :resolveMeta="resolveCharacterMeta"
           :strictPreviewOnCreate="false"
           :submitting="updating"
+          :savingExamples="savingExamples"
+          :examplesSavedMsg="examplesSavedMsg"
           @apply-suggested-profile="applySuggestedProfile"
           @apply-suggested-prompt="applySuggestedPrompt"
+          @save-kb-examples="handleSaveKbExamples"
+          @generating-change="val => (summarizingPrompt = val)"
           @confirm-submit="handleUpdate"
         />
-        <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />
         <KnowledgeBinding
           ref="knowledge-ref"
           :characterId="character.id"
           :curScope="character.knowledge_scope"
         />
+        <BackgroundImage ref="background-image-ref" :backgroundImage="character.background_image" />
 
         <p v-if="errorMessage" class="text-sm text-red-500">{{ errorMessage }}</p>
 

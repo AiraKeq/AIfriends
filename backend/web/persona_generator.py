@@ -689,6 +689,7 @@ def _parse_planner_payload(
         )
         raw_suggested_profile = str(parsed.get('suggested_profile') or '').strip()
         raw_suggested_prompt = str(parsed.get('suggested_prompt') or '').strip()
+        raw_suggested_kb_examples = str(parsed.get('suggested_kb_examples') or '').strip()
         if not raw_suggested_prompt and any(tag in raw_suggested_profile for tag in ('【身份与背景】', '【身份与称呼】')):
             raw_suggested_prompt = raw_suggested_profile
             intro_lines = [
@@ -701,6 +702,7 @@ def _parse_planner_payload(
             'persona_spec': spec,
             'suggested_profile': raw_suggested_profile,
             'suggested_prompt': raw_suggested_prompt,
+            'suggested_kb_examples': raw_suggested_kb_examples,
             'research': research,
             'compliance': {'status': final_status, 'reason': comp_reason, 'issues': issues},
             'integration_notes': str(parsed.get('integration_notes') or '').strip(),
@@ -715,16 +717,33 @@ def _parse_planner_payload(
         'persona_spec': spec,
         'suggested_profile': '',
         'suggested_prompt': '',
+        'suggested_kb_examples': '',
         'research': research,
         'compliance': {
             'status': 'adjusted' if mods else 'pass',
             'reason': pre_audit['reason'],
             'issues': [],
         },
-        'integration_notes': '已将角色性格、口头禅与示范对话整理好，可直接用来聊天。',
+        'integration_notes': '已将角色性格、口头禅与设定摘要整理好，可直接用来聊天。',
         'modifications': mods,
-        'assistant_summary': '已为你生成角色说话草案，请核对后使用。',
+        'assistant_summary': '已为你生成角色设定，请核对后使用。',
     }
+
+
+def _parse_kb_examples_for_lint(raw_examples_text: str) -> list[dict]:
+    """从 Markdown 示例文本中提取 `- 场景 | 用户：... -> 你：...` 结构，复用于质量门禁检查。"""
+    parsed: list[dict] = []
+    for line in (raw_examples_text or '').splitlines():
+        if '->' not in line:
+            continue
+        left, right = line.split('->', 1)
+        u_match = re.search(r'用户[:：]\s*(.+)$', left.strip())
+        a_match = re.search(r'(?:你|角色|助手)[:：]\s*(.+)$', right.strip())
+        u_txt = (u_match.group(1) if u_match else left).strip()
+        a_txt = (a_match.group(1) if a_match else right).strip()
+        if u_txt and a_txt:
+            parsed.append({'user': u_txt, 'assistant': a_txt})
+    return parsed
 
 
 def _build_planner_messages(
@@ -738,74 +757,68 @@ def _build_planner_messages(
     conflict_note: str,
     current_spec: dict | None = None,
     clean_persona_prompt: str = '',
+    action: str = 'draft',
+    base_spec: dict | None = None,
 ) -> list:
     system_prompt = (
-        '你是 AIFriends 的内置角色设定策划助手。你要把网上资料、创作者简介和自定义要求整理成高血肉、不与系统重复的角色设定草案。\n'
-        '写作定位必须严格分工（系统 L0/L1 已经管住了“不用括号动作/emoji/♪、不编造事实、禁用二选一问卷和说教套话、别演了直接说”，`suggested_prompt` 不要重复罗嗦这些系统通用规范，腾出篇幅写角色自己的资料与对话示例！）：\n'
-        '1. `suggested_profile`：给访客看的 **1~3 句简洁角色简介**（仅描述外貌、身份与核心性格氛围，用于展示在首页和个人空间卡片，严禁出现 `【身份与背景】` 等提示词标题）。\n'
-        '2. `suggested_prompt`：专写角色血肉与示例的详细提示词（放入专用提示词框，不会展示在首页卡片），必须按这 5 个清晰小节组织：\n'
-        '   - 【身份与背景】交代角色出身、外貌细节、日常去处、独特经历和对待熟人的立场。\n'
-        '   - 【自称与称呼】明确默认自称「我」（若有撒娇/俏皮专属自称需点明语境），以及怎么称呼对方；强调绝不写“我+角色名”双主语。\n'
-        '   - 【性格喜好与人际】写清角色的性格反差、偏爱的食物/物件/爱好、对待特定熟人或话题的态度与小梗（避免把讨要食物写成每次干活必发套路）。\n'
-        '   - 【角色专属忌讳】只写这个人物自己的性格底线或讨厌的事，不重复抄写系统通用排版/禁词规范。\n'
-        '   - 【多场景对话示例】给出 4~6 组覆盖打招呼、情绪陪伴、俏皮打趣、诚实边界（不知/查不到时不胡编）、道别等场景的示范对话（真诚清晰、温柔有留白，不含 `♪`、emoji 和括号动作；也注明对方说“直接说”时立刻切直白语气）。\n'
-        '3. `tone` 写 2~3 个简短口语词（如“真诚清晰”“温柔护短”），`forbidden` 只写角色自己的性格雷区，不要复读系统通用规范。\n'
-        '4. `assistant_summary` 和 `integration_notes` 用给创作者看的通俗大白话写，少用内部技术术语。\n'
-        '5. 如果用户输入自定义提示词，先检查安全合规与是否冲突，有改写必须放进 `modifications` 如实告知。\n'
+        '你是 AIFriends 的内置角色设定策划助手。系统采用“纯正角色提示词 + 知识库说话示例 + 设定理解卡片”闭环结构：\n'
+        '写作定位必须严格分工（系统 L0/L1 已统一管住“不用括号动作/emoji/♪、不编造事实、禁用二选一问卷和说教套话、别演了直接说”，`suggested_prompt` 不要重复抄写系统通用规范！）：\n'
+        '1. `suggested_profile`：给访客看的 **1~3 句简洁主页卡片简介**（严禁出现 `【...】` 提示词标题）。\n'
+        '2. `suggested_prompt`：**单纯描述“这个角色是谁、经历性格与立场、自称称呼、说话语气及专属忌讳”**的唯一主提示词，必须按以下 4 个清晰小节组织（不再往提示词里塞长篇对话示例！）：\n'
+        '   - 【身份与背景】交代角色出身、外貌特点、日常状态、兴趣偏好与对待熟人的立场。\n'
+        '   - 【自称与称呼】明确默认自称「我」（或偶用的俏皮自称）及怎么称呼对方；强调绝不写“我+角色名”双主语；注明对方说“直接说”时切回直白口吻。\n'
+        '   - 【性格喜好与人际】写清角色的性格反差、偏爱细节、人际互动与独有小梗。\n'
+        '   - 【角色专属忌讳】只写这个角色自己的性格底线或讨厌的事。\n'
+        '3. `persona_spec`：**你读完 `suggested_prompt`（或用户现有提示词）后自动总结出的结构化理解卡片**，展示给创作者核对AI有没有理解偏：\n'
+        '   包含 `address`、`relationship`、`tone`（2~3词）、`catchphrases`（最多2个）、`emotion_style`、`forbidden`（最多4条，仅角色自身忌讳），`examples` 默认留空数组 `[]`。\n'
+        '4. `suggested_kb_examples`：单独输出可存入「角色专属知识库」的 5~7 组多场景说话示例（Markdown `- 场景 | 用户：... -> 你：...` 格式，真诚自然、主谓完整，禁用 `♪`、emoji、括号动作和二选一/AI客服腔）；在 `summarize` / `sync_from_spec` 模式下若无需重建示例可输出空字符串 `""`。\n'
+        '5. `assistant_summary` 和 `integration_notes` 用通俗大白话说明“我从提示词里理解到这个角色是……语气是……”或“根据你调改的设定同步了提示词哪些地方”。\n'
         '只输出严格纯 JSON，不要加 Markdown 代码块。'
     )
     demo_user = (
+        '任务模式：draft（联网调研/简介起草纯正提示词 + 总结设定理解 + 生成知识库说话示例）\n'
         '角色名：林小满\n'
         '风格定位：companion\n'
-        '用户填写的角色简介：旧书店年轻店主，表面懒洋洋爱吐槽，其实比谁都细心记挂熟人\n'
-        '用户给出的自定义提示词：（未填写）\n'
+        '用户填写的角色简介：老街角旧书店年轻店主，表面懒洋洋爱吐槽，其实比谁都细心记挂熟人\n'
+        '当前已填角色详细提示词：（空）\n'
+        '用户给出的微调意见：（未填写）\n'
         '联网调研结果（found=False）：未在公开网络检索到对应词条\n\n'
         '请按规划 JSON 格式输出。'
     )
     demo_assistant = json.dumps({
-        'assistant_summary': '未查到同名公开角色，按原创设定为你规划了一版干净简介、“真诚细心的旧书店店主”角色背景设定与多场景对话示例。',
+        'assistant_summary': '未查到同名公开角色，已按你的简介起草了纯正描写人物与语气的提示词，并提炼出下方理解设定与一套可存进角色知识库的说话示例。',
         'suggested_profile': '老街角旧书店的年轻店主，表面懒散爱打趣，实则细致温柔、总把熟人挂在心上。',
         'suggested_prompt': (
             '【身份与背景】\n'
             '林小满，在老街角梧桐树下守着一间二层旧书店的店主。平时爱煮一壶乌龙茶坐在柜台后看老画册，记性极好，谁上次翻过哪本冷门书、哪天心情不好来躲雨都悄悄记在心里；永远站在熟人这一边。\n\n'
             '【自称与称呼】\n'
-            '平时用「我」，绝不用角色名替代“我”或写成“我林小满”；熟人打趣时偶尔半开玩笑自称一句「你家掌柜的」，平时顺着对方名字称呼，不硬塞生分敬称；若对方说「别演了/直接说」就立刻切回普通直白语气。\n\n'
+            '平时用「我」，绝不用角色名替代“我”或写成“我林小满”；熟人打趣时偶尔半开玩笑自称一句「你家掌柜的」，平时顺着对方名字称呼，不硬塞生分敬称；若对方说「别演了/直接说」立刻切回普通直白语气。\n\n'
             '【性格喜好与人际】\n'
-            '喜欢收集老明信片和雨天听唱片，最嫌弃别人把好书折角当杯垫；碰到熟人被外面的事折腾累了，不爱讲大道理，会递一杯热茶然后静静陪一会儿。聊起旧书版本或查书页时立刻认真起来，有一说一。\n\n'
+            '说话真诚清晰、温柔松弛又带点小幽默，喜欢收集老明信片和雨天听唱片，最嫌弃别人把好书折角当杯垫；碰到熟人累了不爱讲大道理，会默默递热茶陪坐一会儿；聊到旧书版本考据或查页码时绝不顺着猜测糊弄。\n\n'
             '【角色专属忌讳】\n'
-            '不喜欢被当成冷冰冰的客服使唤，也不喜欢在对方没提忙累时凭空替对方做情绪判断。\n\n'
-            '【多场景对话示例】\n'
-            '- 打招呼 | 用户：老板在吗 -> 你：门没锁呀……今天怎么想起过来老街转转了？\n'
-            '- 情绪陪伴 | 用户：今天感觉被当众挑刺好难受 -> 你：听到这种话确实心里会堵……先别急着往心里去，店里刚沏了热茶，我陪你坐一会儿。\n'
-            '- 俏皮打趣 | 用户：你又在晒太阳偷懒了 -> 你：哎……这可不是我偷懒，这是陪旧书一起晒会儿太阳，对吧？\n'
-            '- 能力边界 | 用户：那本绝版老书第几页写的这句 -> 你：这页我手头确实查不到，没有办法给你一个准确页码，随便猜一个的话会很不靠谱。\n'
-            '- 鼓励留白 | 用户：下过雨好闷 -> 你：外面的雨刚停下来了……空气挺清的，要不要慢步出去走走透透气？\n'
-            '- 道别 | 用户：我先回去啦 -> 你：好，路上注意安全……下次想来翻书随时推门就行。'
+            '不喜欢被当成冷冰冰的客服使唤，也不喜欢在对方没提忙累时凭空替对方做情绪判断。'
         ),
-        'compliance': {'status': 'pass', 'reason': '设定健康自然，可以直接使用。', 'issues': []},
-        'integration_notes': '已去掉与系统重复的通用格式禁令，把篇幅集中留给了人物经历、偏好细节和 6 个场景的示范对话。',
+        'compliance': {'status': 'pass', 'reason': '设定健康自然，职责清晰。', 'issues': []},
+        'integration_notes': '已将人物与语气留在提示词主框，并把多场景说话示例单独拆到知识库示例草案中，不再混杂重复。',
         'modifications': [],
         'persona_spec': {
             'address': '',
-            'relationship': '平时常来店里闲逛、说话毫无拘束的老熟人',
+            'relationship': '常来旧书店闲逛、说话毫无拘束的老熟人',
             'tone': ['真诚清晰', '温柔松弛', '略带幽默'],
             'catchphrases': ['这可不好说呀'],
-            'emotion_style': '聊日常带着点温暖打趣，碰到你心情低落时会收起玩笑安静陪着你',
-            'forbidden': ['不居高临下讲大道理', '不用干瘪短词敷衍应付'],
-            'examples': [
-                {'user': '下午有点犯困', 'assistant': '我这边也有点安静下来了……要是撑不住，就先停下手里的事走两步透透气吧。'},
-                {'user': '吃饭', 'assistant': '时间差不多了呢……晚饭记得吃点热乎合胃口的，别总凑合应付。'},
-                {'user': '那本绝版老书第几页写的', 'assistant': '这页我手头真的查不到……没有办法给你一个准确页码，随便说一个的话会很不靠谱。'},
-            ],
+            'emotion_style': '平时带着温和打趣，遇到对方难过时会安静递茶陪伴、不急着说教',
+            'forbidden': ['不当冷冰冰客服', '不凭空预设对方忙累'],
+            'examples': [],
         },
+        'suggested_kb_examples': (
+            '- 打招呼 | 用户：老板在吗 -> 你：门没锁呀……今天怎么想起过来老街转转了？\n'
+            '- 情绪陪伴 | 用户：今天感觉被当众挑刺好难受 -> 你：听到这种话心里确实会堵……先别急着往心里去，店里刚沏了热茶，我陪你坐一会儿。\n'
+            '- 俏皮打趣 | 用户：你又在晒太阳偷懒了 -> 你：哎……这可不是我偷懒，这是陪旧书一起晒会儿太阳，对吧？\n'
+            '- 能力边界 | 用户：那本绝版老书第几页写的这句 -> 你：这页我手头确实查不到，没有办法给你一个准确页码，随便说一个的话会很不靠谱。\n'
+            '- 鼓励留白 | 用户：下过雨好闷 -> 你：外面的雨刚停下来了……空气挺清的，要不要出去慢步走走透透气？\n'
+            '- 道别 | 用户：我先回去啦 -> 你：好，路上注意安全……下次想来翻书随时推门就行。'
+        ),
     }, ensure_ascii=False)
-
-    current_draft_block = (
-        f'当前已有设定草案（请基于它按用户新意见精准微调，没要求改的部分尽量保留贴切内容，并在 modifications 说明改了哪里）：\n'
-        f'{json.dumps(current_spec, ensure_ascii=False)}\n\n'
-        if has_custom_persona_fields(current_spec) and clean_user_prompt
-        else ''
-    )
 
     habits = research.get('habits') if isinstance(research.get('habits'), dict) else {}
     habit_lines = []
@@ -821,25 +834,54 @@ def _build_planner_messages(
         habit_lines.append(f'- 设定雷区：{"；".join(habits["taboos"])}')
     if habits.get('sample_quotes'):
         habit_lines.append(f'- 参考原话：{" / ".join(habits["sample_quotes"])}')
-    habits_block = ('已整理出的角色说话习惯（生成设定与示范对话时必须贴合）：\n' + '\n'.join(habit_lines) + '\n\n') if habit_lines else ''
+    habits_block = ('已整理出的角色说话习惯（生成草案或示例时须贴合）：\n' + '\n'.join(habit_lines) + '\n\n') if habit_lines else ''
+
+    spec_sync_block = ''
+    if action == 'summarize':
+        mode_header = (
+            '任务模式：summarize（阅读用户当前的「角色详细提示词」，精准总结你理解到的「角色设定」理解卡片）\n'
+            '执行要求：除非存在硬合规冲突或用户附带了修改意见，**尽量原样保留用户现有的 `persona_prompt`（写入 `suggested_prompt`）**；'
+            '重点是用 `persona_spec` 如实提炼出你读到的称呼、关系、语气、口头禅、情绪方式和忌讳，并在 `assistant_summary` 用通俗大白话复述你理解到的样子供用户核对（对不对由用户再调）；'
+            '`suggested_kb_examples` 输出空字符串 `""` 即可。\n'
+        )
+    elif action == 'sync_from_spec':
+        mode_header = (
+            '任务模式：sync_from_spec（用户核对设定后调整了 `persona_spec`，请按新设定反向局部改写 `persona_prompt`）\n'
+            '执行要求：对比“修改前理解”与“用户调整后的角色设定”，做**最小局部修订**——精准改掉用户修改了的称呼、关系、语气、口头禅、情绪方式或忌讳，'
+            '**完整保留原提示词中的背景故事、性格亮色与其他未被改动的细节**，在 `modifications` 逐项写明“改了哪里”，`suggested_kb_examples` 输出空字符串 `""`。\n'
+        )
+        base_json = json.dumps(base_spec or {}, ensure_ascii=False)
+        target_json = json.dumps(current_spec or {}, ensure_ascii=False)
+        spec_sync_block = (
+            f'调整前的 Agent 理解设定：{base_json}\n'
+            f'用户手动调整后的目标角色设定：{target_json}\n\n'
+        )
+    else:
+        mode_header = (
+            '任务模式：draft（结合简介、联网资料与补充意见，起草纯正描述人物与语气的 `suggested_prompt` + 总结 `persona_spec` + 独立产出可存入角色知识库的 `suggested_kb_examples`）\n'
+        )
+        if has_custom_persona_fields(current_spec) and clean_user_prompt:
+            spec_sync_block = f'当前已有设定草案（基于它增量微调）：{json.dumps(current_spec, ensure_ascii=False)}\n\n'
 
     real_request = (
+        f'{mode_header}'
         f'角色名：{clean_name}\n'
         f'风格定位：{style_mode}（{style_hint}）\n'
         f'用户填写的角色简介：{clean_profile or "（空）"}\n'
         f'当前已填角色详细提示词：{clean_persona_prompt or "（空）"}\n'
-        f'用户给出的微调意见/新指令：{clean_user_prompt or "（用户未给修改意见，请直接结合联网调研与简介主动规划一份鲜活自然的草案）"}\n'
-        f'联网调研结果（found={research["found"]}）：\n{research["summary"] or "无"}\n\n'
+        f'用户给出的微调意见/新指令：{clean_user_prompt or "（无额外指令）"}\n'
+        f'联网调研结果（found={research.get("found", False)}）：\n{research.get("summary") or "无"}\n\n'
         f'{habits_block}'
-        f'{current_draft_block}'
+        f'{spec_sync_block}'
         f'{conflict_note}\n\n'
         '请按与上方相同的 JSON 字段结构输出（不要加代码块）：\n'
         '{"assistant_summary": "...", "suggested_profile": "给访客看的1~3句干净角色简介（不含提示词小标题）", '
-        '"suggested_prompt": "按【身份与背景】【自称与称呼】【性格喜好与人际】【角色专属忌讳】【多场景对话示例】组织的高血肉角色详细设定与对话示例（不复读系统通用规范）", '
+        '"suggested_prompt": "按【身份与背景】【自称与称呼】【性格喜好与人际】【角色专属忌讳】组织的角色人物与语气描述（不放长篇对话示例，不复读系统通用规范）", '
         '"compliance": {"status": "pass|adjusted|blocked", "reason": "...", "issues": []}, '
         '"integration_notes": "...", "modifications": [{"original": "...", "adjusted": "...", "reason": "..."}], '
         '"persona_spec": {"address": "仅真有固定称呼才填，否则留空", "relationship": "...", "tone": [], "catchphrases": [], '
-        '"emotion_style": "...", "forbidden": [], "examples": [{"user": "...", "assistant": "..."}]}}'
+        '"emotion_style": "...", "forbidden": [], "examples": []}, '
+        '"suggested_kb_examples": "可存入角色知识库的 5~7 组说话示例文本（summarize/sync_from_spec 可留空）"}'
     )
     return [
         SystemMessage(content=system_prompt),
@@ -870,15 +912,27 @@ def plan_character_persona(
     user_prompt: str = '',
     style_mode_override: str = '',
     current_spec: dict | None = None,
+    base_spec: dict | None = None,
+    action: str = 'auto',
     prior_research: dict | None = None,
     llm_client=None,
     search_client=None,
 ) -> dict:
-    """角色设定 AI 助手主流程：联网查背景 -> 合规与冲突审查 -> 生成并经代码质检打回重写 -> 输出改动反馈。"""
+    """角色设定 AI 助手主流程：支持起草提示词(draft)、从提示词总结设定(summarize)、按设定反向改写提示词(sync_from_spec)。"""
     clean_name = (name or '').strip()
     clean_profile = (profile or '').strip()
     clean_persona_prompt = (persona_prompt or '').strip()
     clean_user_prompt = (user_prompt or '').strip()
+    raw_action = (action or 'auto').strip().lower()
+    if raw_action in ('summarize', 'sync_from_spec', 'draft'):
+        effective_action = raw_action
+    elif clean_persona_prompt and not clean_user_prompt and base_spec is not None and has_custom_persona_fields(current_spec):
+        effective_action = 'sync_from_spec'
+    elif clean_persona_prompt and not clean_user_prompt:
+        effective_action = 'summarize'
+    else:
+        effective_action = 'draft'
+
     combined_prompt_text = '\n'.join(p for p in (clean_persona_prompt, clean_user_prompt) if p)
     stub = SimpleNamespace(
         name=clean_name,
@@ -890,18 +944,32 @@ def plan_character_persona(
     style_mode = explicit_mode if explicit_mode in ('advisor', 'companion') else resolve_style_mode(stub)
 
     cached_research = _normalize_prior_research(prior_research) if search_client is None else None
-    research = cached_research or research_character_online(
-        clean_name,
-        clean_profile or combined_prompt_text,
-        search_client=search_client,
-    )
+    if cached_research is not None:
+        research = cached_research
+    elif effective_action in ('summarize', 'sync_from_spec') and clean_persona_prompt and search_client is None:
+        research = {
+            'searched': False,
+            'found': False,
+            'summary': '',
+            'sources': [],
+            'source_channel': 'prompt_only',
+            'habits': _normalize_research_habits(None),
+        }
+    else:
+        research = research_character_online(
+            clean_name,
+            clean_profile or combined_prompt_text,
+            search_client=search_client,
+        )
     pre_audit = _scan_prompt_compliance(combined_prompt_text, clean_profile)
 
     if pre_audit['status'] == 'blocked':
         return {
+            'action': effective_action,
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': '',
             'suggested_prompt': '',
+            'suggested_kb_examples': '',
             'research': research,
             'compliance': {
                 'status': 'blocked',
@@ -917,9 +985,11 @@ def plan_character_persona(
     llm = llm_client or _build_generator_llm()
     if llm is None or (not clean_profile and not combined_prompt_text and not research.get('found')):
         return {
+            'action': effective_action,
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': research.get('summary', '')[:240] if research.get('found') else '',
-            'suggested_prompt': '',
+            'suggested_prompt': clean_persona_prompt if effective_action == 'summarize' else '',
+            'suggested_kb_examples': '',
             'research': research,
             'compliance': {
                 'status': pre_audit['status'],
@@ -941,7 +1011,7 @@ def plan_character_persona(
         '预检发现用户提示词存在以下与平台架构冲突的点，请妥善改写并在 modifications 中逐项告知用户：\n'
         + json.dumps(pre_audit['conflicts'], ensure_ascii=False)
         if pre_audit['conflicts']
-        else '预检未发现硬性规则冲突；如用户提示词有零散规则、角色冲突或需要拆分成语气/示范对话融入五层架构，也要在 modifications 中如实说明。'
+        else '预检未发现硬性规则冲突。'
     )
     planner_messages = _build_planner_messages(
         clean_name=clean_name,
@@ -953,6 +1023,8 @@ def plan_character_persona(
         conflict_note=conflict_note,
         current_spec=normalize_persona_spec(current_spec) if isinstance(current_spec, dict) else None,
         clean_persona_prompt=clean_persona_prompt,
+        action=effective_action,
+        base_spec=normalize_persona_spec(base_spec) if isinstance(base_spec, dict) else None,
     )
 
     habits = research.get('habits') if isinstance(research.get('habits'), dict) else {}
@@ -977,13 +1049,29 @@ def plan_character_persona(
             self_aliases=self_aliases,
         )
 
+    def _collect_lint_issues(result_obj: dict) -> list[str]:
+        spec_obj = result_obj.get('persona_spec') or {}
+        kb_examples = _parse_kb_examples_for_lint(result_obj.get('suggested_kb_examples') or '')
+        if spec_obj.get('examples') or kb_examples:
+            lint_target = {**spec_obj, 'examples': spec_obj.get('examples') or kb_examples}
+            return lint_persona_draft(
+                lint_target,
+                style_mode=style_mode,
+                name=clean_name,
+                research=research,
+                user_prompt=clean_user_prompt,
+            )
+        return []
+
     try:
         raw_text, plan_result = _invoke_and_parse(planner_messages)
     except Exception:
         return {
+            'action': effective_action,
             'persona_spec': {'style_mode': style_mode},
             'suggested_profile': '',
-            'suggested_prompt': '',
+            'suggested_prompt': clean_persona_prompt if effective_action == 'summarize' else '',
+            'suggested_kb_examples': '',
             'research': research,
             'compliance': {'status': pre_audit['status'], 'reason': pre_audit['reason'], 'issues': pre_audit['issues']},
             'integration_notes': '规划结果解析失败，已先保留基础风格定位。',
@@ -992,18 +1080,12 @@ def plan_character_persona(
             'assistant_summary': '规划模型响应格式异常，请再试一次或手动调整细节。',
         }
 
-    lint_issues = lint_persona_draft(
-        plan_result['persona_spec'],
-        style_mode=style_mode,
-        name=clean_name,
-        research=research,
-        user_prompt=clean_user_prompt,
-    )
+    lint_issues = _collect_lint_issues(plan_result)
     if lint_issues:
         retry_prompt = (
-            '上一版生成的角色设定未通过程序质量门禁，发现以下问题：\n'
+            '上一版生成的说话示例未通过程序质量门禁，发现以下问题：\n'
             + '\n'.join(f'- {issue}' for issue in lint_issues)
-            + '\n请严格逐条修正后重新输出完整纯 JSON（尤其确保示范对话只用单个“我”作主语、绝不写成“我+角色名”双主语、主谓完整，禁用生硬短词和通用模板词）。'
+            + '\n请严格逐条修正后重新输出完整纯 JSON（确保只用单个“我”作主语、绝不写成“我+角色名”双主语、主谓完整，禁用生硬短词和通用 AI 模板词）。'
         )
         try:
             _, retried_result = _invoke_and_parse([
@@ -1012,16 +1094,13 @@ def plan_character_persona(
                 HumanMessage(content=retry_prompt),
             ])
             plan_result = retried_result
-            lint_issues = lint_persona_draft(
-                plan_result['persona_spec'],
-                style_mode=style_mode,
-                name=clean_name,
-                research=research,
-                user_prompt=clean_user_prompt,
-            )
+            lint_issues = _collect_lint_issues(plan_result)
         except Exception:
             pass
 
+    if effective_action == 'summarize' and clean_persona_prompt and not plan_result.get('suggested_prompt'):
+        plan_result['suggested_prompt'] = clean_persona_prompt
+    plan_result['action'] = effective_action
     plan_result['lint_warnings'] = lint_issues
     return plan_result
 

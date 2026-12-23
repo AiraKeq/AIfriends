@@ -200,7 +200,12 @@ def parse_submitted_persona_spec(raw_value) -> tuple[dict | None, bool]:
 
 
 def persona_block(character) -> str:
-    """L2：结构化人设与角色详细提示词；明确优先级并保留空行分隔，避免与系统 L0/L1 重复打架。"""
+    """L2：单一来源角色人格注入。
+
+    新版规范下，角色提示词（persona_prompt）负责完整描述角色是谁与语气风格，
+    persona_spec 则是 Agent 对提示词的结构化总结与调节句柄——两者不再在系统提示词中重复注入；
+    仅当旧角色尚未填写 persona_prompt 时，才兼容回落拼接 persona_spec 文本。
+    """
     spec = normalize_persona_spec(getattr(character, 'persona_spec', None), character)
     lines = ['【角色人格】', f'你的名字是{character.name}。']
 
@@ -210,11 +215,8 @@ def persona_block(character) -> str:
 
     persona_prompt = (getattr(character, 'persona_prompt', '') or '').strip()
     if persona_prompt:
-        lines.append(f'\n详细提示词与角色资料：\n{persona_prompt}\n')
-
-    has_spec_details = has_custom_persona_fields(spec)
-    if persona_prompt and has_spec_details:
-        lines.append('以下结构化设定作为快捷锚点与语气示例；若细节和上方详细提示词有差异，以核心契约/全局安全规范为底线，人物性格与说话细节以详细提示词和示例为准。')
+        lines.append(f'\n详细提示词与角色资料：\n{persona_prompt}')
+        return '\n'.join(lines)
 
     if spec['address']:
         lines.append(f'称呼：你平时称呼对方为「{spec["address"]}」。')

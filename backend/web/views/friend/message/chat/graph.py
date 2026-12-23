@@ -31,8 +31,13 @@ from web.chat_safety import (
     pick_refusal_text,
 )
 from web.documents.utils.custom_embeddings import CustomEmbeddings
-from web.documents.utils.publication import published_document_versions
-from web.documents.utils.retriever import TABLE_NAME, get_cached_knowledge_stores, hybrid_retrieve
+from web.documents.utils.publication import published_document_versions, published_knowledge_snapshot
+from web.documents.utils.retriever import (
+    TABLE_NAME,
+    get_cached_knowledge_stores,
+    hybrid_retrieve,
+    retrieve_character_style_examples,
+)
 from web.models.friend import Friend
 from web.persona import build_system_prompt as build_layered_prompt
 from web.views.friend.message.chat.grounding import with_grounding_rules
@@ -208,6 +213,36 @@ class ChatGraph:
             chat_openai_cls=ChatOpenAI,
         )
 
+        def _prefetch_character_examples(state: AgentState, query_text: str) -> list[dict]:
+            _f_obj, char_obj, style_mode = resolve_state_context(state)
+            if style_mode != 'companion' or char_obj is None:
+                return []
+            kb_scope = (state.get('kb_scope') or getattr(char_obj, 'knowledge_scope', None) or 'hybrid_global').strip()
+            if kb_scope == 'global_only':
+                return []
+            try:
+                published_versions, char_ids = published_knowledge_snapshot()
+                if str(char_obj.id) not in char_ids:
+                    return []
+                db, vector_db = get_cached_knowledge_stores(
+                    DOCS_DIR / 'lancedb_storage',
+                    TABLE_NAME,
+                    lancedb.connect,
+                    CustomEmbeddings,
+                    LanceDB,
+                )
+                return retrieve_character_style_examples(
+                    query_text,
+                    vector_db,
+                    db=db,
+                    character_id=char_obj.id,
+                    published_versions=published_versions,
+                    k=2,
+                    max_distance=1.15,
+                )
+            except Exception:
+                return []
+
         def inference_view(
             state: AgentState,
             messages=None,
@@ -226,6 +261,7 @@ class ChatGraph:
                 schema_reserve=schema_reserve,
                 build_layered_prompt_fn=lambda friend_obj, **kw: build_layered_prompt(friend_obj, **kw),
                 with_grounding_rules_fn=lambda msgs: with_grounding_rules(msgs),
+                prefetch_style_examples_fn=_prefetch_character_examples,
                 max_turns=CHAT_HISTORY_WINDOW_TURNS,
                 token_budget=CHAT_INPUT_TOKEN_BUDGET,
             )

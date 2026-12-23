@@ -5,6 +5,7 @@ import re
 import threading
 from dataclasses import dataclass
 
+import numpy as np
 from langchain_core.documents import Document
 
 TABLE_NAME = 'my_knowledge_base'
@@ -34,6 +35,9 @@ _ASCII_STOPWORDS = frozenset({'a', 'an', 'the', 'is', 'are', 'to', 'of', 'in', '
 
 _INDEX_CACHE_LOCK = threading.Lock()
 _INDEX_CACHE: dict[tuple, 'BM25Index'] = {}
+_HOT_VECTOR_CACHE_LOCK = threading.Lock()
+_HOT_VECTOR_CACHE: dict[tuple, 'HotVectorTable'] = {}
+_HOT_VECTOR_MAX_ROWS = 8000
 _STORE_CACHE_LOCK = threading.Lock()
 _STORE_CACHE: dict[tuple, tuple] = {}
 
@@ -253,8 +257,132 @@ def get_cached_knowledge_stores(
 
 def clear_retrieval_caches():
     clear_bm25_cache()
+    with _HOT_VECTOR_CACHE_LOCK:
+        _HOT_VECTOR_CACHE.clear()
     with _STORE_CACHE_LOCK:
         _STORE_CACHE.clear()
+
+
+class HotVectorTable:
+    """将中小规模 LanceDB 分片向量矩阵与元数据常驻内存，用精确平方 L2 点积替代每轮扫盘检索。"""
+
+    def __init__(self, records: tuple[ChunkRecord, ...], vectors: np.ndarray):
+        self.records = records
+        self.vectors = vectors
+        self.norms_sq = np.sum(vectors * vectors, axis=1) if len(records) and vectors.ndim == 2 else np.empty((0,), dtype=np.float32)
+
+    def search(
+        self,
+        query_vec,
+        fetch_k: int,
+        scopes_set: set[str] | None,
+        published_versions=None,
+    ) -> list[tuple[Document, float]]:
+        if not self.records or self.vectors.size == 0:
+            return []
+        from web.documents.utils.publication import document_is_visible
+        idxs = [
+            i for i, rec in enumerate(self.records)
+            if (not scopes_set or rec.character_id in scopes_set)
+            and document_is_visible(rec.doc_id, published_versions)
+        ]
+        if not idxs:
+            return []
+        q = np.asarray(query_vec, dtype=np.float32)
+        if self.vectors.shape[1] != q.shape[0]:
+            return []
+        idx_arr = np.asarray(idxs, dtype=np.int64)
+        sub_vecs = self.vectors[idx_arr]
+        sub_norms = self.norms_sq[idx_arr]
+        q_norm_sq = float(np.dot(q, q))
+        dists = np.maximum(0.0, sub_norms + q_norm_sq - 2.0 * (sub_vecs @ q))
+        top_n = min(max(1, fetch_k), len(idxs))
+        if len(idxs) > top_n:
+            part = np.argpartition(dists, top_n - 1)[:top_n]
+            order = part[np.argsort(dists[part])]
+        else:
+            order = np.argsort(dists)
+        out: list[tuple[Document, float]] = []
+        for pos in order:
+            rec = self.records[int(idx_arr[pos])]
+            out.append((
+                Document(
+                    page_content=rec.content,
+                    metadata={
+                        'source': rec.source,
+                        'section': rec.section,
+                        'character_id': rec.character_id,
+                        'doc_id': rec.doc_id,
+                        'chunk_id': rec.chunk_id,
+                    },
+                ),
+                float(dists[pos]),
+            ))
+        return out
+
+
+def _get_hot_vector_table(vector_db) -> HotVectorTable | None:
+    """获取或构建当前 LanceDB 表对应的内存热索引（表行超限或 mock 对象时自动回退 None）。"""
+    table = getattr(vector_db, '_table', None)
+    if table is None and hasattr(vector_db, 'get_table'):
+        try:
+            table = vector_db.get_table()
+        except Exception:
+            table = None
+    if table is None or not hasattr(table, 'to_arrow') or not hasattr(table, 'count_rows'):
+        return None
+    try:
+        if hasattr(table, 'checkout_latest'):
+            table.checkout_latest()
+        row_count = table.count_rows()
+        if not isinstance(row_count, int) or row_count > _HOT_VECTOR_MAX_ROWS:
+            return None
+        version = getattr(table, 'version', None)
+        if callable(version):
+            version = version()
+        conn = getattr(vector_db, '_connection', None)
+        tbl_name = str(getattr(vector_db, '_table_name', '') or TABLE_NAME)
+        uri = str(getattr(conn, 'uri', '') or id(table))
+        cache_key = (uri, tbl_name, row_count, version)
+        with _HOT_VECTOR_CACHE_LOCK:
+            cached = _HOT_VECTOR_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+        arrow_tbl = table.to_arrow()
+        cols = set(arrow_tbl.column_names)
+        if 'vector' not in cols:
+            return None
+        select_cols = [c for c in ('id', 'text', 'metadata', 'vector') if c in cols]
+        rows = arrow_tbl.select(select_cols).to_pylist()
+        records: list[ChunkRecord] = []
+        vecs: list = []
+        for row in rows:
+            content = (row.get('text') or '').strip()
+            vec = row.get('vector')
+            if not content or vec is None:
+                continue
+            meta = row.get('metadata') or {}
+            if not isinstance(meta, dict):
+                meta = {}
+            records.append(ChunkRecord(
+                content=content,
+                source=meta.get('source') or '（条目未标注来源）',
+                section=meta.get('section') or '',
+                character_id=str(meta.get('character_id') or 'global'),
+                doc_id=str(meta.get('doc_id') or ''),
+                chunk_id=str(meta.get('chunk_id') or row.get('id') or ''),
+            ))
+            vecs.append(vec)
+        vec_mat = np.asarray(vecs, dtype=np.float32) if vecs else np.empty((0, 0), dtype=np.float32)
+        hot = HotVectorTable(tuple(records), vec_mat)
+        with _HOT_VECTOR_CACHE_LOCK:
+            stale = [k for k in _HOT_VECTOR_CACHE if k[:2] == cache_key[:2] and k != cache_key]
+            for s in stale:
+                _HOT_VECTOR_CACHE.pop(s, None)
+            _HOT_VECTOR_CACHE[cache_key] = hot
+        return hot
+    except Exception:
+        return None
 
 
 def _count_ascii_identifier_matches(matched_tokens: list[str] | set[str]) -> int:
@@ -391,8 +519,19 @@ def _sql_quote(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def _search_vector_candidates(vector_db, query: str, fetch_k: int, scopes_set: set[str] | None, published_versions=None):
+def _search_vector_candidates(
+    vector_db,
+    query: str,
+    fetch_k: int,
+    scopes_set: set[str] | None,
+    published_versions=None,
+    *,
+    query_vec=None,
+    hot_table: HotVectorTable | None = None,
+):
     from web.documents.utils.publication import document_is_visible
+    if hot_table is not None and query_vec is not None:
+        return hot_table.search(query_vec, fetch_k, scopes_set, published_versions)
     if (scopes_set or published_versions is not None) and hasattr(vector_db, '_embedding'):
         table = getattr(vector_db, '_table', None)
         if table is None and hasattr(vector_db, 'get_table'):
@@ -408,7 +547,7 @@ def _search_vector_candidates(vector_db, query: str, fetch_k: int, scopes_set: s
                 has_char_field = False
             if has_char_field:
                 try:
-                    vec = vector_db._embedding.embed_query(query)
+                    vec = query_vec if query_vec is not None else vector_db._embedding.embed_query(query)
                     clauses = []
                     if scopes_set:
                         in_list = ', '.join(_sql_quote(s) for s in sorted(scopes_set))
@@ -480,10 +619,23 @@ def hybrid_retrieve(
     candidates: dict[tuple[str, str, str, str, str], dict] = {}
 
     if mode in ('hybrid', 'vector') and vector_db is not None:
-        vec_results = _search_vector_candidates(vector_db, query, vec_fetch_k, scopes_set, published_versions)
+        hot_table = _get_hot_vector_table(vector_db)
+        shared_query_vec = None
+        if hasattr(vector_db, '_embedding') and hasattr(vector_db._embedding, 'embed_query'):
+            if hot_table is not None or (
+                preferred_scope is not None and scopes_set and str(preferred_scope) in scopes_set
+            ):
+                shared_query_vec = vector_db._embedding.embed_query(query)
+        vec_results = _search_vector_candidates(
+            vector_db, query, vec_fetch_k, scopes_set, published_versions,
+            query_vec=shared_query_vec, hot_table=hot_table,
+        )
         if preferred_scope is not None and scopes_set and str(preferred_scope) in scopes_set:
-            # 各自召回，防止全局资料占满候选集后角色资料根本没进入优先级排序。
-            vec_results += _search_vector_candidates(vector_db, query, vec_fetch_k, {str(preferred_scope)}, published_versions)
+            # 各自召回，防止全局资料占满候选集后角色资料根本没进入优先级排序；复用同次向量与热索引。
+            vec_results += _search_vector_candidates(
+                vector_db, query, vec_fetch_k, {str(preferred_scope)}, published_versions,
+                query_vec=shared_query_vec, hot_table=hot_table,
+            )
         for rank, (doc, score) in enumerate(vec_results, start=1):
             if score is None:
                 continue
@@ -529,8 +681,16 @@ def hybrid_retrieve(
             bm25_fetch = fetch_k * 3 if (bm25_index is not None and scopes_set) else fetch_k
             bm25_results = idx.search(query, k=bm25_fetch)
             if preferred_scope is not None:
-                preferred_index = BM25Index([r for r in idx.records if r.character_id == str(preferred_scope)])
-                bm25_results = preferred_index.search(query, k=fetch_k) + bm25_results
+                if bm25_index is None:
+                    preferred_index = get_bm25_index(
+                        db,
+                        allowed_scopes=(str(preferred_scope),),
+                        published_versions=published_versions,
+                    )
+                else:
+                    preferred_index = BM25Index([r for r in idx.records if r.character_id == str(preferred_scope)])
+                if preferred_index is not None:
+                    bm25_results = preferred_index.search(query, k=fetch_k) + bm25_results
             scoped_rank = 0
             for rec, bm25_val, matched in bm25_results:
                 if scopes_set and rec.character_id not in scopes_set:
@@ -623,3 +783,56 @@ def hybrid_retrieve(
     for i, item in enumerate(results, start=1):
         item['index'] = i
     return results
+
+
+def retrieve_character_style_examples(
+    query: str,
+    vector_db,
+    db=None,
+    *,
+    character_id,
+    published_versions: dict[str, int] | None = None,
+    k: int = 2,
+    max_distance: float = 1.15,
+) -> list[dict]:
+    """日常闲聊极速检索当前角色的专属说话示例/风格档案（仅查角色单作用域，跳过全局与二次查询）。"""
+    clean_query = (query or '').strip()
+    if not clean_query or character_id is None or vector_db is None:
+        return []
+    cid = str(character_id).strip()
+    if not cid:
+        return []
+
+    hot_table = _get_hot_vector_table(vector_db)
+    query_vec = None
+    if hot_table is not None and hasattr(vector_db, '_embedding') and hasattr(vector_db._embedding, 'embed_query'):
+        query_vec = vector_db._embedding.embed_query(clean_query)
+    raw = _search_vector_candidates(
+        vector_db,
+        clean_query,
+        max(k * 3, 6),
+        {cid},
+        published_versions,
+        query_vec=query_vec,
+        hot_table=hot_table,
+    )
+    examples: list[dict] = []
+    seen_contents: set[str] = set()
+    for doc, score in raw:
+        if score is None or float(score) > max_distance:
+            continue
+        content = (getattr(doc, 'page_content', '') or '').strip()
+        if not content or content in seen_contents:
+            continue
+        seen_contents.add(content)
+        meta = getattr(doc, 'metadata', None) or {}
+        examples.append({
+            'source': meta.get('source') or '角色专属档案',
+            'section': meta.get('section') or '',
+            'character_id': str(meta.get('character_id') or cid),
+            'content': content,
+            'distance': round(float(score), 4),
+        })
+        if len(examples) >= k:
+            break
+    return examples
