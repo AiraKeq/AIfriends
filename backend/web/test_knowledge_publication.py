@@ -139,3 +139,42 @@ class AtomicIndexWriteTests(SimpleTestCase):
                 self.module.insert_documents()
         self.assertEqual(events, ['embed', 'commit'])
         db.drop_table.assert_not_called()
+
+
+class KnowledgePreviewReadOnlyTests(TestCase):
+    def test_owner_can_read_only_preview_uploaded_text_document_and_outsider_blocked(self):
+        from django.core.files.base import ContentFile
+
+        owner_user = User.objects.create_user(username='kb_preview_owner', password='pw')
+        owner_profile = UserProfile.objects.create(user=owner_user)
+        outsider_user = User.objects.create_user(username='kb_preview_outsider', password='pw')
+        UserProfile.objects.create(user=outsider_user)
+
+        with tempfile.TemporaryDirectory() as media_tmp, self.settings(MEDIA_ROOT=media_tmp):
+            doc = KnowledgeDocument.objects.create(
+                owner=owner_profile,
+                title='大肥鱼说话示例集',
+                source_name='大肥鱼_说话示例集.md',
+                file=ContentFile('# 示例\n\n- 胡说，这是流畅流线型！'.encode('utf-8'), name='feiyu_preview.md'),
+                file_type='md',
+                file_size=48,
+                version_group='global:feiyu_preview.md',
+                version=1,
+                is_active=True,
+                status='indexed',
+                chunk_count=1,
+            )
+
+            owner_client = APIClient()
+            owner_client.force_authenticate(user=owner_user)
+            res = owner_client.get(f'/api/knowledge/documents/{doc.id}/content/')
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.data['read_only'])
+            self.assertEqual(res.data['preview_mode'], 'text')
+            self.assertIn('流畅流线型', res.data['content'])
+            # 严格只读：不允许通过预览接口提交写操作
+            self.assertEqual(owner_client.post(f'/api/knowledge/documents/{doc.id}/content/', {'content': 'bad'}).status_code, 405)
+
+            outsider_client = APIClient()
+            outsider_client.force_authenticate(user=outsider_user)
+            self.assertEqual(outsider_client.get(f'/api/knowledge/documents/{doc.id}/content/').status_code, 404)

@@ -1,6 +1,7 @@
 <script setup>
 import {computed, ref, watch} from "vue";
 import api from "@/js/http/api.js";
+import KnowledgePreviewModal from "@/components/knowledge/KnowledgePreviewModal.vue";
 
 const props = defineProps({
   characterId: {
@@ -21,6 +22,7 @@ const uploading = ref(false);
 const statusMsg = ref('');
 const errorMsg = ref('');
 const fileInputRef = ref(null);
+const previewModalRef = ref(null);
 
 const isEditMode = computed(() => Boolean(props.characterId));
 
@@ -228,11 +230,19 @@ defineExpose({
           class="flex items-center justify-between gap-2 rounded-lg border border-base-content/15 bg-base-100 px-2.5 py-1.5 text-xs"
         >
           <div class="min-w-0 flex-1">
-            <p class="truncate font-medium" :title="doc.source_name">{{ doc.source_name }}</p>
+            <button
+              type="button"
+              class="text-left max-w-full truncate font-medium link link-hover block"
+              :title="`点击查看：${doc.source_name}`"
+              @click="previewModalRef?.open(doc)"
+            >
+              {{ doc.source_name }}
+            </button>
             <p class="opacity-65">{{ doc.file_type.toUpperCase() }} · {{ doc.chunk_count }} 个切片</p>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 shrink-0">
             <span class="badge badge-xs badge-success badge-outline">{{ doc.status === 'indexed' ? '已生效' : doc.status }}</span>
+            <button type="button" class="btn btn-ghost btn-xs text-primary" @click="previewModalRef?.open(doc)">查看</button>
             <button type="button" class="btn btn-ghost btn-xs text-error" @click="deleteDoc(doc.id)">删除</button>
           </div>
         </div>
@@ -245,6 +255,7 @@ defineExpose({
       <p v-if="statusMsg" class="text-xs text-success">{{ statusMsg }}</p>
       <p v-if="errorMsg" class="text-xs text-error">{{ errorMsg }}</p>
     </div>
+    <KnowledgePreviewModal ref="previewModalRef" />
   </fieldset>
 </template>
 

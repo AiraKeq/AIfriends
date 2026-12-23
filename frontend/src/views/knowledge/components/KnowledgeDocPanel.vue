@@ -1,6 +1,7 @@
 <script setup>
 import {computed, ref} from "vue";
 import api from "@/js/http/api.js";
+import KnowledgePreviewModal from "@/components/knowledge/KnowledgePreviewModal.vue";
 
 const props = defineProps({
   documents: {
@@ -39,6 +40,7 @@ const uploading = ref(false);
 const statusMsg = ref('');
 const errorMsg = ref('');
 const fileInputRef = ref(null);
+const previewModalRef = ref(null);
 
 const effectiveTarget = computed(() => {
   if (selectedScopeTarget.value) return selectedScopeTarget.value;
@@ -297,7 +299,14 @@ function formatSize(bytes) {
             <tbody>
               <tr v-for="doc in filteredDocs" :key="doc.id" :class="{ 'opacity-65': !doc.is_active }">
                 <td>
-                  <div class="font-medium max-w-52 truncate" :title="doc.source_name">{{ doc.title }}</div>
+                  <button
+                    type="button"
+                    class="font-medium max-w-52 truncate link link-hover block text-left"
+                    :title="`点击查看：${doc.source_name}`"
+                    @click="previewModalRef?.open(doc)"
+                  >
+                    {{ doc.title }}
+                  </button>
                   <div class="text-xs opacity-60 max-w-52 truncate">{{ doc.source_name }}</div>
                 </td>
                 <td>
@@ -323,6 +332,13 @@ function formatSize(bytes) {
                 </td>
                 <td class="text-xs opacity-70 whitespace-nowrap">{{ doc.update_time }}</td>
                 <td class="text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    @click="previewModalRef?.open(doc)"
+                  >
+                    查看
+                  </button>
                   <button
                     v-if="!doc.is_active && (!doc.is_global || isAdmin)"
                     type="button"
@@ -382,6 +398,7 @@ function formatSize(bytes) {
         </div>
       </div>
     </div>
+    <KnowledgePreviewModal ref="previewModalRef" />
   </div>
 </template>
 

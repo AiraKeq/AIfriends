@@ -13,7 +13,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from pypdf import PdfReader
+
 from web.documents.utils.insert_documents import (
+    _read_text_file,
     delete_document_chunks,
     upsert_document_chunks,
 )
@@ -303,13 +306,49 @@ class KnowledgeDocumentUploadView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+MAX_PREVIEW_CHARS = 512_000
+
+
+def _get_authorized_document(request, document_id):
+    document = KnowledgeDocument.objects.select_related('owner__user', 'character__author__user').filter(pk=document_id).first()
+    if document is None:
+        return None
+    if request.user.is_superuser or document.owner.user_id == request.user.id or (
+        document.character_id and document.character.author.user_id == request.user.id
+    ):
+        return document
+    return None
+
+
+def _extract_readonly_preview(document: KnowledgeDocument) -> tuple[str, str, bool]:
+    file_path = Path(document.file.path)
+    if not file_path.exists():
+        raise FileNotFoundError(document.source_name)
+    file_type = (document.file_type or file_path.suffix.lstrip('.')).lower()
+    if file_type == 'pdf':
+        reader = PdfReader(str(file_path))
+        parts: list[str] = []
+        total_pages = len(reader.pages)
+        max_pages = min(total_pages, 50)
+        for idx in range(max_pages):
+            page_text = (reader.pages[idx].extract_text() or '').strip()
+            if page_text:
+                parts.append(f'--- 第 {idx + 1} 页 ---\n{page_text}')
+        raw_text = '\n\n'.join(parts) or '（该 PDF 未检测到可提取文本层，可通过右下角下载原文件查看）'
+        truncated = total_pages > max_pages or len(raw_text) > MAX_PREVIEW_CHARS
+        return 'pdf_text', raw_text[:MAX_PREVIEW_CHARS], truncated
+
+    raw_text = _read_text_file(file_path)
+    truncated = len(raw_text) > MAX_PREVIEW_CHARS
+    return 'text', raw_text[:MAX_PREVIEW_CHARS], truncated
+
+
 class KnowledgeDocumentDownloadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, document_id):
-        document = KnowledgeDocument.objects.select_related('owner__user', 'character__author__user').filter(pk=document_id).first()
-        if document is None or not (request.user.is_superuser or document.owner.user_id == request.user.id or
-                document.character_id and document.character.author.user_id == request.user.id):
+        document = _get_authorized_document(request, document_id)
+        if document is None:
             return Response({'result': '文档不存在或无下载权限'}, status=404)
         try:
             response = FileResponse(document.file.open('rb'), as_attachment=True, filename=document.source_name)
@@ -318,6 +357,38 @@ class KnowledgeDocumentDownloadView(APIView):
         response['Cache-Control'] = 'private, no-store'
         response['X-Content-Type-Options'] = 'nosniff'
         response['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+
+
+class KnowledgeDocumentContentView(APIView):
+    """GET /api/knowledge/documents/<id>/content/
+
+    只读预览：仅文档作者/所属角色作者/管理员可查看正文，不支持网页在线改写。
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, document_id):
+        document = _get_authorized_document(request, document_id)
+        if document is None:
+            return Response({'result': '文档不存在或无查看权限'}, status=404)
+        try:
+            preview_mode, content, truncated = _extract_readonly_preview(document)
+        except FileNotFoundError:
+            return Response({'result': '原文件不存在'}, status=404)
+        except Exception as exc:
+            return Response({'result': f'文档预览解析失败：{exc}'}, status=400)
+
+        response = Response({
+            'result': 'success',
+            'read_only': True,
+            'preview_mode': preview_mode,
+            'content': content,
+            'truncated': truncated,
+            'document': _serialize_doc(document),
+        })
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
         return response
 
 

@@ -74,6 +74,7 @@ from web.views.bot.views import (
 )
 from web.views.knowledge.views import (
     CharacterKnowledgeScopeView,
+    KnowledgeDocumentContentView,
     KnowledgeDocumentDeleteView,
     KnowledgeDocumentDownloadView,
     KnowledgeDocumentListView,
@@ -156,6 +157,7 @@ urlpatterns = [
     path('api/message/report/', DirectMessageReportView.as_view()),
 
     path('api/knowledge/documents/', KnowledgeDocumentListView.as_view()),
+    path('api/knowledge/documents/<int:document_id>/content/', KnowledgeDocumentContentView.as_view()),
     path('api/knowledge/documents/<int:document_id>/download/', KnowledgeDocumentDownloadView.as_view()),
     path('api/knowledge/documents/upload/', KnowledgeDocumentUploadView.as_view()),
     path('api/knowledge/documents/rollback/', KnowledgeDocumentRollbackView.as_view()),
