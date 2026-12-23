@@ -55,7 +55,12 @@ from web.views.friend.message.chat.tts_client import (
     stream_deepseek_tts,
     wait_tts_started,
 )
-from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, EmotionPrefixParser, collect_character_aliases
+from web.views.friend.message.chat.voice_emotion import (
+    ChatOpenerGuard,
+    EmotionPrefixParser,
+    collect_character_aliases,
+    infer_tts_emotion,
+)
 
 _TTS_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv('TTS_MAX_CONCURRENT', '2'))))
 
@@ -189,7 +194,7 @@ class MessageChatView(APIView):
                     buffer += text
                     if should_flush_tts_chunk(buffer, first_chunk=not first_tts_sent):
                         if not first_tts_sent:
-                            run.tts_emotion = parser.emotion
+                            run.tts_emotion = parser.emotion if parser.emotion != 'neutral' else infer_tts_emotion(buffer)
                         text_q.put(buffer)
                         buffer = ''
                         first_tts_sent = True
@@ -213,7 +218,7 @@ class MessageChatView(APIView):
                 emit_clean(safety_guard.flush())
                 if buffer:
                     if not first_tts_sent:
-                        run.tts_emotion = parser.emotion
+                        run.tts_emotion = parser.emotion if parser.emotion != 'neutral' else infer_tts_emotion(buffer)
                     text_q.put(buffer)
                 run.pending_interrupt = get_pending_interrupt(app, config)
                 run.graph_snapshot = app.get_state(config).values.get('last_turn_trace')

@@ -344,6 +344,25 @@ class ChatOpenerGuard:
         return out
 
 
+_EMOTION_HAPPY_CUE_RE = re.compile(r'哈哈|嘻|♪|真开心|太好了|真好啊|太棒|终于见面|雀跃|期待呀')
+_EMOTION_SAD_CUE_RE = re.compile(r'堵得慌|沉甸甸|心里.*?酸|好难受|心疼|委屈|辛苦了|别难过|扛不住|泪|哭|叹气|压着')
+_EMOTION_ANGRY_CUE_RE = re.compile(r'气死|过分|太离谱|恼火|岂有此理')
+
+
+def infer_tts_emotion(text: str) -> str:
+    """在纯 DSH 无前缀标签模式下，从首句自然口语里轻量化推断 TTS 语音情绪。"""
+    sample = str(text or '')[:48]
+    if not sample:
+        return 'neutral'
+    if _EMOTION_SAD_CUE_RE.search(sample):
+        return 'sad'
+    if _EMOTION_ANGRY_CUE_RE.search(sample):
+        return 'angry'
+    if _EMOTION_HAPPY_CUE_RE.search(sample):
+        return 'happy'
+    return 'neutral'
+
+
 def normalize_emotion(raw: str | None, *, allow_auto: bool = False) -> str:
     value = (raw or '').strip().lower()
     if allow_auto and value in ('', 'auto'):

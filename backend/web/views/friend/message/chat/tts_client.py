@@ -19,11 +19,11 @@ DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
 DASHSCOPE_TTS_MODEL = 'cosyvoice-v3-flash'
 TTS_SAMPLE_RATE = 24000
 DEEPSEEK_VOICES = ('stella', 'tide')
-_TTS_ORNAMENT_RE = re.compile(r'[♪♫🎵🎶]+|\*\*?|__|`')
+_TTS_ORNAMENT_RE = re.compile(r'\*[^*\n]{1,24}\*|[♪♫🎵🎶]+|\*\*?|__|`')
 
 
 def sanitize_tts_text(text: str) -> str:
-    """剥离音乐符与 Markdown 装饰符号，保留纯粹可朗读文本送入语音合成。"""
+    """剥离音乐符、轻量星号动作描写与 Markdown 装饰符号，保留纯粹可朗读文本送入语音合成。"""
     return _TTS_ORNAMENT_RE.sub('', str(text or '')).strip()
 
 _COSYVOICE_PREFIXES = (

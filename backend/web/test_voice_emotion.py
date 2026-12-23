@@ -379,9 +379,14 @@ class SinglePassMindAndDedupeTests(TestCase):
 
     def test_sanitize_tts_text_and_multiline_mind_tag_strip(self):
         from web.views.friend.message.chat.tts_client import dashscope_run_task_payload, sanitize_tts_text
-        from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, strip_mind_prefix
+        from web.views.friend.message.chat.voice_emotion import ChatOpenerGuard, infer_tts_emotion, strip_mind_prefix
 
         self.assertEqual(sanitize_tts_text('一起去看看吧？♪ **记得带伞**'), '一起去看看吧？ 记得带伞')
+        self.assertEqual(sanitize_tts_text('*轻轻眨了眨眼* 别难过呀'), '别难过呀')
+        self.assertEqual(infer_tts_emotion('嗨，终于见面了呀♪'), 'happy')
+        self.assertEqual(infer_tts_emotion('心里肯定沉甸甸的吧，别难过'), 'sad')
+        self.assertEqual(infer_tts_emotion('这也太离谱了吧'), 'angry')
+        self.assertEqual(infer_tts_emotion('先坐下喝杯水吧'), 'neutral')
         clean, emo, mind = strip_mind_prefix('[m|happy|雀跃|3|好开心]\n\n嗨……你好呀。')
         self.assertEqual(emo, 'happy')
         self.assertEqual(mind['mood'], '雀跃')

@@ -370,6 +370,50 @@ def _extract_dialogue_pairs_from_examples(examples: list[dict], *, limit: int = 
     return pairs
 
 
+_DSH_ROLE_IMMERSION_MARKER = (
+    '\n\n【角色沉浸要求】在你的思考过程（<think>标签内）中，请遵守以下规则：\n'
+    '1. 请以角色第一人称进行内心独白，用括号包裹内心活动，例如"（心想：……）"或"(内心OS：……)"\n'
+    '2. 用第一人称描写角色的内心感受，例如"我心想""我觉得""我暗自"等\n'
+    '3. 思考内容应沉浸在角色中，通过内心独白分析剧情和规划回复'
+)
+_DATE_WEEKDAY_RE = re.compile(r'(\d{4}[-年]\d{1,2}[-月]\d{1,2}日?)(?:[^\n]*?(星期[一二三四五六日天]|周[一二三四五六日天]))?')
+
+
+def _format_cold_date_reminder(temporal_hint: str) -> str:
+    """对齐 DSH latest-reminder：只提供纯日期与星期背景，绝不注入具体钟点以免诱发凌晨说教。"""
+    hint = (temporal_hint or '').strip()
+    if not hint:
+        return ''
+    m = _DATE_WEEKDAY_RE.search(hint)
+    if not m:
+        return ''
+    date_part = m.group(1).replace('年', '-').replace('月', '-').replace('日', '')
+    weekday = (m.group(2) or '').replace('周', '星期')
+    return f'【当前日期】{date_part} {weekday}'.strip()
+
+
+def build_dsh_companion_system_prompt(friend_obj, *, temporal_hint: str = '') -> str:
+    """构建真·DSH 极简纯净陪伴系统提示词：去除了繁琐禁令、工具念经、防瞎编说教与 [m|...] 标签税。"""
+    from web.persona import persona_block, state_block
+
+    char_obj = friend_obj.character
+    char_name = getattr(char_obj, 'name', '') or '当前角色'
+    blocks = [
+        (
+            f'你正在扮演角色「{char_name}」。人之间的交流是带有情感的，请完全以角色自身的性格、称呼、口癖与视角'
+            '和对方自然对话。拒绝“作为一个AI”“总而言之”“还有什么可以帮你的”等客服或总结腔；'
+            '不写动作括号（如（微笑）或*歪头*）与 Markdown 列表，保持顺畅、真诚、有温度且适合朗读的口语；'
+            '遇到对方失落难过时，顺着角色本来的温柔陪伴接住，不摆辅导员或家长架子说教，也不每句都用“……还是……？”二选一问句收尾。'
+        ),
+        persona_block(char_obj),
+        state_block(getattr(friend_obj, 'memory', ''), getattr(friend_obj, 'session_summary', '')),
+    ]
+    cold_date = _format_cold_date_reminder(temporal_hint)
+    if cold_date:
+        blocks.append(cold_date)
+    return '\n\n'.join(b for b in blocks if b)
+
+
 def _format_prefetched_style_examples(
     char_name: str,
     examples: list[dict],
@@ -389,8 +433,7 @@ def _format_prefetched_style_examples(
             sec = f'（{ex["section"]}）' if ex.get('section') else ''
             lines.append(f'[{idx}]{sec} {ex.get("content", "").strip()}')
         lines.append(
-            '融入方式：充分吸收上面的俏皮感、浪漫意象、称呼与语气节奏，用第一人称自然接话；'
-            '不要照搬不存在的具体事件、不要说出“资料/示例里说”或附加来源标注，客观事实仍严格据实回答。'
+            '融入方式：自然吸收上面的语气、称呼、俏皮感与意象节奏用第一人称接话，不要报“资料/示例里说”或来源标注。'
         )
         sections.append('\n'.join(lines))
     if not sections:
@@ -410,14 +453,37 @@ def _record_style_references(style_examples_out: list[dict] | None, examples: li
         })
 
 
+def _message_text(msg: BaseMessage) -> str:
+    content = getattr(msg, 'content', '')
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return ''.join(b.get('text', '') for b in content if isinstance(b, dict))
+    return str(content or '')
+
+
 def _last_human_query(messages) -> str:
     for msg in reversed(messages or ()):
         if isinstance(msg, HumanMessage):
-            content = msg.content
-            if isinstance(content, str):
-                return content.strip()
-            return ''.join(b.get('text', '') for b in content if isinstance(b, dict)).strip()
+            return _message_text(msg).strip()
     return ''
+
+
+def _attach_dsh_immersion_marker(msgs: list[BaseMessage]) -> list[BaseMessage]:
+    """在首条真实用户消息末尾注入 DSH 原生【角色沉浸要求】，保证首条 SystemMessage 命中前缀缓存。"""
+    if any(isinstance(m, HumanMessage) and '【角色沉浸要求】' in _message_text(m) for m in msgs):
+        return list(msgs)
+    out = list(msgs)
+    for idx, msg in enumerate(out):
+        if isinstance(msg, HumanMessage):
+            if isinstance(msg.content, str):
+                out[idx] = msg.model_copy(update={'content': f'{msg.content}{_DSH_ROLE_IMMERSION_MARKER}'})
+            elif isinstance(msg.content, list):
+                out[idx] = msg.model_copy(update={
+                    'content': [*msg.content, {'type': 'text', 'text': _DSH_ROLE_IMMERSION_MARKER}],
+                })
+            break
+    return out
 
 
 def build_inference_messages(
@@ -443,20 +509,29 @@ def build_inference_messages(
     last_user_query = _last_human_query(invoke_messages)
 
     plain_direct = wants_plain_direct_mode(state)
+    dsh_companion = casual_plain and style_mode == 'companion' and not plain_direct
     if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
         target_friend = friend_obj or SimpleNamespace(character=char_obj, memory='', session_summary='')
-        unified_sys = build_layered_prompt_fn(target_friend, include_scene_tools=False)
-        static_notes = build_static_casual_notes(state)
-        if static_notes:
-            unified_sys = f'{unified_sys}\n\n{static_notes}'
-        dynamic_tail = build_dynamic_casual_tail_notes(state)
-        history_msgs = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
+        if dsh_companion:
+            unified_sys = build_dsh_companion_system_prompt(
+                target_friend,
+                temporal_hint=state.get('temporal_hint') or '',
+            )
+            dynamic_tail = ''
+        else:
+            unified_sys = build_layered_prompt_fn(target_friend, include_scene_tools=False)
+            static_notes = build_static_casual_notes(state)
+            if static_notes:
+                unified_sys = f'{unified_sys}\n\n{static_notes}'
+            dynamic_tail = build_dynamic_casual_tail_notes(state)
+        raw_history = [m for m in invoke_messages if not isinstance(m, SystemMessage)]
+        history_msgs = _attach_dsh_immersion_marker(raw_history) if dsh_companion else raw_history
         priming_msgs: list[BaseMessage] = []
         # 静态锚定角色自有对话示例（前置保真且不破坏历史前缀缓存）
         if not plain_direct:
             for u_text, a_text in build_companion_priming_pairs(
                 char_obj,
-                include_mind_tag=bool(state.get('mind_monologue_enabled')),
+                include_mind_tag=bool(not dsh_companion and state.get('mind_monologue_enabled')),
             ):
                 priming_msgs.append(HumanMessage(content=u_text))
                 priming_msgs.append(AIMessage(content=a_text))
@@ -467,20 +542,36 @@ def build_inference_messages(
             _record_style_references(style_examples_out, style_examples)
             if not priming_msgs and style_examples:
                 for u_text, a_text in _extract_dialogue_pairs_from_examples(style_examples, limit=2):
-                    prefix = '[m|happy|灵动|3|顺着人设自然接话] ' if state.get('mind_monologue_enabled') else ''
+                    prefix = (
+                        '[m|happy|灵动|3|顺着人设自然接话] '
+                        if (not dsh_companion and state.get('mind_monologue_enabled'))
+                        else ''
+                    )
                     kb_dialogue_msgs.append(HumanMessage(content=u_text))
                     kb_dialogue_msgs.append(AIMessage(content=f'{prefix}{a_text}'))
         style_note_msg = _format_prefetched_style_examples(char_name, style_examples, dynamic_tail=dynamic_tail)
         tail_extra_msgs: list[BaseMessage] = [*kb_dialogue_msgs]
-        style_reserve = (message_token_upper_bound([*tail_extra_msgs, *( [style_note_msg] if style_note_msg is not None else [] )]) - 8) if (tail_extra_msgs or style_note_msg is not None) else 0
+        style_reserve = (
+            message_token_upper_bound([*tail_extra_msgs, *([style_note_msg] if style_note_msg is not None else [])]) - 8
+            if (tail_extra_msgs or style_note_msg is not None)
+            else 0
+        )
         effective_budget = max(1, token_budget - schema_reserve)
 
-        def _assemble_with_tail(base_msgs: list[BaseMessage]) -> list[BaseMessage]:
+        def _with_immersion_on_history(trimmed_msgs: list[BaseMessage]) -> list[BaseMessage]:
+            if not dsh_companion or not trimmed_msgs:
+                return list(trimmed_msgs)
+            return [trimmed_msgs[0], *_attach_dsh_immersion_marker(trimmed_msgs[1:])]
+
+        def _assemble_with_tail(trimmed_msgs: list[BaseMessage], *, prefix_msgs: list[BaseMessage] = ()) -> list[BaseMessage]:
             # 将动态抽取的 kb 对话锚点放在历史之后、当前用户输入之前，兼顾前缀缓存稳定性与近期角色口吻保真
-            if kb_dialogue_msgs and len(base_msgs) >= 2 and isinstance(base_msgs[-1], HumanMessage):
-                assembled = [*base_msgs[:-1], *kb_dialogue_msgs, base_msgs[-1]]
+            normalized = _with_immersion_on_history(trimmed_msgs)
+            hist_part = list(normalized[1:]) if normalized else []
+            head = [normalized[0], *prefix_msgs] if normalized else [*prefix_msgs]
+            if kb_dialogue_msgs and hist_part and isinstance(hist_part[-1], HumanMessage):
+                assembled = [*head, *hist_part[:-1], *kb_dialogue_msgs, hist_part[-1]]
             else:
-                assembled = list(base_msgs)
+                assembled = [*head, *hist_part]
             if style_note_msg is not None:
                 assembled.append(style_note_msg)
             return assembled
@@ -494,7 +585,7 @@ def build_inference_messages(
                         max_turns=max_turns,
                         token_budget=effective_budget - priming_budget - max(0, style_reserve),
                     )
-                    candidate = _assemble_with_tail([trimmed[0], *priming_msgs, *trimmed[1:]])
+                    candidate = _assemble_with_tail(trimmed, prefix_msgs=priming_msgs)
                     if message_token_upper_bound(candidate) <= effective_budget:
                         return candidate
                 except ContextBudgetExceeded:
@@ -511,11 +602,11 @@ def build_inference_messages(
                     return candidate
             except ContextBudgetExceeded:
                 pass
-        return trim_messages_for_inference(
+        return _with_immersion_on_history(trim_messages_for_inference(
             [SystemMessage(content=unified_sys), *history_msgs],
             max_turns=max_turns,
             token_budget=effective_budget,
-        )
+        ))
 
     invoke_messages = _sync_system_message(
         invoke_messages,

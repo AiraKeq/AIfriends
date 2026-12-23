@@ -435,18 +435,19 @@ class LayeredPromptTests(TestCase):
         self.assertTrue(tool_tag.startswith('bound:'))
         self.assertIn('【场景规则】', tool_msgs[0].content)
         sys_msgs = [m for m in casual_msgs if isinstance(m, SystemMessage)]
-        self.assertEqual(len(sys_msgs), 2)
+        self.assertEqual(len(sys_msgs), 1)
         self.assertIsInstance(casual_msgs[0], SystemMessage)
-        self.assertIsInstance(casual_msgs[-1], SystemMessage)
+        self.assertIsInstance(casual_msgs[-1], HumanMessage)
         self.assertNotIn('【场景规则】', casual_msgs[0].content)
-        self.assertIn('【按需可用工具】', casual_msgs[0].content)
-        self.assertIn('【角色沉浸思考】', casual_msgs[0].content)
-        self.assertNotIn('2026-12-16 15:00', casual_msgs[0].content)
-        self.assertIn('2026-12-16 15:00', casual_msgs[-1].content)
-        self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-2].content)
+        self.assertNotIn('【按需可用工具】', casual_msgs[0].content)
+        self.assertNotIn('【内心独白与情绪协议】', casual_msgs[0].content)
+        self.assertIn('【当前日期】2026-12-16', casual_msgs[0].content)
+        self.assertNotIn('15:00', casual_msgs[0].content)
+        self.assertIn('今天被老板当众说了一顿，心里堵得慌', casual_msgs[-1].content)
+        self.assertIn('【角色沉浸要求】', casual_msgs[-1].content)
         ai_priming = [m for m in casual_msgs if isinstance(m, AIMessage)]
         self.assertGreaterEqual(len(ai_priming), 2)
-        self.assertTrue(any(m.content.startswith('[m|') for m in ai_priming))
+        self.assertFalse(any(m.content.startswith('[m|') for m in ai_priming))
         self.assertFalse(any('心里好闷' in str(m.content) for m in casual_msgs))
 
     def test_persona_planner_runs_research_compliance_and_surfaces_modifications(self):
@@ -761,7 +762,8 @@ class LayeredPromptTests(TestCase):
             token_budget=24000,
         )
         self.assertNotIn('【短消息接话】', msgs_turn3[0].content)
-        self.assertIn('【短消息接话】', msgs_turn3[-1].content)
+        self.assertNotIn('【短消息接话】', msgs_turn3[-1].content)
+        self.assertTrue(any('你好' in m.content and '【角色沉浸要求】' in m.content for m in msgs_turn3 if isinstance(m, HumanMessage)))
         primed_ai = [m.content for m in msgs_turn3 if isinstance(m, AIMessage)]
         self.assertTrue(any('我才刚把尾巴甩干' in txt for txt in primed_ai))
 
@@ -1276,9 +1278,10 @@ class LayeredPromptTests(TestCase):
             token_budget=24000,
         )
         self.assertEqual(turn_a[0].content, turn_b[0].content)
-        self.assertNotIn('01:46', turn_a[0].content)
-        self.assertIn('01:47', turn_b[-1].content)
-        self.assertTrue(any(isinstance(m, AIMessage) and '心里一定沉甸甸的吧' in m.content for m in turn_b))
+        self.assertIn('【当前日期】2026-12-24 星期四', turn_a[0].content)
+        self.assertFalse(any('01:46' in str(m.content) or '01:47' in str(m.content) or '凌晨' in str(m.content) for m in (*turn_a, *turn_b)))
+        self.assertTrue(any(isinstance(m, HumanMessage) and '心情不好' in m.content and '【角色沉浸要求】' in m.content for m in turn_b))
+        self.assertTrue(any(isinstance(m, AIMessage) and '心里一定沉甸甸的吧' in m.content and not m.content.startswith('[m|') for m in turn_b))
 
         plain_direct_with_kb = build_inference_messages(
             {
