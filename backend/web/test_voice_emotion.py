@@ -112,14 +112,23 @@ class EmotionPrefixParserTests(SimpleTestCase):
 
 
 class VoiceTtsParamTests(SimpleTestCase):
-    def test_instruction_only_added_for_v35_models(self):
+    def test_cloned_voice_skips_timbre_distorting_overrides(self):
         self.assertEqual(resolve_voice_tts_params('neutral', 'cosyvoice-v3.5-plus'), {})
-        v35 = resolve_voice_tts_params('angry', 'cosyvoice-v3.5-plus')
-        self.assertIn('instruction', v35)
-        self.assertLess(v35['pitch'], 1.0)
-        self.assertGreater(v35['rate'], 1.0)
+        self.assertEqual(
+            resolve_voice_tts_params('happy', 'cosyvoice-v3.5-plus', voice_id='cosyvoice-v3.5-plus-cyrene35-demo'),
+            {},
+        )
+        self.assertEqual(
+            resolve_voice_tts_params('angry', 'cosyvoice-v3-flash', voice_id='cosyvoice-v3-flash-demo-1'),
+            {},
+        )
 
-        v3_flash = resolve_voice_tts_params('angry', 'cosyvoice-v3-flash')
+        v35_preset = resolve_voice_tts_params('angry', 'cosyvoice-v3.5-plus')
+        self.assertIn('instruction', v35_preset)
+        self.assertLess(v35_preset['pitch'], 1.0)
+        self.assertGreater(v35_preset['rate'], 1.0)
+
+        v3_flash = resolve_voice_tts_params('angry', 'cosyvoice-v3-flash', voice_id='longanyang')
         self.assertNotIn('instruction', v3_flash)
         self.assertIn('rate', v3_flash)
         self.assertEqual(normalize_emotion('GENTLE'), 'neutral')
@@ -392,10 +401,13 @@ class SinglePassMindAndDedupeTests(TestCase):
         self.assertEqual(mind['mood'], '雀跃')
         self.assertEqual(clean, '嗨……你好呀。')
 
-        # 情绪标签动态注入 DashScope TTS 参数，且“你现在更怕的是……还是……？”二选一问卷在流式端被拦截
-        payload_happy = dashscope_run_task_payload('tid-1', 'cosyvoice-v3.5-plus', 'cosyvoice-v3.5-plus-demo', emotion='happy')
-        self.assertIn('instruction', payload_happy['payload']['parameters'])
-        self.assertGreater(payload_happy['payload']['parameters']['rate'], 1.0)
+        # 系统预置音色保留动态语速情绪参数；复刻音色走零样本原声通道，禁用 instruction 与变调防止音色失真
+        payload_preset = dashscope_run_task_payload('tid-1', 'cosyvoice-v3-flash', 'longxiaochun_v3', emotion='happy')
+        self.assertGreater(payload_preset['payload']['parameters']['rate'], 1.0)
+        payload_cloned = dashscope_run_task_payload('tid-2', 'cosyvoice-v3.5-plus', 'cosyvoice-v3.5-plus-cyrene35-demo', emotion='happy')
+        self.assertNotIn('instruction', payload_cloned['payload']['parameters'])
+        self.assertNotIn('pitch', payload_cloned['payload']['parameters'])
+        self.assertNotIn('rate', payload_cloned['payload']['parameters'])
 
         guard = ChatOpenerGuard()
         streamed = ''.join([

@@ -68,7 +68,7 @@ def dashscope_run_task_payload(
         'voice': voice_id,
         'format': 'pcm',
         'sample_rate': TTS_SAMPLE_RATE,
-        **resolve_voice_tts_params(emotion, model),
+        **resolve_voice_tts_params(emotion, model, voice_id=voice_id),
     }
     return {
         'header': {'action': 'run-task', 'task_id': task_id, 'streaming': 'duplex'},

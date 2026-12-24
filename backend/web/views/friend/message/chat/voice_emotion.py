@@ -384,8 +384,26 @@ def _parse_mind_payload(payload: str) -> tuple[str, dict]:
     return emotion, {'mood': mood, 'tension': tension, 'stance': stance}
 
 
-def resolve_voice_tts_params(emotion: str | None, model: str) -> dict:
+_CLONED_VOICE_PREFIXES = (
+    'cosyvoice-v3.5-plus-',
+    'cosyvoice-v3.5-flash-',
+    'cosyvoice-v3-plus-',
+    'cosyvoice-v3-flash-',
+    'cosyvoice-v2-',
+)
+
+
+def is_cloned_voice(voice_id: str | None) -> bool:
+    """判断是否为阿里云声音复刻音色 ID；复刻音色叠加 instruction 或变调会破坏原声纹。"""
+    vid = (voice_id or '').strip().lower()
+    return bool(vid) and vid.startswith(_CLONED_VOICE_PREFIXES)
+
+
+def resolve_voice_tts_params(emotion: str | None, model: str, *, voice_id: str = '') -> dict:
     """按情绪和目标模型返回安全的 DashScope run-task parameters 增量字段。"""
+    # 声音复刻音色走零样本原声通道，避免 instruction/变调覆盖原角色音色特征
+    if is_cloned_voice(voice_id):
+        return {}
     key = normalize_emotion(emotion)
     if key == 'neutral':
         return {}
