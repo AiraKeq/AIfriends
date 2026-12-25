@@ -55,13 +55,34 @@ class CancellableQueue(Queue):
         super().__init__(maxsize=maxsize)
         self.run = run
         self.sentinel_received = False
+        self._waiter_lock = threading.Lock()
+        self._async_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+
+    def register_async_waiter(self, loop: asyncio.AbstractEventLoop, event: asyncio.Event) -> None:
+        with self._waiter_lock:
+            self._async_waiters.append((loop, event))
+
+    def unregister_async_waiter(self, event: asyncio.Event) -> None:
+        with self._waiter_lock:
+            self._async_waiters = [(lp, ev) for lp, ev in self._async_waiters if ev is not event]
+
+    def _notify_async_waiters(self) -> None:
+        with self._waiter_lock:
+            waiters = list(self._async_waiters)
+        for loop, event in waiters:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
 
     def put(self, item, block=True, timeout=None):
         end = time.monotonic() + timeout if timeout is not None else None
         while True:
             self.run.check()
             try:
-                return super().put(item, block=block, timeout=0.1 if block else None)
+                super().put(item, block=block, timeout=0.1 if block else None)
+                self._notify_async_waiters()
+                return
             except Full:
                 if not block or end is not None and time.monotonic() >= end:
                     raise
@@ -78,6 +99,13 @@ class CancellableQueue(Queue):
             except Empty:
                 if not block or end is not None and time.monotonic() >= end:
                     raise
+
+    def peek_nowait(self):
+        """无阻塞读取队列首元素，返回 (是否存在, 元素值)。"""
+        with self.not_empty:
+            if not self._qsize():
+                return False, None
+            return True, self.queue[0]
 
     def peek(self):
         """等待首个元素但不取走；TTS可区分没有正文的确认门与正常回答。"""

@@ -6,6 +6,7 @@
 4. 节点调用与配置符号保持在模块顶层绑定，确保测试替身可按模块属性打补丁
 """
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import Annotated, Sequence, TypedDict
@@ -171,11 +172,96 @@ class AgentState(TypedDict):
     style_examples: list[dict] | None
 
 
+_GRAPH_CACHE_LOCK = threading.Lock()
+_GRAPH_CACHE: tuple[tuple, object] | None = None
+_GRAPH_CACHE_ENABLED = 'test' not in sys.argv
+
+_GRAPH_CACHE_ENV_KEYS = (
+    'CHAT_MODEL',
+    'DEEPSEEK_MODEL',
+    'API_BASE',
+    'DEEPSEEK_BASE_URL',
+    'API_KEY',
+    'DEEPSEEK_API_KEY',
+    'CHAT_SINGLE_PASS_TOOLS',
+    'CHAT_CASUAL_TEMPERATURE',
+    'CHAT_CASUAL_FREQUENCY_PENALTY',
+    'CHAT_CASUAL_THINKING',
+    'CHAT_OUTPUT_TOKEN_LIMIT',
+    'CHAT_INPUT_TOKEN_BUDGET',
+    'CHAT_HISTORY_WINDOW_TURNS',
+    'MAX_TOOL_ROUNDS',
+    'KB_DISTANCE_THRESHOLD',
+)
+_GRAPH_CACHE_SYMBOL_KEYS = (
+    'ChatOpenAI',
+    'get_checkpointer',
+    'CustomEmbeddings',
+    'LanceDB',
+    'build_agent_tools',
+    'build_chat_clients',
+    'build_layered_prompt',
+    'decide_turn_route',
+    'get_cached_knowledge_stores',
+    'published_document_versions',
+    'published_knowledge_snapshot',
+    'hybrid_retrieve',
+    'retrieve_character_style_examples',
+    'localtime',
+    'now',
+    'get_stream_writer',
+    'invoke_chat_model',
+    'check_unsafe_user_input',
+    'resolve_state_context',
+    'DOCS_DIR',
+    'TABLE_NAME',
+    'MAX_TOOL_ROUNDS',
+    'CHAT_HISTORY_WINDOW_TURNS',
+    'CHAT_INPUT_TOKEN_BUDGET',
+    'CHAT_OUTPUT_TOKEN_LIMIT',
+    'CHAT_TOOL_SCHEMA_RESERVE',
+    'KB_DISTANCE_THRESHOLD',
+)
+
+
+def clear_chat_graph_cache() -> None:
+    """清空进程内已编译的 ChatGraph 实例缓存。"""
+    global _GRAPH_CACHE
+    with _GRAPH_CACHE_LOCK:
+        _GRAPH_CACHE = None
+
+
+def _build_graph_cache_key() -> tuple:
+    g = globals()
+    return (
+        tuple((k, os.getenv(k) or '') for k in _GRAPH_CACHE_ENV_KEYS),
+        tuple((name, id(g.get(name)), g.get(name) if isinstance(g.get(name), (int, float, str, Path)) else None) for name in _GRAPH_CACHE_SYMBOL_KEYS),
+        id(lancedb.connect),
+        id(get_checkpointer()),
+    )
+
+
 class ChatGraph:
     """聊天 Agent 图构建器。"""
 
+    @classmethod
+    def create_app(cls):
+        """构建并编译对话图；非测试环境按配置与模块绑定签名缓存，兼顾零重复构图与测试替身热替换。"""
+        global _GRAPH_CACHE
+        if not _GRAPH_CACHE_ENABLED:
+            return cls._compile_app()
+        key = _build_graph_cache_key()
+        with _GRAPH_CACHE_LOCK:
+            if _GRAPH_CACHE is not None and _GRAPH_CACHE[0] == key:
+                return _GRAPH_CACHE[1]
+        app = cls._compile_app()
+        with _GRAPH_CACHE_LOCK:
+            if _GRAPH_CACHE is None or _GRAPH_CACHE[0] != key:
+                _GRAPH_CACHE = (key, app)
+            return _GRAPH_CACHE[1]
+
     @staticmethod
-    def create_app():
+    def _compile_app():
         """构建并编译带有工具调度、知识库检索与记忆确认门的聊天状态图。"""
 
         def _get_time_str() -> str:

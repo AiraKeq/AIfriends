@@ -418,3 +418,146 @@ class SinglePassMindAndDedupeTests(TestCase):
             guard.flush(),
         ])
         self.assertEqual(streamed, '先别急着下定论。')
+
+    def test_cancellable_queue_event_wakes_next_text_and_cleans_waiter(self):
+        from web.views.friend.message.chat.tts_client import next_text_chunk
+
+        run = ChatRun()
+        text_q = CancellableQueue(run)
+
+        async def scenario():
+            def producer():
+                threading.Event().wait(0.005)
+                text_q.put('你好呀，')
+
+            thread = threading.Thread(target=producer, daemon=True)
+            thread.start()
+            peeked = await next_text_chunk(text_q, peek=True)
+            consumed = await next_text_chunk(text_q)
+            thread.join(timeout=1)
+            return peeked, consumed
+
+        peeked, consumed = asyncio.run(scenario())
+        self.assertEqual(peeked, '你好呀，')
+        self.assertEqual(consumed, '你好呀，')
+        self.assertEqual(text_q._async_waiters, [])
+
+    def test_cloned_voice_prestarts_run_task_and_skips_finish_task_on_empty_abort(self):
+        from web.views.friend.message.chat.tts_client import stream_dashscope_tts
+
+        def make_socket(events_before_finish):
+            sent = []
+            closed = {'flag': False}
+            text_done = asyncio.Event()
+            recv_queue = asyncio.Queue()
+            recv_queue.put_nowait(json.dumps({'header': {'event': 'task-started'}}))
+
+            class FakeSocket:
+                close_code = None
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *args):
+                    closed['flag'] = True
+                    self.close_code = 1000
+
+                async def send(self, raw):
+                    payload = json.loads(raw)
+                    sent.append(payload)
+                    action = (payload.get('header') or {}).get('action')
+                    if action == 'finish-task':
+                        text_done.set()
+
+                async def recv(self):
+                    return await recv_queue.get()
+
+                def __aiter__(self):
+                    async def gen():
+                        for ev in events_before_finish:
+                            yield ev
+                        await text_done.wait()
+                        yield json.dumps({'header': {'event': 'task-finished'}})
+                    return gen()
+
+            return FakeSocket(), sent, closed
+
+        # 场景A：复刻音色在 text_q 尚未进字时就提前发送 run-task 握手，进字后直接 continue-task
+        async def case_a():
+            run = ChatRun()
+            text_q, out_q = CancellableQueue(run), CancellableQueue(run)
+            sock, sent, _ = make_socket([b'pcm-bytes'])
+            run_task_seen = asyncio.Event()
+
+            orig_send = sock.send
+
+            async def wrapped_send(raw):
+                await orig_send(raw)
+                if json.loads(raw)['header']['action'] == 'run-task':
+                    run_task_seen.set()
+
+            sock.send = wrapped_send
+
+            async def connect(*a, **k):
+                return sock
+
+            task = asyncio.create_task(
+                stream_dashscope_tts(text_q, out_q, 'cosyvoice-v3.5-plus-cyrene35-demo', connect_fn=connect)
+            )
+            await asyncio.wait_for(run_task_seen.wait(), timeout=1.0)
+            self.assertEqual([p['header']['action'] for p in sent], ['run-task'])
+            text_q.put('终于等到你啦，')
+            text_q.put(None)
+            await asyncio.wait_for(task, timeout=1.0)
+            return sent, out_q.get_nowait()
+
+        sent_a, audio_item = asyncio.run(case_a())
+        self.assertEqual([p['header']['action'] for p in sent_a], ['run-task', 'continue-task', 'finish-task'])
+        self.assertIn('audio', audio_item)
+
+        # 场景B：已预启动后遇到空正文/中断（放回 None），直接关闭连接，绝不发 finish-task
+        async def case_b():
+            run = ChatRun()
+            text_q, out_q = CancellableQueue(run), CancellableQueue(run)
+            sock, sent, closed = make_socket([])
+            run_task_seen = asyncio.Event()
+            orig_send = sock.send
+
+            async def wrapped_send(raw):
+                await orig_send(raw)
+                if json.loads(raw)['header']['action'] == 'run-task':
+                    run_task_seen.set()
+
+            sock.send = wrapped_send
+
+            async def connect(*a, **k):
+                return sock
+
+            task = asyncio.create_task(
+                stream_dashscope_tts(text_q, out_q, 'cosyvoice-v3.5-plus-cyrene35-demo', connect_fn=connect)
+            )
+            await asyncio.wait_for(run_task_seen.wait(), timeout=1.0)
+            text_q.put(None)
+            await asyncio.wait_for(task, timeout=1.0)
+            return sent, closed['flag']
+
+        sent_b, closed_b = asyncio.run(case_b())
+        self.assertEqual([p['header']['action'] for p in sent_b], ['run-task'])
+        self.assertTrue(closed_b)
+
+        # 场景C：入队首元素已是 None（如秒触发确认门），连 run-task 也不发送
+        async def case_c():
+            run = ChatRun()
+            text_q, out_q = CancellableQueue(run), CancellableQueue(run)
+            text_q.put(None)
+            sock, sent, closed = make_socket([])
+
+            async def connect(*a, **k):
+                return sock
+
+            await stream_dashscope_tts(text_q, out_q, 'cosyvoice-v3.5-plus-cyrene35-demo', connect_fn=connect)
+            return sent, closed['flag']
+
+        sent_c, closed_c = asyncio.run(case_c())
+        self.assertEqual(sent_c, [])
+        self.assertTrue(closed_c)

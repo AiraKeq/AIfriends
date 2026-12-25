@@ -694,3 +694,63 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
         self.assertTrue(guard.blocked)
         self.assertIn(stream_out, TOOL_MARKUP_RECOVERY_TEMPLATES)
         self.assertNotIn(stream_out, SAFE_REFUSAL_TEMPLATES)
+
+    def test_chat_graph_cache_hits_and_invalidates_on_env_or_mock_changes(self):
+        from langgraph.checkpoint.memory import MemorySaver
+        from web.views.friend.message.chat import graph as graph_mod
+
+        compile_count = {'n': 0}
+        real_compile = graph_mod.ChatGraph._compile_app.__func__ if hasattr(graph_mod.ChatGraph._compile_app, '__func__') else graph_mod.ChatGraph._compile_app
+
+        def counting_compile():
+            compile_count['n'] += 1
+            return {'compiled_idx': compile_count['n']}
+
+        saver = MemorySaver()
+        fake_llm = SimpleNamespace(bind_tools=lambda *a, **k: SimpleNamespace())
+        try:
+            graph_mod.clear_chat_graph_cache()
+            with patch.object(graph_mod, '_GRAPH_CACHE_ENABLED', True), \
+                 patch.object(graph_mod.ChatGraph, '_compile_app', staticmethod(counting_compile)), \
+                 patch.object(graph_mod, 'get_checkpointer', return_value=saver), \
+                 patch.object(graph_mod, 'ChatOpenAI', return_value=fake_llm):
+                app1 = graph_mod.ChatGraph.create_app()
+                app2 = graph_mod.ChatGraph.create_app()
+                self.assertIs(app1, app2)
+                self.assertEqual(compile_count['n'], 1)
+
+                with patch.dict('os.environ', {'CHAT_CASUAL_THINKING': 'disabled'}):
+                    app3 = graph_mod.ChatGraph.create_app()
+                    self.assertIsNot(app3, app2)
+                    self.assertEqual(compile_count['n'], 2)
+
+                with patch.object(graph_mod, 'ChatOpenAI', return_value=SimpleNamespace()):
+                    app4 = graph_mod.ChatGraph.create_app()
+                    self.assertNotIn(app4, (app1, app3))
+                    self.assertEqual(compile_count['n'], 3)
+        finally:
+            graph_mod.clear_chat_graph_cache()
+            self.assertIsNotNone(real_compile)
+
+    def test_backend_warmup_guard_and_fault_isolation(self):
+        from web import warmup
+
+        self.assertFalse(warmup.start_background_warmup())
+        with patch.dict('os.environ', {'DISABLE_BACKEND_WARMUP': '1'}):
+            self.assertFalse(warmup.start_background_warmup())
+
+        calls = []
+        with patch('web.views.friend.message.chat.graph.ChatGraph.create_app', side_effect=RuntimeError('boom')), \
+             patch('web.views.friend.message.chat.graph.build_langfuse_callbacks', side_effect=lambda: calls.append('langfuse')), \
+             patch('web.documents.utils.custom_embeddings.CustomEmbeddings', side_effect=lambda: SimpleNamespace(embed_query=lambda q: calls.append(f'emb:{q}'))), \
+             patch('web.safety_store.query_safety_store', side_effect=lambda q: calls.append(f'safety:{q}')), \
+             patch('web.documents.utils.publication.published_knowledge_snapshot', side_effect=lambda: calls.append('snap')), \
+             patch('web.documents.utils.retriever.get_cached_knowledge_stores', side_effect=lambda *a, **k: (object(), object())), \
+             patch('web.documents.utils.retriever._get_hot_vector_table', side_effect=lambda db: calls.append('hot')), \
+             patch('web.documents.utils.scenarios._get_http_client', side_effect=lambda: calls.append('http')):
+            elapsed = warmup.warmup_sync()
+        self.assertGreaterEqual(elapsed, 0.0)
+        self.assertIn('langfuse', calls)
+        self.assertIn('safety:你好', calls)
+        self.assertIn('hot', calls)
+        self.assertIn('http', calls)

@@ -363,6 +363,8 @@ class MessageChatView(APIView):
         completed = False
         try:
             while not (generation_done.is_set() and audio_done.is_set() and out_q.empty()):
+                if generation_done.is_set():
+                    timings.setdefault('text_done_ms', int((time.perf_counter() - t0) * 1000))
                 try:
                     item = out_q.get(timeout=1)
                 except Empty:
@@ -377,6 +379,7 @@ class MessageChatView(APIView):
                     full_usage = item['usage']
                 if any(key in item for key in ('content', 'audio', 'error', 'warning', 'status')):
                     yield f'data: {json.dumps(item, ensure_ascii=False)}\n\n'
+            timings.setdefault('text_done_ms', int((time.perf_counter() - t0) * 1000))
             completed = True
         except ChatRunCancelled:
             event = {'event': 'cancelled'}
@@ -432,6 +435,7 @@ class MessageChatView(APIView):
             'kb_snippets': list(snap.get('kb_snippets') or []),
             'style_examples': list(snap.get('style_examples') or []),
             'latency_ms': latency_ms,
+            'text_done_ms': timings.get('text_done_ms'),
             'first_text_ms': timings.get('first_text_ms'),
             'first_audio_ms': timings.get('first_audio_ms'),
             'interrupted': bool(pending),

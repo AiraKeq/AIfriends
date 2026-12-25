@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import AsyncExitStack
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import wave
 import websockets
 
 from web.models.character import DEFAULT_VOICE_ID
+from web.views.friend.message.chat.voice_emotion import is_cloned_voice
 
 DASHSCOPE_WS_URL = 'wss://dashscope.aliyuncs.com/api-ws/v1/inference'
 DASHSCOPE_TTS_MODEL = 'cosyvoice-v3-flash'
@@ -110,8 +112,16 @@ async def wait_tts_started(ws) -> None:
                 raise RuntimeError('TTS start failed')
 
 
+def _queue_head_is_sentinel(text_q) -> bool:
+    """无阻塞检查队列首元素是否为结束哨兵 None，避免确认门或空回复提前触发 TTS 任务。"""
+    if hasattr(text_q, 'peek_nowait'):
+        has_item, value = text_q.peek_nowait()
+        return has_item and value is None
+    return False
+
+
 async def next_text_chunk(text_q, *, peek: bool = False):
-    """非阻塞轮询可取消队列，避免执行器线程泄漏未决阻塞 get。"""
+    """事件唤醒式读取可取消队列（兼容轻量测试假队列），避免 20ms 轮询引入额外首音延迟。"""
     while True:
         text_q.run.check()
         try:
@@ -121,7 +131,21 @@ async def next_text_chunk(text_q, *, peek: bool = False):
                 return text_q.peek()
             return text_q.get_nowait()
         except Empty:
-            await asyncio.sleep(0.02)
+            if hasattr(text_q, 'register_async_waiter'):
+                loop = asyncio.get_running_loop()
+                wake_event = asyncio.Event()
+                text_q.register_async_waiter(loop, wake_event)
+                try:
+                    if not text_q.empty():
+                        continue
+                    try:
+                        await asyncio.wait_for(wake_event.wait(), timeout=0.05)
+                    except TimeoutError:
+                        pass
+                finally:
+                    text_q.unregister_async_waiter(wake_event)
+            else:
+                await asyncio.sleep(0.02)
 
 
 async def drain_text_queue(text_q) -> None:
@@ -154,33 +178,41 @@ async def stream_dashscope_tts(text_q, out_q, voice: str, *, connect_fn=None, db
     headers = {'Authorization': f'Bearer {api_key}'}
     connector = connect_fn or websockets.connect
     log = dbg or (lambda _msg: None)
-    try:
-        ws = await connector(
-            DASHSCOPE_WS_URL,
-            additional_headers=headers,
-            open_timeout=10,
-            close_timeout=0.25,
-            max_size=None,
-        )
-    except Exception as exc:
-        log(f'dashscope connect fail: {type(exc).__name__}')
-        raise RuntimeError('TTS connection failed') from exc
 
+    async def open_ws():
+        try:
+            return await connector(
+                DASHSCOPE_WS_URL,
+                additional_headers=headers,
+                open_timeout=10,
+                close_timeout=0.25,
+                max_size=None,
+            )
+        except Exception as exc:
+            log(f'dashscope connect fail: {type(exc).__name__}')
+            raise RuntimeError('TTS connection failed') from exc
+
+    async def start_task(ws_conn, task_id: str, model: str, *, emotion: str | None) -> None:
+        await ws_conn.send(json.dumps(dashscope_run_task_payload(task_id, model, voice, emotion=emotion)))
+        if hasattr(ws_conn, 'recv'):
+            await wait_tts_started(ws_conn)
+
+    ws = await open_ws()
     task_id = str(uuid.uuid4())
     model = model_for_voice(voice)
     log(f'dashscope connected task={task_id[:8]} model={model}')
 
-    async def sender():
+    async def sender(ws_conn, active_task_id: str):
         while True:
             text = await next_text_chunk(text_q)
             if text is None:
-                await ws.send(json.dumps(dashscope_finish_payload(task_id)))
+                await ws_conn.send(json.dumps(dashscope_finish_payload(active_task_id)))
                 break
-            await ws.send(json.dumps(dashscope_text_payload(task_id, sanitize_tts_text(text) or text)))
+            await ws_conn.send(json.dumps(dashscope_text_payload(active_task_id, sanitize_tts_text(text) or text)))
 
-    async def receiver():
+    async def receiver(ws_conn):
         audio_frames = 0
-        async for msg in ws:
+        async for msg in ws_conn:
             if isinstance(msg, bytes):
                 audio_frames += 1
                 out_q.put({'audio': base64.b64encode(msg).decode('utf-8')})
@@ -197,14 +229,31 @@ async def stream_dashscope_tts(text_q, out_q, voice: str, *, connect_fn=None, db
                 log(f'dashscope task failed: {data}')
                 raise RuntimeError('TTS task failed')
 
-    async with ws:
-        # 确认门可能直接暂停且没有正文，空任务不触发供应商 run-task。
+    async with AsyncExitStack() as stack:
+        ws = await stack.enter_async_context(ws)
+        if _queue_head_is_sentinel(text_q):
+            return
+
+        prestarted = False
+        # 复刻音色不依赖文本情绪参数，趁大模型思考期并发完成 run-task -> task-started 握手。
+        if is_cloned_voice(voice) and hasattr(ws, 'recv'):
+            await start_task(ws, task_id, model, emotion=None)
+            prestarted = True
+
+        # 确认门或安全拦截可能无正文输出；若已预启动，直接退出由上下文安全关连接，不发空 finish-task。
         if await next_text_chunk(text_q, peek=True) is None:
             return
-        emotion = getattr(getattr(text_q, 'run', None), 'tts_emotion', None)
-        await ws.send(json.dumps(dashscope_run_task_payload(task_id, model, voice, emotion=emotion)))
-        await wait_tts_started(ws)
-        await run_duplex_pair(sender(), receiver())
+
+        if prestarted and getattr(ws, 'close_code', None) is not None:
+            ws = await stack.enter_async_context(await open_ws())
+            task_id = str(uuid.uuid4())
+            prestarted = False
+
+        if not prestarted:
+            emotion = getattr(getattr(text_q, 'run', None), 'tts_emotion', None)
+            await start_task(ws, task_id, model, emotion=emotion)
+
+        await run_duplex_pair(sender(ws, task_id), receiver(ws))
 
 
 async def stream_deepseek_tts(text_q, out_q, voice: str, *, connect_fn=None) -> None:
