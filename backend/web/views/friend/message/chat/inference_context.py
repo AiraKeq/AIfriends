@@ -419,7 +419,7 @@ def build_dsh_companion_system_prompt(friend_obj, *, temporal_hint: str = '') ->
 def _format_recalled_memories(memories: list[dict]) -> str:
     if not memories:
         return ''
-    lines = ['【与当前话题相关的长期记忆召回（请自然承接，切勿像初次见面或生硬背诵清单）】']
+    lines = ['【与当前话题相关的长期记忆召回（属于已核实的用户过往事实或共同经历，请自然承接回答，切勿误说“我没记住”或装作初次见面）】']
     for item in memories:
         tag = '已确认事实' if item.get('kind') == 'fact' else '过往对话片段'
         date_prefix = f'{item["created_at"]} ' if item.get('created_at') else ''
@@ -720,6 +720,7 @@ def build_inference_messages(
         isinstance(m, SystemMessage) and m.content == KB_GROUNDING_RULES
         for m in final_messages[len(invoke_messages):]
     )
+    memory_injected = False
     if rag_hit:
         spec = normalize_persona_spec(char_spec) if char_spec else {}
         tone = '、'.join(spec.get('tone') or []) or ('直奔重点、高信息密度' if style_mode == 'advisor' else '自然口语')
@@ -758,7 +759,8 @@ def build_inference_messages(
         )
         if style_note_msg is not None:
             final_messages.append(style_note_msg)
-    elif recalled_memory_note:
+            memory_injected = True
+    if recalled_memory_note and not memory_injected:
         final_messages.append(SystemMessage(content=recalled_memory_note))
 
     return trim_messages_for_inference(

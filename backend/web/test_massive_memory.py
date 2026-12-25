@@ -20,6 +20,7 @@ from web.models.character import Character
 from web.models.friend import Friend, FriendMemoryItem, FriendMessage
 from web.models.user import UserProfile
 from web.views.friend.message.chat import graph as graph_mod
+from web.views.friend.message.chat.grounding import KB_GROUNDING_RULES
 from web.views.friend.message.chat.inference_context import build_inference_messages
 from web.views.friend.message.chat.service import resume_friend_chat
 from web.views.friend.message.memory import update as summary_update
@@ -192,6 +193,17 @@ class MassiveMemoryPoolTests(TestCase):
             self.assertIsInstance(msgs_topic[-1], SystemMessage)
             self.assertIn('京都岚山', msgs_topic[-1].content)
             self.assertTrue(any('京都岚山' in r['content'] for r in recalled_out))
+
+            # 即便同轮命中知识库工具（rag_hit=True）与说话示例分支，尾部长期记忆召回也绝不能被静默丢弃
+            msgs_rag = build_inference_messages(
+                {'friend_id': self.friend.id, 'character_id': self.char.id, 'messages': [HumanMessage('想喝抹茶红豆汤了，像那次在京都一样')]},
+                casual_plain=False,
+                build_layered_prompt_fn=lambda f, **kw: f'基础人设\n\n{memory_store.get_prompt_core_memory_text(f)}',
+                with_grounding_rules_fn=lambda m: [*m, SystemMessage(content=KB_GROUNDING_RULES)],
+                max_turns=12,
+                token_budget=36000,
+            )
+            self.assertTrue(any('京都岚山' in getattr(m, 'content', '') for m in msgs_rag))
 
     def test_api_pin_and_episode_archiving_across_summary_rollover(self):
         embedder = _TopicSemanticEmbedder()

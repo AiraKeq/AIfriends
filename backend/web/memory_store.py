@@ -29,12 +29,19 @@ SMALL_MEMORY_INLINE_CHARS = int(os.getenv('MEMORY_INLINE_CHARS', '800'))
 MAX_PINNED_L4_FACTS = int(os.getenv('MEMORY_MAX_PINNED_L4', '15'))
 FALLBACK_UNPINNED_L4_FACTS = 3
 
-# 经 500 条真实记忆 + BGE-base-zh-v1.5 分布校准的阈值（正例 0.196–0.460，无关负例 >= 0.491）
-MEMORY_VECTOR_MAX_L2 = float(os.getenv('MEMORY_VECTOR_MAX_L2', '0.43'))
-MEMORY_HYBRID_ANCHOR_MAX_L2 = float(os.getenv('MEMORY_HYBRID_ANCHOR_MAX_L2', '0.56'))
+# 经 500 条真实记忆 + BGE-base-zh-v1.5 分布校准的阈值：
+# - 纯语义零关键词命中（bm25 < 1.2）：收紧到 <= 0.30（拦截日常泛闲聊/琐事误召回，保留强同义改写正例 <= 0.28）
+# - 词法共现+向量混合命中：放宽到 <= 0.39（保住“躲进木屋喝甜汤 -> 京都岚山暴雨热抹茶红豆汤”等 0.345 正例）
+# - 强锚点精确命中（如 Breville-878）：放宽到 <= 0.56
+MEMORY_PURE_VEC_MAX_L2 = float(os.getenv('MEMORY_PURE_VEC_MAX_L2', '0.30'))
+MEMORY_VECTOR_MAX_L2 = float(os.getenv('MEMORY_VECTOR_MAX_L2', '0.39'))
+MEMORY_HYBRID_ANCHOR_MAX_L2 = float(os.getenv('MEMORY_HYBRID_ANCHOR_MAX_L2', '0.49'))
+MEMORY_HYBRID_MIN_BM25 = float(os.getenv('MEMORY_HYBRID_MIN_BM25', '1.2'))
 MEMORY_BM25_MIN_SCORE = float(os.getenv('MEMORY_BM25_MIN_SCORE', '4.5'))
 MEMORY_BM25_ASCII_MIN_SCORE = float(os.getenv('MEMORY_BM25_ASCII_MIN_SCORE', '3.5'))
 MEMORY_BM25_FALLBACK_MIN_SCORE = float(os.getenv('MEMORY_BM25_FALLBACK_MIN_SCORE', '1.8'))
+MEMORY_SCORE_MARGIN_RATIO = float(os.getenv('MEMORY_SCORE_MARGIN_RATIO', '0.62'))
+MEMORY_SCORE_CLIFF_MIN = float(os.getenv('MEMORY_SCORE_CLIFF_MIN', '1.95'))
 
 _CORE_IMPORTANCE_RE = re.compile(
     r'叫|名字|称呼|姓名|昵称|我是|性别|'
@@ -49,7 +56,10 @@ _MEMORY_BM25_BOILERPLATE_RE = re.compile(
     r'最近|以前|平时|今天|昨天|明天|上次|刚才|现在|已经|一直|'
     r'觉得|喜欢吃|买过|买了一台|一台|一根|一只|一次|一个|一下|东西|事情|时候|有点|比较|特别|非常|真的'
 )
-_ASCII_TOKEN_RE = re.compile(r'[a-z0-9][a-z0-9._:/-]*[a-z0-9]|[a-z0-9]{2,}', re.IGNORECASE)
+_ASCII_TOKEN_RE = re.compile(
+    r'[a-z0-9]*[a-z][a-z0-9._:/-]*|[a-z0-9]+[._:/-][a-z0-9._:/-]+|\d{4,}',
+    re.IGNORECASE,
+)
 
 _EMBEDDER_LOCK = threading.Lock()
 _CACHED_EMBEDDER: dict[str, object] = {}
@@ -545,6 +555,19 @@ def get_friend_memory_pool_stats(friend: Friend) -> dict:
     }
 
 
+def _collect_safe_l4_rows(candidates: list[FriendMemoryItem], limit: int) -> list[FriendMemoryItem]:
+    """仅对少量 L4 候选行做安全复验，避免海量模式下逐条重跑 ONNX 导致数十秒卡顿。"""
+    safe: list[FriendMemoryItem] = []
+    for row in candidates:
+        blocked, _ = check_unsafe_user_input(row.content, for_memory=True)
+        if blocked:
+            continue
+        safe.append(row)
+        if len(safe) >= limit:
+            break
+    return safe
+
+
 def select_core_l4_facts(friend) -> tuple[list[str], int]:
     """返回常驻 L4 系统提示词的核心事实（有序列表）及池内总事实数。
 
@@ -559,34 +582,24 @@ def select_core_l4_facts(friend) -> tuple[list[str], int]:
         FriendMemoryItem.objects.filter(friend_id=friend.pk, kind=FriendMemoryItem.KIND_FACT)
         .order_by('id')
     )
-    safe_rows = []
-    for r in rows:
-        blocked, _ = check_unsafe_user_input(r.content, for_memory=True)
-        if not blocked:
-            safe_rows.append(r)
-
-    total_count = len(safe_rows)
+    total_count = len(rows)
     if total_count == 0:
         return [], 0
-    total_chars = sum(len(r.content) for r in safe_rows)
+
+    total_chars = sum(len(r.content) for r in rows)
     if total_count <= SMALL_MEMORY_INLINE_LIMIT and total_chars <= SMALL_MEMORY_INLINE_CHARS:
-        return [r.content for r in safe_rows], total_count
+        safe_small = _collect_safe_l4_rows(rows, SMALL_MEMORY_INLINE_LIMIT)
+        return [r.content for r in safe_small], len(safe_small)
 
-    selected_ids: set[int] = set()
-    for r in safe_rows:
-        if r.pinned and len(selected_ids) < MAX_PINNED_L4_FACTS:
-            selected_ids.add(r.id)
-    if not selected_ids:
-        for r in reversed(safe_rows):
-            selected_ids.add(r.id)
-            if len(selected_ids) >= FALLBACK_UNPINNED_L4_FACTS:
-                break
-
-    ordered = [r.content for r in safe_rows if r.id in selected_ids]
-    return ordered, total_count
+    pinned_candidates = [r for r in rows if r.pinned]
+    selected = _collect_safe_l4_rows(pinned_candidates, MAX_PINNED_L4_FACTS)
+    if not selected:
+        selected = _collect_safe_l4_rows(list(reversed(rows)), FALLBACK_UNPINNED_L4_FACTS)
+        selected.sort(key=lambda r: r.id)
+    return [r.content for r in selected], total_count
 
 
-_PAST_HABIT_RE = re.compile(r'旧习惯|以前(?:常|只|总是|喜欢)|曾经(?:常|只|喜欢)|过去习惯')
+_PAST_HABIT_RE = re.compile(r'旧习惯|以前(?:常|只|总是|喜欢|每天|习惯)|曾经(?:常|只|喜欢|每天)|过去习惯')
 
 
 def get_prompt_core_memory_text(friend) -> str:
@@ -689,20 +702,17 @@ def retrieve_relevant_memories(
 
     scored: list[tuple[float, dict]] = []
     for idx, entry in enumerate(hot.entries):
-        if entry.content in exclude:
-            continue
-        if recent_blob and entry.content in recent_blob:
-            continue
-
         dist = float(q_vecs[idx]) if q_vecs is not None else None
         bm25_score, matched = bm_list[idx]
         ascii_hit = bool(q_ascii and any(tok in q_ascii for tok in matched))
 
         if dist is not None:
-            vec_pass = dist <= MEMORY_VECTOR_MAX_L2
+            pure_vec_pass = dist <= MEMORY_PURE_VEC_MAX_L2
+            hybrid_vec_pass = bm25_score >= MEMORY_HYBRID_MIN_BM25 and dist <= MEMORY_VECTOR_MAX_L2
             bm_min = MEMORY_BM25_ASCII_MIN_SCORE if ascii_hit else MEMORY_BM25_MIN_SCORE
-            anchor_pass = bm25_score >= bm_min and dist <= MEMORY_HYBRID_ANCHOR_MAX_L2
-            if not (vec_pass or anchor_pass):
+            has_anchor_substance = ascii_hit or any(not tok.isdigit() for tok in matched) or len(set(matched)) >= 2
+            anchor_pass = has_anchor_substance and bm25_score >= bm_min and dist <= MEMORY_HYBRID_ANCHOR_MAX_L2
+            if not (pure_vec_pass or hybrid_vec_pass or anchor_pass):
                 continue
             semantic_signal = max(0.0, 1.0 - dist) * 2.0
             lexical_signal = min(1.5, bm25_score / 10.0)
@@ -712,12 +722,8 @@ def retrieve_relevant_memories(
             semantic_signal = 0.0
             lexical_signal = bm25_score
 
-        blocked, _ = check_unsafe_user_input(entry.content, for_memory=True)
-        if blocked:
-            continue
-
         recency_norm = (entry.created_ts - hot.min_ts) / hot.ts_span
-        past_penalty = 0.18 if _PAST_HABIT_RE.search(entry.content) else 0.0
+        past_penalty = 0.22 if _PAST_HABIT_RE.search(entry.content) else 0.0
         rank_score = (
             semantic_signal
             + lexical_signal
@@ -740,5 +746,27 @@ def retrieve_relevant_memories(
             },
         ))
 
+    if not scored:
+        return []
+
     scored.sort(key=lambda item: (-item[0], item[1]['distance'] if item[1]['distance'] is not None else 9.9))
-    return [item[1] for item in scored[:k]]
+    # 先以真实最高分确定相关性断崖，再剔除 L4 已常驻或近轮刚说过的内容，防止 L4 置顶后底噪填补上来
+    top_score = scored[0][0]
+    min_keep_score = max(MEMORY_SCORE_CLIFF_MIN, top_score * MEMORY_SCORE_MARGIN_RATIO) if top_score >= 2.2 else 0.0
+
+    results: list[dict] = []
+    for rank_score, payload in scored:
+        if min_keep_score and rank_score < min_keep_score and payload['bm25_score'] < MEMORY_BM25_ASCII_MIN_SCORE:
+            continue
+        content = payload['content']
+        if content in exclude:
+            continue
+        if recent_blob and content in recent_blob:
+            continue
+        blocked, _ = check_unsafe_user_input(content, for_memory=True)
+        if blocked:
+            continue
+        results.append(payload)
+        if len(results) >= k:
+            break
+    return results
