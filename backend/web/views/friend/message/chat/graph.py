@@ -170,6 +170,7 @@ class AgentState(TypedDict):
     temporal_hint: str | None
     affective_state: dict | None
     style_examples: list[dict] | None
+    recalled_memories: list[dict] | None
 
 
 _GRAPH_CACHE_LOCK = threading.Lock()
@@ -350,6 +351,7 @@ class ChatGraph:
             instruction=None,
             casual_plain: bool = False,
             style_examples_out: list[dict] | None = None,
+            recalled_memories_out: list[dict] | None = None,
         ):
             # 保留直接调用 build_layered_prompt(...) 的显式入口以热同步最新五层提示词并满足静态门禁。
             return build_inference_messages(
@@ -363,6 +365,7 @@ class ChatGraph:
                 with_grounding_rules_fn=lambda msgs: with_grounding_rules(msgs),
                 prefetch_style_examples_fn=_prefetch_character_examples,
                 style_examples_out=style_examples_out,
+                recalled_memories_out=recalled_memories_out,
                 max_turns=CHAT_HISTORY_WINDOW_TURNS,
                 token_budget=CHAT_INPUT_TOKEN_BUDGET,
             )
@@ -475,12 +478,14 @@ class ChatGraph:
                 )
 
             collected_styles: list[dict] = []
+            collected_memories: list[dict] = []
             try:
                 invoke_messages = inference_view(
                     state,
                     instruction=instruction,
                     casual_plain=use_casual_plain,
                     style_examples_out=collected_styles,
+                    recalled_memories_out=collected_memories,
                 )
             except ContextBudgetExceeded:
                 return {'messages': [context_limit_answer()], 'compliance_retry_needed': False}
@@ -542,6 +547,8 @@ class ChatGraph:
             out = {'messages': [res], 'compliance_retry_needed': False}
             if collected_styles:
                 out['style_examples'] = collected_styles
+            if collected_memories:
+                out['recalled_memories'] = collected_memories
             if mind is not None:
                 out['affective_state'] = mind
             return out
@@ -622,13 +629,10 @@ class ChatGraph:
             )
             if fact and friend_id and not blocked_unsafe:
                 try:
+                    from web.memory_store import add_confirmed_fact
+
                     friend = Friend.objects.get(pk=friend_id)
-                    existing = [ln.strip() for ln in (friend.memory or '').splitlines() if ln.strip()]
-                    if fact not in existing:
-                        existing.append(fact)
-                        friend.memory = '\n'.join(existing)
-                        friend.save(update_fields=['memory'])
-                    written = True
+                    written = add_confirmed_fact(friend, fact)
                 except Friend.DoesNotExist:
                     pass
             if blocked_unsafe:
@@ -712,6 +716,7 @@ class ChatGraph:
                 'kb_sources': [],
                 'kb_snippets': [],
                 'style_examples': [],
+                'recalled_memories': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 0,
                 'web_pending_query': None,
@@ -739,6 +744,7 @@ class ChatGraph:
                 'kb_sources': [],
                 'kb_snippets': [],
                 'style_examples': [],
+                'recalled_memories': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 0,
                 'web_pending_query': None,
@@ -764,6 +770,7 @@ class ChatGraph:
                 'kb_sources': [],
                 'kb_snippets': [],
                 'style_examples': [],
+                'recalled_memories': [],
                 'web_searched_this_turn': False,
                 'web_followup_ttl': 1 if keep_web_followup else 0,
                 'web_pending_query': state.get('web_pending_query') if keep_web_followup else None,

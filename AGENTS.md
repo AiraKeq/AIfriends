@@ -10,7 +10,7 @@ python manage.py makemigrations --check --dry-run
 python check_repo_guardrails.py
 
 # 2. 后端回归（Windows 沙箱外含原生 LanceDB 发布测试；沙箱内可先排除 web.test_native_knowledge_publication）
-python manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
+python manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_massive_memory web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
 # 3. 前端修改后构建校验
 cd ../frontend

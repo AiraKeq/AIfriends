@@ -270,6 +270,8 @@ def build_companion_priming_pairs(character, *, include_mind_tag: bool = False) 
 
 def build_system_prompt(friend, *, include_scene_tools: bool = True) -> str:
     """按五层顺序拼系统提示词（v2），自动区分知识顾问与日常陪伴风格。"""
+    from web.memory_store import get_prompt_core_memory_text
+
     character = friend.character
     style_mode = resolve_style_mode(character)
     if style_mode == 'advisor':
@@ -282,6 +284,6 @@ def build_system_prompt(friend, *, include_scene_tools: bool = True) -> str:
         persona_block(character),
         scene_block() if include_scene_tools else '',
         legacy_style_block(),
-        state_block(getattr(friend, 'memory', ''), getattr(friend, 'session_summary', '')),
+        state_block(get_prompt_core_memory_text(friend), getattr(friend, 'session_summary', '')),
     ]
     return '\n\n'.join(block for block in blocks if block)

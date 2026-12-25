@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from web.chat_context import ContextBudgetExceeded, message_token_upper_bound, trim_messages_for_inference
 from web.chat_runtime import visible_answer
 from web.chat_safety import filter_safe_history_messages, sanitize_memory_lines, sanitize_model_output
+from web.memory_store import get_prompt_core_memory_text, retrieve_relevant_memories, select_core_l4_facts
 from web.models.friend import Friend
 from web.persona import (
     build_companion_priming_pairs,
@@ -257,6 +258,7 @@ def turn_trace_snapshot(state, override_status: str | None = None) -> dict:
         'kb_references': list(state.get('kb_references') or []),
         'kb_snippets': list(state.get('kb_snippets') or []),
         'style_examples': list(state.get('style_examples') or []),
+        'recalled_memories': list(state.get('recalled_memories') or []),
     }
 
 
@@ -287,7 +289,7 @@ def _sync_system_message(
         if friend_obj is not None:
             first_content = refresh_system_memory_sections(
                 first_content,
-                friend_obj.memory,
+                get_prompt_core_memory_text(friend_obj),
                 friend_obj.session_summary,
             )
         if state.get('character_id') is not None and prompt_layers_version() != 'v1' and style_mode == 'companion':
@@ -302,7 +304,7 @@ def _sync_system_message(
     if friend_obj is not None:
         base_sys = refresh_system_memory_sections(
             base_sys,
-            friend_obj.memory,
+            get_prompt_core_memory_text(friend_obj),
             friend_obj.session_summary,
         )
     invoke_messages.insert(0, SystemMessage(content=base_sys))
@@ -406,7 +408,7 @@ def build_dsh_companion_system_prompt(friend_obj, *, temporal_hint: str = '') ->
             '遇到对方失落难过时，顺着角色本来的温柔陪伴接住，不摆辅导员或家长架子说教，也不每句都用“……还是……？”二选一问句收尾。'
         ),
         persona_block(char_obj),
-        state_block(getattr(friend_obj, 'memory', ''), getattr(friend_obj, 'session_summary', '')),
+        state_block(get_prompt_core_memory_text(friend_obj), getattr(friend_obj, 'session_summary', '')),
     ]
     cold_date = _format_cold_date_reminder(temporal_hint)
     if cold_date:
@@ -414,15 +416,64 @@ def build_dsh_companion_system_prompt(friend_obj, *, temporal_hint: str = '') ->
     return '\n\n'.join(b for b in blocks if b)
 
 
+def _format_recalled_memories(memories: list[dict]) -> str:
+    if not memories:
+        return ''
+    lines = ['【与当前话题相关的长期记忆召回（请自然承接，切勿像初次见面或生硬背诵清单）】']
+    for item in memories:
+        tag = '已确认事实' if item.get('kind') == 'fact' else '过往对话片段'
+        date_prefix = f'{item["created_at"]} ' if item.get('created_at') else ''
+        lines.append(f'- [{date_prefix}{tag}] {str(item.get("content") or "").strip()}')
+    return '\n'.join(lines)
+
+
+def _collect_tail_recalled_memories(
+    friend_obj,
+    invoke_messages: list[BaseMessage],
+    query: str,
+    recalled_memories_out: list[dict] | None,
+) -> str:
+    """从海量记忆池按当前发言召回相关但尚未在 L4 或近几轮直接出现的长期记忆，放入末尾保护前缀缓存。"""
+    if friend_obj is None or not query:
+        return ''
+    core_lines, _ = select_core_l4_facts(friend_obj)
+    prior_msgs = invoke_messages[:-1] if (invoke_messages and isinstance(invoke_messages[-1], HumanMessage)) else invoke_messages
+    recent_texts = tuple(_message_text(m) for m in prior_msgs[-6:])
+    recalled = retrieve_relevant_memories(
+        friend_obj,
+        query,
+        k=4,
+        exclude_contents=set(core_lines),
+        recent_texts=recent_texts,
+    )
+    if not recalled:
+        return ''
+    if recalled_memories_out is not None:
+        for item in recalled:
+            content = str(item.get('content') or '').strip()
+            recalled_memories_out.append({
+                'kind': item.get('kind') or 'fact',
+                'content': content[:160] + ('...' if len(content) > 160 else ''),
+                'pinned': bool(item.get('pinned')),
+                'created_at': item.get('created_at') or '',
+                'distance': item.get('distance'),
+                'bm25_score': item.get('bm25_score'),
+            })
+    return _format_recalled_memories(recalled)
+
+
 def _format_prefetched_style_examples(
     char_name: str,
     examples: list[dict],
     *,
     dynamic_tail: str = '',
+    recalled_memory_note: str = '',
 ) -> SystemMessage | None:
     sections: list[str] = []
     if dynamic_tail:
         sections.append(dynamic_tail)
+    if recalled_memory_note:
+        sections.append(recalled_memory_note)
     if examples:
         who = f'「{char_name}」' if char_name else '当前角色'
         lines = [
@@ -498,6 +549,7 @@ def build_inference_messages(
     with_grounding_rules_fn,
     prefetch_style_examples_fn=None,
     style_examples_out: list[dict] | None = None,
+    recalled_memories_out: list[dict] | None = None,
     max_turns: int,
     token_budget: int,
 ) -> list[BaseMessage]:
@@ -509,6 +561,11 @@ def build_inference_messages(
     last_user_query = _last_human_query(invoke_messages)
 
     plain_direct = wants_plain_direct_mode(state)
+    recalled_memory_note = (
+        _collect_tail_recalled_memories(friend_obj, invoke_messages, last_user_query, recalled_memories_out)
+        if allow_retry_hint
+        else ''
+    )
     dsh_companion = casual_plain and style_mode == 'companion' and not plain_direct
     if casual_plain and char_obj is not None and prompt_layers_version() != 'v1':
         target_friend = friend_obj or SimpleNamespace(character=char_obj, memory='', session_summary='')
@@ -549,7 +606,12 @@ def build_inference_messages(
                     )
                     kb_dialogue_msgs.append(HumanMessage(content=u_text))
                     kb_dialogue_msgs.append(AIMessage(content=f'{prefix}{a_text}'))
-        style_note_msg = _format_prefetched_style_examples(char_name, style_examples, dynamic_tail=dynamic_tail)
+        style_note_msg = _format_prefetched_style_examples(
+            char_name,
+            style_examples,
+            dynamic_tail=dynamic_tail,
+            recalled_memory_note=recalled_memory_note,
+        )
         tail_extra_msgs: list[BaseMessage] = [*kb_dialogue_msgs]
         style_reserve = (
             message_token_upper_bound([*tail_extra_msgs, *([style_note_msg] if style_note_msg is not None else [])]) - 8
@@ -689,9 +751,15 @@ def build_inference_messages(
     elif not plain_direct and style_mode == 'companion' and prefetch_style_examples_fn is not None and last_user_query:
         style_examples = prefetch_style_examples_fn(state, last_user_query) or []
         _record_style_references(style_examples_out, style_examples)
-        style_note_msg = _format_prefetched_style_examples(char_name, style_examples)
+        style_note_msg = _format_prefetched_style_examples(
+            char_name,
+            style_examples,
+            recalled_memory_note=recalled_memory_note,
+        )
         if style_note_msg is not None:
             final_messages.append(style_note_msg)
+    elif recalled_memory_note:
+        final_messages.append(SystemMessage(content=recalled_memory_note))
 
     return trim_messages_for_inference(
         final_messages,

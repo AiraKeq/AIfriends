@@ -20,6 +20,7 @@ def warmup_sync() -> float:
     from web.documents.utils.publication import published_knowledge_snapshot
     from web.documents.utils.retriever import TABLE_NAME, _get_hot_vector_table, get_cached_knowledge_stores
     from web.documents.utils.scenarios import _get_http_client as get_scenario_http_client
+    from web.memory_store import _get_memory_embedder
     from web.safety_store import query_safety_store
     from web.views.friend.message.chat.graph import DOCS_DIR, ChatGraph, build_langfuse_callbacks
 
@@ -40,6 +41,7 @@ def warmup_sync() -> float:
         ('langfuse', lambda: build_langfuse_callbacks()),
         ('embeddings', lambda: CustomEmbeddings().embed_query('预热')),
         ('safety_store', lambda: query_safety_store('你好')),
+        ('memory_embedder', _get_memory_embedder),
         ('knowledge_and_hot_table', _warmup_knowledge),
         ('scenario_http', lambda: get_scenario_http_client()),
     )

@@ -164,6 +164,7 @@ def prepare_chat_run(
         'kb_searched_this_turn': False,
         'kb_results': [],
         'kb_retry_turn': False,
+        'recalled_memories': [],
         'web_searched_this_turn': False,
         'web_followup_turn': False,
         'task_route': None,

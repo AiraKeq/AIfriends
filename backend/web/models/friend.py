@@ -38,3 +38,39 @@ class FriendMessage(models.Model):
 
     def __str__(self):
         return f"{self.friend.character.name} - {self.friend.me.user.username} - {self.user_message[:50]} - {localtime(self.create_time).strftime('%Y-%m-%d %H:%M:%S')}"
+
+
+class FriendMemoryItem(models.Model):
+    """海量长期记忆池条目：独立存储无限条用户授权事实（fact）与周期对话片段（episode）。"""
+
+    KIND_FACT = 'fact'
+    KIND_EPISODE = 'episode'
+    KIND_CHOICES = (
+        (KIND_FACT, '用户授权事实'),
+        (KIND_EPISODE, '历史对话片段'),
+    )
+
+    friend = models.ForeignKey(Friend, on_delete=models.CASCADE, related_name='memory_items')
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES, default=KIND_FACT, db_index=True)
+    content = models.TextField(max_length=2000)
+    content_hash = models.CharField(max_length=64, db_index=True)
+    pinned = models.BooleanField(default=False)
+    salience = models.FloatField(default=1.0)
+    source_message_id = models.PositiveBigIntegerField(default=0)
+    create_time = models.DateTimeField(default=now)
+    update_time = models.DateTimeField(default=now)
+
+    class Meta:
+        db_table = 'web_friend_memory_item'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['friend', 'kind', 'content_hash'],
+                name='uniq_friend_memory_item',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['friend', 'kind', '-create_time']),
+        ]
+
+    def __str__(self):
+        return f"[{self.kind}] friend={self.friend_id} pinned={self.pinned}: {self.content[:40]}"

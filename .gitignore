@@ -14,6 +14,7 @@
 # 知识库与独立安全向量索引运行时存储目录，不进 Git
 backend/web/documents/lancedb_storage/
 backend/safety_lancedb/
+backend/memory_lancedb/
 
 # ── Python ────────────────────────────────────────────────────
 .venv/

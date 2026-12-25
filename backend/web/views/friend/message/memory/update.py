@@ -1,5 +1,5 @@
 from django.db.models import Max
-from django.utils.timezone import now
+from django.utils.timezone import localtime, now
 from langchain_core.messages import HumanMessage, SystemMessage
 import time
 from web.chat_runtime import collect_usage
@@ -9,10 +9,47 @@ from web.chat_safety import (
     is_prompt_override_attack,
     sanitize_memory_lines,
 )
+from web.memory_store import archive_friend_episode
 
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
 from web.views.friend.message.memory.graph import MemoryGraph
+
+
+def _filter_safe_messages(messages):
+    safe = []
+    for m in messages:
+        if (
+            contains_unsafe_language(m.user_message)
+            or is_prompt_override_attack(m.user_message)
+            or contains_unsafe_language(m.output)
+            or (m.output or '').strip() in ALL_REFUSAL_TEMPLATES
+        ):
+            continue
+        safe.append(m)
+    return safe
+
+
+def _format_episode_highlight(messages) -> str:
+    """将当前批次的安全对话压缩为保留细节实体与约定的片段档案，存入海量记忆池。"""
+    safe = _filter_safe_messages(messages)
+    if not safe:
+        return ''
+    ts_str = localtime(safe[-1].create_time).strftime('%Y-%m-%d %H:%M')
+    lines = [f'【{ts_str} 历史对话片段】']
+    budget = 1150
+    used = len(lines[0])
+    for m in safe:
+        u = ' '.join((m.user_message or '').split())[:130]
+        a = ' '.join((m.output or '').split())[:130]
+        if not (u or a):
+            continue
+        row = f'用户：{u}｜回应：{a}'
+        if used + len(row) + 1 > budget:
+            break
+        lines.append(row)
+        used += len(row) + 1
+    return '\n'.join(lines) if len(lines) > 1 else ''
 
 
 def create_system_message():
@@ -27,21 +64,14 @@ def create_human_message(friend, *, messages=None):
     if messages is None:
         messages = list(FriendMessage.objects.filter(friend=friend).order_by('-id')[:10])
         messages.reverse()
-    for m in messages:
-        if (
-            contains_unsafe_language(m.user_message)
-            or is_prompt_override_attack(m.user_message)
-            or contains_unsafe_language(m.output)
-            or (m.output or '').strip() in ALL_REFUSAL_TEMPLATES
-        ):
-            continue
+    for m in _filter_safe_messages(messages):
         prompt += f'user: {m.user_message}\n'
         prompt += f'ai: {m.output}\n'
     return HumanMessage(prompt)
 
 
 def update_memory(friend, *, expected_revision=None, through_id=None, turn_id=None, channel='web'):
-    """调用记忆图，把「已有摘要 + 最近对话」压成稳定对话摘要写入 Friend.session_summary。
+    """调用记忆图，把「已有摘要 + 最近对话」压成稳定对话摘要写入 Friend.session_summary，并将本段对话归档进海量记忆池。
 
     注意：绝不修改或覆盖 Friend.memory（后者严格仅存用户确认门授权的个人事实）。
     """
@@ -83,8 +113,13 @@ def update_memory(friend, *, expected_revision=None, through_id=None, turn_id=No
     if not summary:
         return False
     # 原子比较修订号：用户清空或其他任务先写入后，旧结果不能覆盖新状态。
-    return bool(Friend.objects.filter(
+    updated = bool(Friend.objects.filter(
         pk=friend.pk, summary_revision=revision, summary_message_id=friend.summary_message_id,
     ).update(
         session_summary=summary, summary_message_id=messages[-1].id, update_time=now(),
     ))
+    if updated:
+        episode_text = _format_episode_highlight(messages)
+        if episode_text:
+            archive_friend_episode(friend, episode_text, source_message_id=messages[-1].id)
+    return updated
