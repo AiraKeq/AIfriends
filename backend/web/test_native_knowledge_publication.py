@@ -203,3 +203,126 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             self.assertEqual(len(onnx_runs), 1)
             self.assertEqual(len(v1), 2)
             self.assertAlmostEqual(v1[0], v2[0], places=6)
+
+    def test_dialogue_doc_auto_splits_and_scenario_locks_retrieval_with_concurrent_cache(self):
+        from types import SimpleNamespace
+        from langchain_community.vectorstores import LanceDB
+        from web.documents.utils import scenarios
+        from web.documents.utils.retriever import clear_retrieval_caches, retrieve_character_style_examples
+
+        scenarios.clear_scenario_caches()
+        clear_retrieval_caches()
+
+        multi_doc = self.root / 'multi_examples.md'
+        multi_doc.write_text(
+            '# 角色示例\n\n'
+            '## 初次见面与重逢问候\n'
+            '- 用户说：「你好啊」\n  回：「嗨，好久不见呀。」\n'
+            '- 用户说：「最近好久没聊啦，你在干嘛呢」\n  回：「在看窗外飘过的云呢。」\n\n'
+            '## 道歉 / 和好\n'
+            '- 用户说：「对不起」\n  回：「见到你我就消气啦，你会一直在我身边吗？」\n\n'
+            '## 想念 / 撒娇\n'
+            '- 用户说：「好久没见到你了，有点想你」\n  回：「我也一直在等你呀。」\n',
+            encoding='utf-8',
+        )
+        parsed = writer.parse_document_to_chunks(multi_doc, 'multi_examples.md', character_id='21', doc_id='201')
+        self.assertEqual(len(parsed), 4)
+        self.assertEqual(
+            [c.metadata['scenario_id'] for c in parsed],
+            ['greeting_reunion', 'greeting_reunion', 'repair_apology', 'missing_companionship'],
+        )
+
+        # 构造“假词面碰撞”诱饵（repair_apology 带“一直/见到你/我吗”且向量更近）对比想念样本
+        rows = pa.Table.from_pylist([
+            {
+                'id': 'bait-repair',
+                'vector': [0.98, 0.20],
+                'text': parsed[2].page_content,
+                'metadata': parsed[2].metadata,
+            },
+            {
+                'id': 'target-missing',
+                'vector': [0.85, 0.52],
+                'text': parsed[3].page_content,
+                'metadata': parsed[3].metadata,
+            },
+            {
+                'id': 'target-greeting',
+                'vector': [0.10, 0.99],
+                'text': parsed[1].page_content,
+                'metadata': parsed[1].metadata,
+            },
+        ])
+        self.db.create_table(writer.TABLE_NAME, data=rows, mode='overwrite')
+        emb = SimpleNamespace(embed_query=lambda _q: [1.0, 0.0])
+        vdb = LanceDB(connection=self.db, embedding=emb, table_name=writer.TABLE_NAME)
+
+        # 1. 小模型并发预判 + 进程缓存验证：同问句第2次命中 cache 不再发 HTTP 请求
+        http_calls = []
+
+        class FakeResp:
+            status_code = 200
+
+            def json(self):
+                return {'choices': [{'message': {'content': '6'}}]}
+
+        def fake_post(*_a, **_kw):
+            http_calls.append(1)
+            return FakeResp()
+
+        fake_client = SimpleNamespace(post=fake_post)
+        with patch.object(scenarios, '_get_http_client', return_value=fake_client), \
+                patch.object(scenarios, '_classifier_endpoint_config', return_value=('http://mock', 'k', 'qwen-flash', {})):
+            scenarios.submit_scenario_classification('turn-s1', '你会一直陪着我吗', allow_llm=True)
+            meta1 = {}
+            hits = retrieve_character_style_examples(
+                '你会一直陪着我吗',
+                vdb,
+                db=self.db,
+                character_id=21,
+                published_versions={'201': 1},
+                k=2,
+                max_distance=1.15,
+                turn_id='turn-s1',
+                allow_llm_classifier=True,
+                scenario_out=meta1,
+            )
+            self.assertEqual(meta1['scenario_id'], 'missing_companionship')
+            self.assertEqual(len(hits), 1)
+            self.assertEqual(hits[0]['scenario_id'], 'missing_companionship')
+            self.assertEqual(len(http_calls), 1)
+
+            meta2 = {}
+            hits2 = retrieve_character_style_examples(
+                '你会一直陪着我吗',
+                vdb,
+                db=self.db,
+                character_id=21,
+                published_versions={'201': 1},
+                k=2,
+                max_distance=1.15,
+                allow_llm_classifier=True,
+                scenario_out=meta2,
+            )
+            self.assertEqual(meta2['classifier_source'], 'cache')
+            self.assertEqual(len(http_calls), 1)
+            self.assertEqual(hits2[0]['scenario_id'], 'missing_companionship')
+
+        # 2. 目标情景为空时安全回退全池，以及分类超时安全 fail-open 降级
+        fallback_hits = retrieve_character_style_examples(
+            '周末一起出去玩',
+            vdb,
+            db=self.db,
+            character_id=21,
+            published_versions={'201': 1},
+            k=2,
+            max_distance=1.15,
+            scenario_id='invite_activity',
+        )
+        self.assertEqual(len(fallback_hits), 2)
+
+        with patch.object(scenarios, '_get_http_client', return_value=SimpleNamespace(post=lambda *a, **k: (_ for _ in ()).throw(TimeoutError('timeout')))), \
+                patch.object(scenarios, '_classifier_endpoint_config', return_value=('http://mock', 'k', 'qwen-flash', {})):
+            pred = scenarios.classify_chat_scenario('对不起，我错了', allow_llm=True)
+            self.assertEqual(pred.scenario_id, 'repair_apology')
+            self.assertEqual(pred.source, 'fallback')

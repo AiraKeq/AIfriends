@@ -215,6 +215,8 @@ class ChatGraph:
         )
 
         def _prefetch_character_examples(state: AgentState, query_text: str) -> list[dict]:
+            from web.chat_runtime import visible_answer
+
             _f_obj, char_obj, style_mode = resolve_state_context(state)
             if style_mode != 'companion' or char_obj is None:
                 return []
@@ -232,6 +234,14 @@ class ChatGraph:
                     CustomEmbeddings,
                     LanceDB,
                 )
+                prev_ai = next(
+                    (
+                        visible_answer(m)
+                        for m in reversed(state.get('messages') or ())
+                        if isinstance(m, AIMessage)
+                    ),
+                    '',
+                )
                 return retrieve_character_style_examples(
                     query_text,
                     vector_db,
@@ -240,6 +250,8 @@ class ChatGraph:
                     published_versions=published_versions,
                     k=2,
                     max_distance=1.15,
+                    turn_id=state.get('turn_id'),
+                    prev_assistant_text=prev_ai,
                 )
             except Exception:
                 return []

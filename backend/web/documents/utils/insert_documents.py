@@ -23,6 +23,7 @@ from pypdf import PdfReader
 from web.documents.utils.custom_embeddings import CustomEmbeddings
 from web.documents.utils.retriever import clear_retrieval_caches
 from web.documents.utils.publication import serialize_knowledge_write
+from web.documents.utils.scenarios import infer_chunk_scenario, split_dialogue_examples_if_needed
 
 DOCS_SUBDIR = Path('web') / 'documents'
 TABLE_NAME = 'my_knowledge_base'
@@ -51,14 +52,24 @@ def _read_text_file(path: Path) -> str:
     return path.read_text(encoding='utf-8', errors='ignore')
 
 
-def _make_chunk(content: str, source: str, section: str = '', character_id: str = 'global', doc_id: str = ''):
+def _make_chunk(
+    content: str,
+    source: str,
+    section: str = '',
+    character_id: str = 'global',
+    doc_id: str = '',
+    scenario_id: str | None = None,
+):
+    sec = section.strip() or '（无小节）'
+    sid = scenario_id if scenario_id is not None else infer_chunk_scenario(source, sec, content)
     return Document(
         page_content=content,
         metadata={
             'source': source,
-            'section': section.strip() or '（无小节）',
+            'section': sec,
             'character_id': str(character_id or 'global'),
             'doc_id': str(doc_id or f'file:{source}'),
+            'scenario_id': sid,
         },
     )
 
@@ -69,7 +80,7 @@ def parse_document_to_chunks(
     character_id: str = 'global',
     doc_id: str = '',
 ) -> list[Document]:
-    """将单个 .md / .txt / .pdf 文件解析并切分为带溯源与角色隔离 metadata 的片段。"""
+    """将单个 .md / .txt / .pdf 文件解析并切分为带溯源、角色隔离与情景标签 metadata 的片段。"""
     ext = file_path.suffix.lower()
     length_splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
@@ -118,15 +129,17 @@ def parse_document_to_chunks(
                     or piece.metadata.get('subsection')
                     or ''
                 )
-                for sub in length_splitter.split_text(piece.page_content):
-                    if sub.strip():
-                        chunks.append(_make_chunk(sub.strip(), source_name, section, character_id, doc_id))
+                for block in split_dialogue_examples_if_needed(piece.page_content, section):
+                    for sub in length_splitter.split_text(block):
+                        if sub.strip():
+                            chunks.append(_make_chunk(sub.strip(), source_name, section, character_id, doc_id))
             if chunks:
                 return chunks
 
-    for sub in length_splitter.split_text(text):
-        if sub.strip():
-            chunks.append(_make_chunk(sub.strip(), source_name, '', character_id, doc_id))
+    for block in split_dialogue_examples_if_needed(text):
+        for sub in length_splitter.split_text(block):
+            if sub.strip():
+                chunks.append(_make_chunk(sub.strip(), source_name, '', character_id, doc_id))
     return chunks
 
 
@@ -247,7 +260,17 @@ def upsert_document_chunks(
         raise ValueError('增量发布必须提供文档标识')
     rows = _embedded_rows(chunks, embeddings)
     schema = getattr(table, 'schema', None)
-    payload = pa.Table.from_pylist(rows, schema=schema) if isinstance(schema, pa.Schema) else rows
+    if isinstance(schema, pa.Schema):
+        try:
+            allowed_meta = {c.name for c in getattr(schema.field('metadata'), 'type', [])}
+        except Exception:
+            allowed_meta = set()
+        if allowed_meta:
+            for row in rows:
+                row['metadata'] = {k: v for k, v in (row.get('metadata') or {}).items() if k in allowed_meta}
+        payload = pa.Table.from_pylist(rows, schema=schema)
+    else:
+        payload = rows
     # 一个Lance提交内替换该文档；embedding失败或merge失败都不先删除旧片段。
     table.merge_insert('id').when_matched_update_all().when_not_matched_insert_all().when_not_matched_by_source_delete(
         f'metadata.doc_id = {_sql_quote(doc_id)}',

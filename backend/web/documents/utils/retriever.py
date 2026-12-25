@@ -78,6 +78,7 @@ class ChunkRecord:
     character_id: str = 'global'
     doc_id: str = ''
     chunk_id: str = ''
+    scenario_id: str = ''
 
 
 class BM25Index:
@@ -314,6 +315,7 @@ class HotVectorTable:
                         'character_id': rec.character_id,
                         'doc_id': rec.doc_id,
                         'chunk_id': rec.chunk_id,
+                        'scenario_id': rec.scenario_id,
                     },
                 ),
                 float(dists[pos]),
@@ -323,6 +325,8 @@ class HotVectorTable:
 
 def _get_hot_vector_table(vector_db) -> HotVectorTable | None:
     """获取或构建当前 LanceDB 表对应的内存热索引（表行超限或 mock 对象时自动回退 None）。"""
+    from web.documents.utils.scenarios import infer_chunk_scenario
+
     table = getattr(vector_db, '_table', None)
     if table is None and hasattr(vector_db, 'get_table'):
         try:
@@ -364,13 +368,16 @@ def _get_hot_vector_table(vector_db) -> HotVectorTable | None:
             meta = row.get('metadata') or {}
             if not isinstance(meta, dict):
                 meta = {}
+            src = meta.get('source') or '（条目未标注来源）'
+            sec = meta.get('section') or ''
             records.append(ChunkRecord(
                 content=content,
-                source=meta.get('source') or '（条目未标注来源）',
-                section=meta.get('section') or '',
+                source=src,
+                section=sec,
                 character_id=str(meta.get('character_id') or 'global'),
                 doc_id=str(meta.get('doc_id') or ''),
                 chunk_id=str(meta.get('chunk_id') or row.get('id') or ''),
+                scenario_id=str(meta.get('scenario_id') or '') or infer_chunk_scenario(src, sec, content),
             ))
             vecs.append(vec)
         vec_mat = np.asarray(vecs, dtype=np.float32) if vecs else np.empty((0, 0), dtype=np.float32)
@@ -790,8 +797,8 @@ _NON_CASUAL_STYLE_SECTION_RE = re.compile(
     r'开启.*战利品|解谜成功|角色晋阶|角色满级|行迹激活|星魂激活|队伍编成|返回城镇|'
     r'终结技|战技|普攻|秘技|忆灵技'
 )
-_CASUAL_GREETING_QUERY_RE = re.compile(r'你好|您好|嗨|哈喽|早安?|午安|晚安|在吗|在不在|初遇|见面|打招呼|最近好吗')
-_CASUAL_GREETING_TARGET_RE = re.compile(r'初次见面|重逢|问候|打招呼|道别|日常|闲谈|你好|嗨')
+_CASUAL_GREETING_QUERY_RE = re.compile(r'你好|您好|嗨|哈喽|早安?|早上好|午安|晚安|在吗|在不在|初遇|见面|打招呼|最近好吗|好久没聊|好久不见|你在干嘛')
+_CASUAL_GREETING_TARGET_RE = re.compile(r'初次见面|重逢|问候|打招呼|道别|日常|闲谈|你好|嗨|早安')
 _STYLE_DOC_PRIORITY_RE = re.compile(r'示例|日常聊天|对话|口吻|语录')
 
 
@@ -804,8 +811,15 @@ def retrieve_character_style_examples(
     published_versions: dict[str, int] | None = None,
     k: int = 2,
     max_distance: float = 1.25,
+    scenario_id: str | None = None,
+    prev_assistant_text: str = '',
+    turn_id: str | None = None,
+    allow_llm_classifier: bool | None = None,
+    scenario_out: dict | None = None,
 ) -> list[dict]:
-    """日常闲聊极速检索当前角色的专属说话示例/风格档案（排除战斗语音噪点，优先日常对话范例）。"""
+    """日常闲聊情景门控风格检索：先识别标准情景并锁定同情景示例池，再做洁净语义精排（无命中时安全兜底）。"""
+    from web.documents.utils.scenarios import consume_scenario_classification, infer_chunk_scenario
+
     clean_query = (query or '').strip()
     if not clean_query or character_id is None or vector_db is None:
         return []
@@ -814,25 +828,46 @@ def retrieve_character_style_examples(
         return []
 
     hot_table = _get_hot_vector_table(vector_db)
+    embedder = getattr(vector_db, '_embedding', None)
     query_vec = None
-    if hot_table is not None and hasattr(vector_db, '_embedding') and hasattr(vector_db._embedding, 'embed_query'):
-        query_vec = vector_db._embedding.embed_query(clean_query)
+    if hot_table is not None and embedder is not None and hasattr(embedder, 'embed_query'):
+        query_vec = embedder.embed_query(clean_query)
+
+    if scenario_id is not None:
+        active_scenario = str(scenario_id or 'general_lore')
+        if scenario_out is not None:
+            scenario_out.update({'scenario_id': active_scenario, 'classifier_source': 'explicit', 'classifier_ms': 0.0})
+    else:
+        pred = consume_scenario_classification(
+            turn_id,
+            clean_query,
+            prev_assistant_text=prev_assistant_text,
+            allow_llm=allow_llm_classifier,
+            query_vec=query_vec,
+            embedder=embedder,
+        )
+        active_scenario = pred.scenario_id
+        if scenario_out is not None:
+            scenario_out.update({
+                'scenario_id': active_scenario,
+                'classifier_source': pred.source,
+                'classifier_ms': pred.latency_ms,
+            })
+
+    # 热索引模式下扫描全角色候选，避免短切片池挤爆固定 Top24 窗口而淘汰长示例切片
+    fetch_k = max(len(hot_table.records), 64) if hot_table is not None else max(k * 20, 60)
     raw = _search_vector_candidates(
         vector_db,
         clean_query,
-        max(k * 10, 24),
+        fetch_k,
         {cid},
         published_versions,
         query_vec=query_vec,
         hot_table=hot_table,
     )
     is_greeting_query = bool(_CASUAL_GREETING_QUERY_RE.search(clean_query))
-    zh_chunks = re.findall(r'[\u4e00-\u9fff]{2,}', clean_query)
-    query_tokens = [
-        *[chunk[i:i + 2] for chunk in zh_chunks for i in range(max(1, len(chunk) - 1))],
-        *re.findall(r'[a-zA-Z0-9_]{2,}', clean_query),
-    ]
-    query_tokens = list(dict.fromkeys(tok for tok in query_tokens if len(tok) >= 2))
+    query_tokens = list(dict.fromkeys(tok for tok in tokenize_mixed(clean_query) if len(tok) >= 2))
+
     scored_candidates: list[tuple[float, float, dict]] = []
     seen_contents: set[str] = set()
     for doc, score in raw:
@@ -848,26 +883,37 @@ def retrieve_character_style_examples(
             continue
         seen_contents.add(content)
 
-        effective_rank = float(score)
+        chunk_sid = str(meta.get('scenario_id') or '') or infer_chunk_scenario(source, section, content)
+        raw_dist = float(score)
+        effective_rank = raw_dist
         if _STYLE_DOC_PRIORITY_RE.search(source) or _STYLE_DOC_PRIORITY_RE.search(section):
-            effective_rank -= 0.14
-        if is_greeting_query and _CASUAL_GREETING_TARGET_RE.search(f'{section}\n{content}'):
-            effective_rank -= 0.18
+            effective_rank -= 0.04
+        if (active_scenario == 'greeting_reunion' or is_greeting_query) and _CASUAL_GREETING_TARGET_RE.search(f'{section}\n{content}'):
+            effective_rank -= 0.05
         if query_tokens:
-            haystack = f'{section}\n{content}'.lower()
-            hits = sum(1 for tok in query_tokens if tok in haystack)
-            effective_rank -= min(0.18, hits * 0.09)
+            doc_tok_set = set(tokenize_mixed(f'{section}\n{content}'))
+            hits = sum(1 for tok in query_tokens if tok in doc_tok_set)
+            # 克制实词微调：仅辅助打破近距平局，绝不凭虚词/重叠词掀翻语义距离排序
+            effective_rank -= min(0.05, hits * 0.025)
 
         scored_candidates.append((
             effective_rank,
-            float(score),
+            raw_dist,
             {
                 'source': source,
                 'section': section,
                 'character_id': str(meta.get('character_id') or cid),
+                'scenario_id': chunk_sid,
                 'content': content,
-                'distance': round(float(score), 4),
+                'distance': round(raw_dist, 4),
             },
         ))
+
     scored_candidates.sort(key=lambda item: (item[0], item[1]))
-    return [item[2] for item in scored_candidates[:k]]
+    fallback_pool = [item[2] for item in scored_candidates]
+    if active_scenario and active_scenario != 'general_lore':
+        scenario_pool = [item for item in fallback_pool if item['scenario_id'] == active_scenario]
+        scenario_cap = min(float(max_distance), 0.72)
+        if scenario_pool and scenario_pool[0]['distance'] <= scenario_cap:
+            return scenario_pool[:k]
+    return fallback_pool[:k]

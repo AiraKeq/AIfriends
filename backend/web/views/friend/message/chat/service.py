@@ -15,14 +15,17 @@ from web.models.character import DEFAULT_VOICE_ID
 from web.models.friend import Friend, FriendMessage
 from web.models.knowledge import ChatTraceLog
 from web.models.prompt import SystemPrompt
+from web.documents.utils.scenarios import submit_scenario_classification
 from web.persona import build_system_prompt as build_layered_prompt
-from web.persona import prompt_layers_version
+from web.persona import prompt_layers_version, resolve_style_mode
 from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
     ChatGraph,
     build_langfuse_callbacks,
     get_thread_lock,
 )
+from web.views.friend.message.chat.model_factory import env_first, single_pass_tools_enabled
+from web.views.friend.message.chat.router import decide_turn_route
 from web.views.friend.message.chat.tts_client import synthesize_wav_base64
 from web.views.friend.message.chat.voice_emotion import collect_character_aliases, sanitize_reply_opener
 from web.views.friend.message.memory.update import update_memory
@@ -122,7 +125,30 @@ def prepare_chat_run(
 
     with get_thread_lock(thread_id):
         graph_state = app.get_state(config)
-        has_history = bool(graph_state.values.get('messages'))
+        hist_msgs = list(graph_state.values.get('messages') or [])
+        has_history = bool(hist_msgs)
+
+    char_obj = friend.character
+    style_mode = resolve_style_mode(char_obj)
+    if style_mode == 'companion':
+        prev_ai = next(
+            (visible_answer(m) for m in reversed(hist_msgs) if isinstance(m, AIMessage)),
+            '',
+        )
+        base_url = env_first('API_BASE', 'DEEPSEEK_BASE_URL', default='https://api.deepseek.com/v1')
+        decision = decide_turn_route(
+            {
+                **graph_state.values,
+                'messages': [*hist_msgs, HumanMessage(message)],
+                'friend_id': friend.id,
+                'character_id': friend.character_id,
+            },
+            char_obj,
+            style_mode,
+            single_pass_tools=single_pass_tools_enabled(base_url),
+        )
+        if decision.route == 'casual_plain':
+            submit_scenario_classification(turn_id, message, prev_assistant_text=prev_ai)
 
     base_inputs = {
         'turn_id': turn_id,
