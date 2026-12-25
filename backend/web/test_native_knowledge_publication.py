@@ -326,3 +326,20 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             pred = scenarios.classify_chat_scenario('对不起，我错了', allow_llm=True)
             self.assertEqual(pred.scenario_id, 'repair_apology')
             self.assertEqual(pred.source, 'fallback')
+
+        # 3. 批量文档向量化必须分批执行（防止全量重建时单批张量过大导致 4G 主机内存打满）
+        import numpy as np
+        from web.documents.utils.custom_embeddings import CustomEmbeddings
+
+        batch_sizes = []
+
+        def fake_batch_embed(self_inst, batch_texts):
+            batch_sizes.append(len(batch_texts))
+            return np.ones((len(batch_texts), 4), dtype=np.float32)
+
+        with patch.object(CustomEmbeddings, '_load', return_value=(None, None, [])), \
+                patch.object(CustomEmbeddings, '_embed', fake_batch_embed):
+            emb = CustomEmbeddings()
+            vecs = emb.embed_documents([f'片段 {i}' for i in range(37)])
+            self.assertEqual(len(vecs), 37)
+            self.assertEqual(batch_sizes, [16, 16, 5])

@@ -76,11 +76,15 @@ class CustomEmbeddings(Embeddings):
         norms = np.linalg.norm(vectors, axis=1, keepdims=True)
         return vectors / np.maximum(norms, 1e-8)
 
-    def embed_documents(self, texts):
+    def embed_documents(self, texts, *, batch_size: int = 16):
         texts = [text for text in texts if text.strip()]
         if not texts:
             return []
-        return self._embed(texts).tolist()
+        step = max(1, int(batch_size))
+        if len(texts) <= step:
+            return self._embed(texts).tolist()
+        parts = [self._embed(texts[i:i + step]) for i in range(0, len(texts), step)]
+        return np.vstack(parts).tolist()
 
     def embed_query(self, text):
         cleaned = (text or '').strip()
