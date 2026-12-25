@@ -204,7 +204,7 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             self.assertEqual(len(v1), 2)
             self.assertAlmostEqual(v1[0], v2[0], places=6)
 
-    def test_dialogue_doc_auto_splits_and_scenario_locks_retrieval_with_concurrent_cache(self):
+    def test_dialogue_doc_auto_splits_and_scenario_prefers_near_matches_without_hard_lock(self):
         from types import SimpleNamespace
         from langchain_community.vectorstores import LanceDB
         from web.documents.utils import scenarios
@@ -242,7 +242,8 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             },
             {
                 'id': 'target-missing',
-                'vector': [0.85, 0.52],
+                # 略逊于 repair 诱饵的向量距离，用于验证同场景软加权能在近邻中抬回它。
+                'vector': [0.975, 0.22],
                 'text': parsed[3].page_content,
                 'metadata': parsed[3].metadata,
             },
@@ -288,7 +289,7 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
                 scenario_out=meta1,
             )
             self.assertEqual(meta1['scenario_id'], 'missing_companionship')
-            self.assertEqual(len(hits), 1)
+            self.assertEqual(len(hits), 2)
             self.assertEqual(hits[0]['scenario_id'], 'missing_companionship')
             self.assertEqual(len(http_calls), 1)
 
@@ -307,6 +308,19 @@ class NativeKnowledgePublicationTests(SimpleTestCase):
             self.assertEqual(meta2['classifier_source'], 'cache')
             self.assertEqual(len(http_calls), 1)
             self.assertEqual(hits2[0]['scenario_id'], 'missing_companionship')
+
+        # 预测情景无法覆盖更好的跨情景候选时，软加权不得把全池锁成该情景。
+        cross_scene = retrieve_character_style_examples(
+            '你好呀',
+            vdb,
+            db=self.db,
+            character_id=21,
+            published_versions={'201': 1},
+            k=2,
+            max_distance=1.15,
+            scenario_id='greeting_reunion',
+        )
+        self.assertEqual(cross_scene[0]['scenario_id'], 'repair_apology')
 
         # 2. 目标情景为空时安全回退全池，以及分类超时安全 fail-open 降级
         fallback_hits = retrieve_character_style_examples(

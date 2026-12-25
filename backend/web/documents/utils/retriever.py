@@ -800,6 +800,7 @@ _NON_CASUAL_STYLE_SECTION_RE = re.compile(
 _CASUAL_GREETING_QUERY_RE = re.compile(r'你好|您好|嗨|哈喽|早安?|早上好|午安|晚安|在吗|在不在|初遇|见面|打招呼|最近好吗|好久没聊|好久不见|你在干嘛')
 _CASUAL_GREETING_TARGET_RE = re.compile(r'初次见面|重逢|问候|打招呼|道别|日常|闲谈|你好|嗨|早安')
 _STYLE_DOC_PRIORITY_RE = re.compile(r'示例|日常聊天|对话|口吻|语录')
+_SCENARIO_SAME_BOOST = 0.06
 
 
 def retrieve_character_style_examples(
@@ -817,7 +818,7 @@ def retrieve_character_style_examples(
     allow_llm_classifier: bool | None = None,
     scenario_out: dict | None = None,
 ) -> list[dict]:
-    """日常闲聊情景门控风格检索：先识别标准情景并锁定同情景示例池，再做洁净语义精排（无命中时安全兜底）。"""
+    """日常闲聊情景加权风格检索：同情景示例优先加分，但不封锁其他情景的更好候选。"""
     from web.documents.utils.scenarios import consume_scenario_classification, infer_chunk_scenario
 
     clean_query = (query or '').strip()
@@ -886,6 +887,8 @@ def retrieve_character_style_examples(
         chunk_sid = str(meta.get('scenario_id') or '') or infer_chunk_scenario(source, section, content)
         raw_dist = float(score)
         effective_rank = raw_dist
+        if active_scenario and active_scenario != 'general_lore' and chunk_sid == active_scenario:
+            effective_rank -= _SCENARIO_SAME_BOOST
         if _STYLE_DOC_PRIORITY_RE.search(source) or _STYLE_DOC_PRIORITY_RE.search(section):
             effective_rank -= 0.04
         if (active_scenario == 'greeting_reunion' or is_greeting_query) and _CASUAL_GREETING_TARGET_RE.search(f'{section}\n{content}'):
@@ -911,9 +914,4 @@ def retrieve_character_style_examples(
 
     scored_candidates.sort(key=lambda item: (item[0], item[1]))
     fallback_pool = [item[2] for item in scored_candidates]
-    if active_scenario and active_scenario != 'general_lore':
-        scenario_pool = [item for item in fallback_pool if item['scenario_id'] == active_scenario]
-        scenario_cap = min(float(max_distance), 0.72)
-        if scenario_pool and scenario_pool[0]['distance'] <= scenario_cap:
-            return scenario_pool[:k]
     return fallback_pool[:k]
