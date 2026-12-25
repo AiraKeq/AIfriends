@@ -1,5 +1,6 @@
 """当前单worker部署下的请求取消与期限；LLM等待可通过异步客户端取消。"""
 import asyncio
+import concurrent.futures
 import contextvars
 import threading
 import time
@@ -158,6 +159,32 @@ def check_chat_run():
         run.check()
 
 
+_MODEL_LOOP_LOCK = threading.Lock()
+_MODEL_LOOP = None
+
+
+def _get_shared_model_loop() -> asyncio.AbstractEventLoop:
+    """获取进程级持久复用的异步事件循环，防止缓存的 httpx 连接池绑定到已关闭循环导致跨轮报错。"""
+    global _MODEL_LOOP
+    with _MODEL_LOOP_LOCK:
+        if _MODEL_LOOP is not None and not _MODEL_LOOP.is_closed():
+            return _MODEL_LOOP
+        ready = threading.Event()
+        holder: dict[str, asyncio.AbstractEventLoop] = {}
+
+        def _runner():
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            holder['loop'] = loop
+            ready.set()
+            loop.run_forever()
+
+        threading.Thread(target=_runner, name='aifriends-llm-loop', daemon=True).start()
+        ready.wait()
+        _MODEL_LOOP = holder['loop']
+        return _MODEL_LOOP
+
+
 def invoke_chat_model(model, messages, *, writer=None):
     """仅无工具的最终回答允许writer输出；规划调用始终完整收集。"""
     from langchain_core.messages import message_chunk_to_message
@@ -193,33 +220,66 @@ def invoke_chat_model(model, messages, *, writer=None):
         return model.invoke(messages)
     run.check()
 
-    async def invoke():
-        async def request():
-            if writer is None or not hasattr(model, 'astream'):
-                return await model.ainvoke(messages)
-            result = None
-            state = {'saw_tools': False}
-            async for chunk in model.astream(messages):
-                run.check()
-                stream_chunk(chunk, state)
-                result = chunk if result is None else result + chunk
-            if result is None:
-                raise RuntimeError('Empty model stream')
-            return message_chunk_to_message(result)
-
-        task = asyncio.create_task(request())
-        try:
-            while not task.done():
-                run.check()
-                await asyncio.wait({task}, timeout=0.05)
+    async def request():
+        if writer is None or not hasattr(model, 'astream'):
+            return await model.ainvoke(messages)
+        result = None
+        state = {'saw_tools': False}
+        async for chunk in model.astream(messages):
             run.check()
-            return await task
-        finally:
-            if not task.done():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            stream_chunk(chunk, state)
+            result = chunk if result is None else result + chunk
+        if result is None:
+            raise RuntimeError('Empty model stream')
+        return message_chunk_to_message(result)
 
-    # 同一轮工具循环复用事件循环，避免异步HTTP连接绑定到已关闭的循环。
-    if run.model_runner is None:
-        run.model_runner = asyncio.Runner()
-    return run.model_runner.run(invoke(), context=contextvars.copy_context())
+    loop = _get_shared_model_loop()
+    ctx = contextvars.copy_context()
+    done_fut: concurrent.futures.Future = concurrent.futures.Future()
+    task_holder: dict[str, asyncio.Task] = {}
+    started_ev = threading.Event()
+    finished_ev = threading.Event()
+    aborted = threading.Event()
+
+    def _start():
+        if aborted.is_set():
+            finished_ev.set()
+            return
+
+        async def _wrapper():
+            try:
+                res = await request()
+                if not done_fut.done():
+                    done_fut.set_result(res)
+            except BaseException as exc:
+                if not done_fut.done():
+                    done_fut.set_exception(exc)
+            finally:
+                finished_ev.set()
+
+        task_holder['task'] = ctx.run(loop.create_task, _wrapper())
+        started_ev.set()
+
+    loop.call_soon_threadsafe(_start)
+    need_cancel = False
+    try:
+        while not done_fut.done():
+            run.check()
+            try:
+                return done_fut.result(timeout=0.05)
+            except concurrent.futures.TimeoutError:
+                continue
+        run.check()
+        return done_fut.result()
+    except BaseException:
+        need_cancel = True
+        raise
+    finally:
+        if need_cancel:
+            aborted.set()
+            if 'task' not in task_holder:
+                started_ev.wait(timeout=0.2)
+            task = task_holder.get('task')
+            if task is not None and not task.done():
+                loop.call_soon_threadsafe(task.cancel)
+            finished_ev.wait(timeout=1.0)

@@ -53,7 +53,7 @@ def warmup_sync() -> float:
         connections.close_all()
 
     elapsed_ms = (time.perf_counter() - t0) * 1000
-    print(f'[warmup] 后端模型与缓存预热完成（耗时 {elapsed_ms:.1f}ms）')
+    print(f'[warmup] 后端模型与缓存预热完成（耗时 {elapsed_ms:.1f}ms）', flush=True)
     return elapsed_ms
 
 

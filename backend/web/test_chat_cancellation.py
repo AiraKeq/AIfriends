@@ -34,6 +34,25 @@ class ChatCancellationTests(SimpleTestCase):
         self.assertEqual(seen[0][0], seen[1][0])
         self.assertEqual([name for _, name in seen], ['tool_decision', 'final_answer'])
 
+    def test_consecutive_turns_reuse_shared_loop_across_closed_runs(self):
+        seen_loops = []
+
+        async def ainvoke(_):
+            seen_loops.append(id(asyncio.get_running_loop()))
+            return AIMessage('ok')
+
+        model = SimpleNamespace(ainvoke=ainvoke)
+        for _ in range(3):
+            run = ChatRun()
+            token = CURRENT_CHAT_RUN.set(run)
+            try:
+                res = invoke_chat_model(model, [])
+                self.assertEqual(res.content, 'ok')
+            finally:
+                run.close_model()
+                CURRENT_CHAT_RUN.reset(token)
+        self.assertEqual(len(set(seen_loops)), 1)
+
     def test_cancel_before_registration_is_preserved_and_old_id_does_not_cancel_new(self):
         old_id, new_id = str(uuid.uuid4()), str(uuid.uuid4())
         cancel_run(991, old_id)
