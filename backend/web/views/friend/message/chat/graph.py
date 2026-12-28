@@ -403,16 +403,16 @@ def compact_checkpoints(
 
         if not dry_run:
             conn.commit()
-            try:
-                conn.execute('PRAGMA wal_checkpoint(TRUNCATE);')
-            except sqlite3.OperationalError:
-                pass
             if vacuum:
                 try:
                     conn.execute('VACUUM;')
                     summary['vacuumed'] = True
                 except sqlite3.OperationalError:
                     summary['vacuum_skipped'] = True
+            try:
+                conn.execute('PRAGMA wal_checkpoint(TRUNCATE);')
+            except sqlite3.OperationalError:
+                pass
     finally:
         conn.close()
 
