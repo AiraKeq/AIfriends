@@ -30,8 +30,9 @@ __pycache__/
 /media/
 backend/media/
 !backend/media/user/photos/default.png
-# 运行时 TTS 调试日志
+# 运行时 TTS 调试日志与 QQ Bot 确认状态缓存
 backend/tts_debug.log
+qqbot/.qqbot_state.json
 
 # ── Node / 前端 ───────────────────────────────────────────────
 node_modules/

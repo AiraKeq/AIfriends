@@ -273,6 +273,37 @@ class MassiveMemoryPoolTests(TestCase):
             self.assertIn('大行 D8', recalled[0]['content'])
             self.assertFalse(any('秦始皇' in r['content'] for r in recalled))
 
+    def test_fact_near_duplicate_merge_slot_supersede_and_distinct_entity_guard(self):
+        with tempfile.TemporaryDirectory() as tmpdir, \
+             patch.object(memory_store, 'MEMORY_LANCEDB_DIR', Path(tmpdir)), \
+             patch.object(memory_store, 'CustomEmbeddings', side_effect=FileNotFoundError('skip model')):
+            # 1) 同一忌口但详略略微不同：合并且保留更完整的表达，不重复入两条
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户对芒果严重过敏'))
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户对芒果过敏'))
+            # 2) 不同过敏原不得误合并
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户对花生过敏'))
+            # 3) 带编号标识的实体不得因字符接近而误合并
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户桌面记录本编号 P-100'))
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户桌面记录本编号 P-101'))
+            # 4) 同单值居住地槽位发生状态更新时，自动覆盖旧状态（老家不冲突）
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户老家在成都'))
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户在杭州读研'))
+            self.assertTrue(memory_store.add_confirmed_fact(self.friend, '用户已毕业来上海工作'))
+
+            contents = list(
+                FriendMemoryItem.objects.filter(friend=self.friend, kind='fact')
+                .order_by('id')
+                .values_list('content', flat=True)
+            )
+            self.assertEqual(contents.count('用户对芒果严重过敏'), 1)
+            self.assertNotIn('用户对芒果过敏', contents)
+            self.assertIn('用户对花生过敏', contents)
+            self.assertIn('用户桌面记录本编号 P-100', contents)
+            self.assertIn('用户桌面记录本编号 P-101', contents)
+            self.assertIn('用户老家在成都', contents)
+            self.assertNotIn('用户在杭州读研', contents)
+            self.assertIn('用户已毕业来上海工作', contents)
+
 
 class MassiveMemoryConfirmationGateIntegrationTests(TransactionTestCase):
     """独立事务用例：LangGraph 多线程节点写入 SQLite 时避免 TestCase 外层未提交事务锁表。"""

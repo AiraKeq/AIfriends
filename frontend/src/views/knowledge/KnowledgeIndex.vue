@@ -1,5 +1,5 @@
 <script setup>
-import {onMounted, ref} from "vue";
+import {onBeforeUnmount, onMounted, ref} from "vue";
 import api from "@/js/http/api.js";
 import KnowledgeDocPanel from "@/views/knowledge/components/KnowledgeDocPanel.vue";
 import ObservabilityPanel from "@/views/knowledge/components/ObservabilityPanel.vue";
@@ -20,8 +20,23 @@ const summary = ref({});
 const recentTraces = ref([]);
 const evalReport = ref(null);
 
-async function fetchKnowledgeData() {
-  docsLoading.value = true;
+let pollTimer = null;
+
+function schedulePendingPoll() {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  if (documents.value.some((d) => d.status === 'pending')) {
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      fetchKnowledgeData(true);
+    }, 1500);
+  }
+}
+
+async function fetchKnowledgeData(silent = false) {
+  if (!silent) docsLoading.value = true;
   try {
     const res = await api.get('/api/knowledge/documents/');
     if (res.data.result === 'success') {
@@ -30,11 +45,12 @@ async function fetchKnowledgeData() {
       builtinDocuments.value = res.data.builtin_documents || [];
       characters.value = res.data.characters || [];
       isAdmin.value = Boolean(res.data.is_admin);
+      schedulePendingPoll();
     }
   } catch (err) {
     console.error(err);
   } finally {
-    docsLoading.value = false;
+    if (!silent) docsLoading.value = false;
   }
 }
 
@@ -71,6 +87,13 @@ function refreshAll() {
 
 onMounted(() => {
   refreshAll();
+});
+
+onBeforeUnmount(() => {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
 });
 </script>
 

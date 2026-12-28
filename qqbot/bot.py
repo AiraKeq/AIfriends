@@ -39,7 +39,46 @@ ADMIN_QQ_IDS = {
 YES_WORDS = {'好', '好的', '好啊', '行', '嗯', '是', '可以', '记住', '记下', '记下来', '确认', '同意', 'yes', 'y', 'ok'}
 NO_WORDS = {'不', '不用', '不用了', '算了', '不要', '别', '别记', '否', '拒绝', 'no', 'n'}
 
-pending_memory_confirm: dict[str, dict] = {}
+QQBOT_STATE_FILE = Path(
+    os.getenv('QQBOT_STATE_FILE') or (Path(__file__).resolve().with_name('.qqbot_state.json'))
+)
+
+
+def _load_pending_confirms() -> dict[str, dict]:
+    try:
+        if QQBOT_STATE_FILE.exists():
+            data = json.loads(QQBOT_STATE_FILE.read_text(encoding='utf-8'))
+            if isinstance(data, dict):
+                return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+    except Exception as exc:
+        logger.warning('读取 QQ Bot 确认状态失败，忽略旧缓存：%s', exc)
+    return {}
+
+
+def _save_pending_confirms(state: dict[str, dict]) -> None:
+    try:
+        QQBOT_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = QQBOT_STATE_FILE.with_suffix('.json.tmp')
+        tmp_path.write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp_path, QQBOT_STATE_FILE)
+    except Exception as exc:
+        logger.warning('持久化 QQ Bot 确认状态失败：%s', exc)
+
+
+pending_memory_confirm: dict[str, dict] = _load_pending_confirms()
+
+
+def set_pending_confirm(user_id: str, payload: dict) -> None:
+    pending_memory_confirm[str(user_id)] = payload
+    _save_pending_confirms(pending_memory_confirm)
+
+
+def pop_pending_confirm(user_id: str) -> dict | None:
+    uid = str(user_id)
+    existed = pending_memory_confirm.pop(uid, None)
+    if existed is not None:
+        _save_pending_confirms(pending_memory_confirm)
+    return existed
 
 
 def extract_plain_text(message) -> str:
@@ -299,7 +338,7 @@ async def handle_user_command(
         if not args:
             await send_private_msg(ws, user_id, '用法：/切换 <角色ID或角色名>')
             return
-        pending_memory_confirm.pop(user_id, None)
+        pop_pending_confirm(user_id)
         code, data = await api_request(
             client,
             'POST',
@@ -314,6 +353,8 @@ async def handle_user_command(
 
     if cmd in ('/记忆', '/清空记忆'):
         action = 'clear' if cmd == '/清空记忆' else 'get'
+        if action == 'clear':
+            pop_pending_confirm(user_id)
         code, data = await api_request(
             client,
             'POST',
@@ -372,7 +413,7 @@ async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
             )
             return
 
-        pending_memory_confirm.pop(user_id, None)
+        pop_pending_confirm(user_id)
         code, data = await api_request(
             client,
             'POST',
@@ -383,7 +424,7 @@ async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
             await send_private_msg(ws, user_id, data.get('message') or '恢复对话失败')
             return
         if data.get('interrupt'):
-            pending_memory_confirm[user_id] = data['interrupt']
+            set_pending_confirm(user_id, data['interrupt'])
         reply = data.get('content') or ('已记住。' if approve else '好的，不会保存。')
         await send_private_msg(ws, user_id, reply, data.get('audio_base64'))
         return
@@ -401,7 +442,7 @@ async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
     interrupt_payload = data.get('interrupt')
     reply = (data.get('content') or '').strip()
     if interrupt_payload:
-        pending_memory_confirm[user_id] = interrupt_payload
+        set_pending_confirm(user_id, interrupt_payload)
         if not reply:
             reply = f'是否需要我记住这件事：「{interrupt_payload.get("fact", "")}」？（请回复「记住」或「不用」）'
 

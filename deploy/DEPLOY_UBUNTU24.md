@@ -127,6 +127,15 @@ sudo journalctl -u aifriends-qqbot -f
 
 # 查看内存占用
 free -h
+
+# 手动跑一次全量数据热备份（SQLite WAL 快照 + 三套 LanceDB + media + .env）
+sudo bash /opt/aifriends/deploy/backup_data.sh
+```
+
+建议加一条每日凌晨自动定时备份（保留最近 14 天，`sudo crontab -e`）：
+
+```cron
+0 4 * * * /bin/bash /opt/aifriends/deploy/backup_data.sh >> /var/log/aifriends_backup.log 2>&1
 ```
 
 ## 7. 发布、健康检查与回滚

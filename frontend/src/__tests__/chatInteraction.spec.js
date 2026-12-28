@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import api from '@/js/http/api.js'
 import streamApi from '@/js/http/streamApi.js'
 import { useDemoStore } from '@/stores/demo.js'
@@ -157,5 +158,56 @@ describe('Chat interaction: SSE events, memory confirmation gate, request cancel
 
     await wrapper.setProps({ curVoiceId: 3 })
     expect(wrapper.vm.myVoice).toBe(3)
+  })
+
+  it('shows stop button during streaming, respects muted prop, and emits retry metadata on error', async () => {
+    let audioConstructed = 0
+    window.AudioContext = class {
+      constructor() {
+        audioConstructed += 1
+        this.state = 'running'
+        this.currentTime = 0
+      }
+      resume() { return Promise.resolve() }
+      close() { return Promise.resolve() }
+    }
+
+    let resolvePending
+    streamApi.mockImplementationOnce((_url, _opts) => new Promise((resolve) => {
+      resolvePending = resolve
+    }))
+    const cancelSpy = vi.spyOn(api, 'post').mockResolvedValue({ data: { result: 'success' } })
+
+    const wrapper = mount(InputField, {
+      props: { friendId: 55, demoPrompts: [], hasHistory: false, muted: true },
+    })
+
+    await wrapper.find('input[type="text"]').setValue('测试停止与静音')
+    const submitPromise = wrapper.find('form').trigger('submit.prevent')
+    await nextTick()
+
+    expect(audioConstructed).toBe(0)
+    const stopBtn = wrapper.find('[data-testid="stop-generation-btn"]')
+    expect(stopBtn.exists()).toBe(true)
+
+    await stopBtn.trigger('click')
+    await nextTick()
+    expect(cancelSpy).toHaveBeenCalledWith(
+      '/api/friend/message/chat/cancel/',
+      expect.objectContaining({ friend_id: 55 }),
+    )
+    expect(wrapper.find('[data-testid="stop-generation-btn"]').exists()).toBe(false)
+    expect(wrapper.emitted('setLastMessageStatus')).toContainEqual([''])
+    resolvePending()
+    await submitPromise
+
+    // 报错时发出带重试文本的错误事件
+    streamApi.mockRejectedValueOnce(new Error('网络中断'))
+    await wrapper.find('input[type="text"]').setValue('出错重发语句')
+    await wrapper.find('form').trigger('submit.prevent')
+    await nextTick()
+    expect(wrapper.emitted('setLastMessageError')).toContainEqual([
+      expect.objectContaining({ retryText: '出错重发语句' }),
+    ])
   })
 })

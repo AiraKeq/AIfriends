@@ -445,3 +445,48 @@ class SecurityAndAccountingTests(TestCase):
             HTTP_COOKIE=f'refresh_token={old_refresh}',
         )
         self.assertEqual(rejected.status_code, 401)
+
+
+class OperationalHardeningTests(TestCase):
+    def test_configure_sqlite_wal_enables_wal_for_file_db_and_skips_memory(self):
+        from django.db import connection
+        from django.db.backends.sqlite3.base import DatabaseWrapper
+        from web.apps import configure_sqlite_wal
+
+        mem_conn = DatabaseWrapper({**connection.settings_dict, 'NAME': ':memory:'}, alias='wal_mem_test')
+        try:
+            configure_sqlite_wal(None, mem_conn)
+        finally:
+            mem_conn.close()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / 'test_wal.sqlite3'
+            disk_conn = DatabaseWrapper({**connection.settings_dict, 'NAME': str(db_path)}, alias='wal_disk_test')
+            try:
+                configure_sqlite_wal(None, disk_conn)
+                with disk_conn.cursor() as cur:
+                    mode = cur.execute('PRAGMA journal_mode;').fetchone()[0]
+                    busy = cur.execute('PRAGMA busy_timeout;').fetchone()[0]
+            finally:
+                disk_conn.close()
+        self.assertEqual(str(mode).lower(), 'wal')
+        self.assertGreaterEqual(int(busy), 30000)
+
+    def test_qqbot_pending_confirm_persists_across_reloads(self):
+        import importlib.util
+
+        bot_path = Path(__file__).resolve().parents[2] / 'qqbot' / 'bot.py'
+        spec = importlib.util.spec_from_file_location('qqbot_bot_test_mod', bot_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_file = Path(tmpdir) / '.qqbot_state.json'
+            with patch.object(mod, 'QQBOT_STATE_FILE', state_file):
+                mod.pending_memory_confirm.clear()
+                mod.set_pending_confirm('123456', {'type': 'memory_confirm', 'fact': '用户喜欢绿茶'})
+                loaded = mod._load_pending_confirms()
+                self.assertEqual(loaded, {'123456': {'type': 'memory_confirm', 'fact': '用户喜欢绿茶'}})
+                popped = mod.pop_pending_confirm('123456')
+                self.assertEqual(popped['fact'], '用户喜欢绿茶')
+                self.assertEqual(mod._load_pending_confirms(), {})

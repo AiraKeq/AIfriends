@@ -65,9 +65,21 @@ rollback_hint() {
 trap rollback_hint ERR
 
 echo "== 备份 -> $BK =="
-mkdir -p "$BK"
+mkdir -p "$BK/snap_stage/backend"
 cd "$APP_DIR"
-tar -czf "$BK/before.tar.gz" backend/web backend/backend backend/static/frontend backend/db.sqlite3 .env 2>/dev/null || true
+# 使用 SQLite 在线 .backup() 拍 db.sqlite3 / checkpoints.sqlite3 安全快照，防止 WAL 增量丢失
+"$PYTHON" - "$APP_DIR/backend" "$BK/snap_stage/backend" <<'PY' || true
+import sqlite3, sys
+from pathlib import Path
+bdir, bkdir = Path(sys.argv[1]), Path(sys.argv[2])
+for name in ('db.sqlite3', 'checkpoints.sqlite3'):
+    src = bdir / name
+    if src.exists():
+        with sqlite3.connect(str(src), timeout=30.0) as sc, sqlite3.connect(str(bkdir / name)) as dc:
+            sc.backup(dc)
+PY
+tar -czf "$BK/before.tar.gz" -C "$APP_DIR" backend/web backend/backend backend/static/frontend .env -C "$BK/snap_stage" backend 2>/dev/null || true
+rm -rf "$BK/snap_stage"
 
 echo "== 解包 =="
 rm -rf backend/static/frontend

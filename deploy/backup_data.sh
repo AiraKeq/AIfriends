@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# AIFriends 线上全量容灾热备份脚本（建议每日通过 cron 自动执行）
+#
+# 说明：
+#   1. 对 db.sqlite3 与 checkpoints.sqlite3 使用 SQLite 在线 .backup() 拍一致性快照，
+#      可在不停服、不断开 WAL 日志的前提下安全备份。
+#   2. 同步归档三套 LanceDB（知识库 / 海量记忆池 / 安全向量库）、media/ 上传媒体与 .env。
+#   3. 默认保留最近 RETENTION_DAYS（14）份归档，可选通过 BACKUP_SYNC_CMD 推送至 OSS/COS。
+#
+# 用法：
+#   sudo bash /opt/aifriends/deploy/backup_data.sh
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/opt/aifriends}"
+BACKUP_ROOT="${BACKUP_ROOT:-/opt/aifriends_backups/daily}"
+RETENTION_DAYS="${RETENTION_DAYS:-14}"
+PYTHON="${PYTHON:-$APP_DIR/.venv/bin/python}"
+
+TS="$(date +%Y%m%d_%H%M%S)"
+STAGE_DIR="$(mktemp -d "/tmp/aifriends_backup_${TS}_XXXX")"
+OUT_FILE="$BACKUP_ROOT/aifriends_data_${TS}.tar.gz"
+
+cleanup() {
+  rm -rf "$STAGE_DIR"
+}
+trap cleanup EXIT
+
+mkdir -p "$BACKUP_ROOT"
+
+# 1. 在线热备份 SQLite（兼容 WAL，不产生半写入损坏快照）
+"$PYTHON" - "$APP_DIR/backend" "$STAGE_DIR" <<'PY'
+import sqlite3
+import sys
+from pathlib import Path
+
+backend_dir = Path(sys.argv[1])
+stage_dir = Path(sys.argv[2])
+
+for name in ('db.sqlite3', 'checkpoints.sqlite3'):
+    src = backend_dir / name
+    if not src.exists():
+        continue
+    dst = stage_dir / name
+    with sqlite3.connect(str(src), timeout=30.0) as src_conn:
+        with sqlite3.connect(str(dst)) as dst_conn:
+            src_conn.backup(dst_conn)
+    print(f'[backup] sqlite 热快照完成：{name}')
+PY
+
+# 2. 复制三套 LanceDB、媒体目录与运行环境配置
+copy_if_exists() {
+  local rel="$1"
+  local full="$APP_DIR/$rel"
+  if [[ -e "$full" ]]; then
+    local parent_rel
+    parent_rel="$(dirname "$rel")"
+    mkdir -p "$STAGE_DIR/$parent_rel"
+    cp -a "$full" "$STAGE_DIR/$rel"
+  fi
+}
+
+copy_if_exists ".env"
+copy_if_exists "backend/media"
+copy_if_exists "backend/web/documents/lancedb_storage"
+copy_if_exists "backend/memory_lancedb"
+copy_if_exists "backend/safety_lancedb"
+copy_if_exists "qqbot/.qqbot_state.json"
+
+tar -czf "$OUT_FILE" -C "$STAGE_DIR" .
+chmod 600 "$OUT_FILE"
+echo "[backup] 归档完成：$OUT_FILE ($(du -h "$OUT_FILE" | cut -f1))"
+
+# 3. 清理过期归档，避免撑满系统盘
+find "$BACKUP_ROOT" -maxdepth 1 -type f -name 'aifriends_data_*.tar.gz' -mtime +"$RETENTION_DAYS" -delete
+
+# 4. 可选异地同步钩子（例如 BACKUP_SYNC_CMD='ossutil cp -u' 或脚本路径）
+if [[ -n "${BACKUP_SYNC_CMD:-}" ]]; then
+  echo "[backup] 执行异地同步..."
+  $BACKUP_SYNC_CMD "$OUT_FILE"
+fi

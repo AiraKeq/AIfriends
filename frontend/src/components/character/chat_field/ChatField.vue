@@ -16,6 +16,16 @@ const history = ref([])
 const user = useUserStore()
 const demoStore = useDemoStore()
 const router = useRouter()
+const ttsMuted = ref(typeof localStorage !== 'undefined' && localStorage.getItem('aifriends_tts_muted') === '1')
+
+function toggleMute() {
+  ttsMuted.value = !ttsMuted.value
+  try {
+    localStorage.setItem('aifriends_tts_muted', ttsMuted.value ? '1' : '0')
+  } catch {
+    // 隐私模式或存储受限时忽略持久化，仅内存切换
+  }
+}
 
 const isGuestDemo = computed(() => !user.isLogin() && !!demoStore.guestToken)
 const remainingTurns = computed(() => {
@@ -82,6 +92,16 @@ function handleSetLastMessageMemory(memoryStatus) {
   }
 }
 
+function handleSetLastMessageError(payload) {
+  const last = history.value.at(-1)
+  if (last) {
+    last.statusText = ''
+    last.failed = true
+    last.retryText = payload?.retryText || ''
+    chatHistoryRef.value?.scrollToBottom()
+  }
+}
+
 function handlePushFrontMessage(msg) {
   history.value.unshift(msg)
 }
@@ -134,6 +154,15 @@ defineExpose({
             v-if="friend"
             type="button"
             class="btn btn-xs btn-ghost border border-white/25 bg-black/45 text-white hover:bg-black/65"
+            :title="ttsMuted ? '当前已静音，点击开启语音自动播报' : '当前语音自动播报，点击静音'"
+            @click="toggleMute"
+          >
+            {{ ttsMuted ? '已静音' : '语音开' }}
+          </button>
+          <button
+            v-if="friend"
+            type="button"
+            class="btn btn-xs btn-ghost border border-white/25 bg-black/45 text-white hover:bg-black/65"
             @click="memoryModalRef?.openModal()"
           >
             记忆
@@ -152,6 +181,7 @@ defineExpose({
           :character="friend.character"
           @pushFrontMessage="handlePushFrontMessage"
           @selectPrompt="handleSelectPrompt"
+          @retryPrompt="handleSelectPrompt"
         />
       </div>
 
@@ -172,11 +202,13 @@ defineExpose({
           :friendId="friend.id"
           :demoPrompts="friend.character.demo_prompts"
           :hasHistory="history.length > 0"
+          :muted="ttsMuted"
           @pushBackMessage="handlePushBackMessage"
           @addToLastMessage="handleAddToLastMessage"
           @setLastMessageStatus="handleSetLastMessageStatus"
           @setLastMessageTrace="handleSetLastMessageTrace"
           @setLastMessageMemory="handleSetLastMessageMemory"
+          @setLastMessageError="handleSetLastMessageError"
         />
       </div>
     </div>

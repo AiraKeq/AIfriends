@@ -3,6 +3,7 @@ import {computed, ref} from "vue";
 import {useUserStore} from "@/stores/user.js";
 
 const props = defineProps(['message', 'character'])
+const emit = defineEmits(['retry'])
 
 const user = useUserStore()
 const expanded = ref(false)
@@ -76,6 +77,15 @@ const userAvatar = computed(() => user.photo || '/media/user/photos/default.png'
           <span>{{ message.statusText }}</span>
         </div>
         <div v-if="message.content" class="chat-bubble whitespace-pre-wrap break-all">{{ message.content }}</div>
+        <div v-if="message.failed && message.retryText" class="flex items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-xs border border-error/40 bg-black/55 text-error hover:bg-black/75"
+            @click="emit('retry', message.retryText)"
+          >
+            ↻ 重试
+          </button>
+        </div>
 
         <div
           v-if="trace"

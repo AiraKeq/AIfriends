@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import SequenceMatcher
 import hashlib
 import math
 import os
 from pathlib import Path
 import re
 import threading
+import unicodedata
 
 from django.conf import settings
 from django.db.models import Max
@@ -361,6 +363,54 @@ def ensure_friend_facts_synced(friend: Friend) -> None:
         _invalidate_friend_cache(friend.pk)
 
 
+_FACT_PUNCT_RE = re.compile(r'[\s，,。\.!！?？:：;；、「」『』"\'\-—~]+')
+_PAST_TIME_GUARD_RE = re.compile(r'老家|家乡|以前|曾经|原来|早年')
+_SINGLE_VALUE_SLOT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        'residence_city',
+        re.compile(
+            r'^(?:用户|我)(?:现在|目前|已经|最近|刚|已)?'
+            r'(?:毕业(?:后)?(?:来|去|到|留)?|搬到|搬去|居住在|定居在|住在|来到|去到|在)'
+            r'[\u4e00-\u9fff]{2,10}(?:工作|生活|定居|上学|读书|读研|租房|发展|了|$)'
+        ),
+    ),
+    ('birth_date', re.compile(r'^(?:用户|我)(?:的)?(?:生日|出生日期)(?:是|在)')),
+    ('age', re.compile(r'^(?:用户|我)今年.{0,3}\d+.{0,2}岁')),
+    ('occupation_role', re.compile(r'^(?:用户|我)(?:现在|目前|已经|刚)?(?:就职于|入职了?|转行做|换工作到|是一名)')),
+)
+
+
+def _normalize_fact_for_compare(text: str) -> str:
+    return _FACT_PUNCT_RE.sub('', unicodedata.normalize('NFKC', text or '').lower())
+
+
+def _fact_ascii_signature(text: str) -> tuple[str, ...]:
+    low = unicodedata.normalize('NFKC', text or '').lower()
+    return tuple(sorted(set(re.findall(r'[a-z0-9._-]+', low))))
+
+
+def _extract_single_value_slot(text: str) -> str | None:
+    cleaned = (text or '').strip()
+    if not cleaned or _PAST_TIME_GUARD_RE.search(cleaned):
+        return None
+    for slot, pattern in _SINGLE_VALUE_SLOT_PATTERNS:
+        if pattern.search(cleaned):
+            return slot
+    return None
+
+
+def _is_near_duplicate_fact(existing_content: str, new_content: str) -> bool:
+    norm_old = _normalize_fact_for_compare(existing_content)
+    norm_new = _normalize_fact_for_compare(new_content)
+    if not norm_old or not norm_new:
+        return False
+    if norm_old == norm_new:
+        return True
+    if _fact_ascii_signature(existing_content) != _fact_ascii_signature(new_content):
+        return False
+    return SequenceMatcher(None, norm_old, norm_new).ratio() >= 0.84
+
+
 def add_confirmed_fact(
     friend: Friend,
     fact: str,
@@ -368,7 +418,7 @@ def add_confirmed_fact(
     pinned: bool | None = None,
     salience: float | None = None,
 ) -> bool:
-    """写入单条经安全复检与确认门同意的授权长期事实。"""
+    """写入单条经安全复检与确认门同意的授权长期事实（支持近义去重与单值属性冲突更新）。"""
     cleaned = (fact or '').strip()[:2000]
     if not cleaned:
         return False
@@ -382,21 +432,60 @@ def add_confirmed_fact(
     h = _content_hash(cleaned)
     auto_pin = is_core_important_fact(cleaned) if pinned is None else bool(pinned)
     eff_salience = (1.5 if auto_pin else 1.0) if salience is None else float(salience)
-    item, created = FriendMemoryItem.objects.get_or_create(
+
+    existing_items = list(
+        FriendMemoryItem.objects.filter(friend_id=friend.pk, kind=FriendMemoryItem.KIND_FACT)
+        .order_by('-update_time', '-id')
+    )
+    exact_item = next((it for it in existing_items if it.content_hash == h), None)
+    if exact_item is not None:
+        if pinned is not None and exact_item.pinned != bool(pinned):
+            exact_item.pinned = bool(pinned)
+            exact_item.salience = max(exact_item.salience, 1.5) if pinned else 1.0
+            exact_item.update_time = now()
+            exact_item.save(update_fields=['pinned', 'salience', 'update_time'])
+        _mirror_friend_memory_column(friend)
+        _invalidate_friend_cache(friend.pk)
+        return True
+
+    new_slot = _extract_single_value_slot(cleaned)
+    matched_item = None
+    is_slot_conflict = False
+    for candidate in existing_items:
+        if _is_near_duplicate_fact(candidate.content, cleaned):
+            matched_item = candidate
+            break
+        if new_slot and _extract_single_value_slot(candidate.content) == new_slot:
+            matched_item = candidate
+            is_slot_conflict = True
+            break
+
+    if matched_item is not None:
+        keep_old_richer = (
+            not is_slot_conflict
+            and len(_normalize_fact_for_compare(matched_item.content)) > len(_normalize_fact_for_compare(cleaned))
+        )
+        next_pinned = matched_item.pinned or auto_pin if pinned is None else bool(pinned)
+        if not keep_old_richer:
+            matched_item.content = cleaned
+            matched_item.content_hash = h
+            _delete_lancedb_rows(friend.pk, item_ids=[matched_item.id])
+        matched_item.pinned = next_pinned
+        matched_item.salience = max(matched_item.salience, eff_salience) if next_pinned else matched_item.salience
+        matched_item.update_time = now()
+        matched_item.save(update_fields=['content', 'content_hash', 'pinned', 'salience', 'update_time'])
+        _mirror_friend_memory_column(friend)
+        _invalidate_friend_cache(friend.pk)
+        return True
+
+    FriendMemoryItem.objects.create(
         friend_id=friend.pk,
         kind=FriendMemoryItem.KIND_FACT,
+        content=cleaned,
         content_hash=h,
-        defaults={
-            'content': cleaned,
-            'pinned': auto_pin,
-            'salience': eff_salience,
-        },
+        pinned=auto_pin,
+        salience=eff_salience,
     )
-    if not created and pinned is not None and item.pinned != bool(pinned):
-        item.pinned = bool(pinned)
-        item.salience = max(item.salience, 1.5) if pinned else 1.0
-        item.update_time = now()
-        item.save(update_fields=['pinned', 'salience', 'update_time'])
 
     _mirror_friend_memory_column(friend)
     _invalidate_friend_cache(friend.pk)

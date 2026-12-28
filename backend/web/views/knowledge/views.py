@@ -1,11 +1,12 @@
 import json
 import os
+import threading
 import unicodedata
 from pathlib import Path
 
 from django.conf import settings
 from django.http import FileResponse
-from django.db import transaction
+from django.db import connections, transaction
 from django.db.models import Avg, Count, Max, Q, Sum
 from django.utils.timezone import localtime, now
 from rest_framework import status
@@ -24,7 +25,9 @@ from web.models.character import Character
 from web.models.knowledge import ChatTraceLog, KnowledgeDocument, KnowledgePublishLog
 from web.models.user import UserProfile
 from web.views.utils.photo import remove_old_photo
-from web.documents.utils.publication import serialize_knowledge_write
+from web.documents.utils.publication import KNOWLEDGE_WRITE_LOCK, serialize_knowledge_write
+
+_UPLOAD_STAGING_LOCK = threading.Lock()
 
 ALLOWED_KNOWLEDGE_EXTS = {'.md', '.markdown', '.txt', '.pdf'}
 MAX_KNOWLEDGE_FILE_BYTES = 20 * 1024 * 1024
@@ -214,12 +217,71 @@ class KnowledgeDocumentListView(APIView):
         })
 
 
+@serialize_knowledge_write
+def _process_document_index_and_activate(
+    doc_id: int,
+    user_profile_id: int,
+    char_scope: str,
+    *,
+    raise_on_error: bool = False,
+) -> tuple[str, object, int]:
+    """统一执行文档切片向量化与版本原子激活（同步直跑和后台线程共用同一串行写通道）。"""
+    doc = KnowledgeDocument.objects.filter(pk=doc_id).first()
+    user_profile = UserProfile.objects.filter(pk=user_profile_id).first()
+    if doc is None or user_profile is None:
+        return ('missing', '文档或用户不存在', 404)
+
+    try:
+        chunk_count = upsert_document_chunks(
+            file_path=Path(doc.file.path),
+            source_name=doc.source_name,
+            character_id=char_scope,
+            doc_id=str(doc.id),
+        )
+    except Exception as exc:
+        if raise_on_error:
+            remove_old_photo(doc.file)
+            doc.delete()
+            return ('index_error', f'文档解析或向量入库失败：{exc}', status.HTTP_400_BAD_REQUEST)
+        KnowledgeDocument.objects.filter(pk=doc.pk).update(
+            status='failed',
+            is_active=False,
+            error_message=str(exc)[:500] or '文档解析或向量入库失败',
+            update_time=now(),
+        )
+        return ('index_error', str(exc), status.HTTP_400_BAD_REQUEST)
+
+    try:
+        archived, log = _activate_version(doc, chunk_count, user_profile, 'upload')
+    except Exception:
+        KnowledgeDocument.objects.filter(pk=doc.pk).update(
+            status='failed',
+            is_active=False,
+            error_message='发布切换失败，未激活',
+            update_time=now(),
+        )
+        return ('activate_error', '发布切换失败，旧版本仍可查询，请稍后重试', 503)
+
+    warnings = _clean_archived_vectors(archived)
+    if warnings:
+        log.detail = (log.detail + '；' + '；'.join(warnings))[:500]
+        log.save(update_fields=['detail'])
+    doc.refresh_from_db()
+    return ('ok', {'document': doc, 'warnings': warnings}, status.HTTP_201_CREATED)
+
+
+def _run_async_document_index(doc_id: int, user_profile_id: int, char_scope: str) -> None:
+    try:
+        _process_document_index_and_activate(doc_id, user_profile_id, char_scope, raise_on_error=False)
+    finally:
+        connections.close_all()
+
+
 class KnowledgeDocumentUploadView(APIView):
-    """POST /api/knowledge/documents/upload/"""
+    """POST /api/knowledge/documents/upload/（支持 async=1 后台索引并返回 202）"""
 
     permission_classes = [IsAuthenticated]
 
-    @serialize_knowledge_write
     def post(self, request):
         user_profile = UserProfile.objects.filter(user=request.user).first()
         if user_profile is None:
@@ -258,51 +320,51 @@ class KnowledgeDocumentUploadView(APIView):
         title = (request.data.get('title') or '').strip()[:200] or Path(orig_name).stem[:200] or orig_name
         char_scope = str(character.id) if character else 'global'
         version_group = f'{char_scope}:{orig_name[:200]}'[:255]
-        prev_qs = KnowledgeDocument.objects.filter(version_group=version_group)
-        max_ver = prev_qs.aggregate(Max('version'))['version__max'] or 0
-        next_version = int(max_ver) + 1
-
-        doc = KnowledgeDocument.objects.create(
-            owner=user_profile,
-            character=character,
-            title=title,
-            source_name=orig_name[:200],
-            file=uploaded_file,
-            file_type=ext.lstrip('.'),
-            file_size=uploaded_file.size,
-            version_group=version_group,
-            version=next_version,
-            is_active=False,
-            status='pending',
-        )
-
-        try:
-            chunk_count = upsert_document_chunks(
-                file_path=Path(doc.file.path),
-                source_name=doc.source_name,
-                character_id=char_scope,
-                doc_id=str(doc.id),
+        with _UPLOAD_STAGING_LOCK:
+            prev_qs = KnowledgeDocument.objects.filter(version_group=version_group)
+            max_ver = prev_qs.aggregate(Max('version'))['version__max'] or 0
+            next_version = int(max_ver) + 1
+            doc = KnowledgeDocument.objects.create(
+                owner=user_profile,
+                character=character,
+                title=title,
+                source_name=orig_name[:200],
+                file=uploaded_file,
+                file_type=ext.lstrip('.'),
+                file_size=uploaded_file.size,
+                version_group=version_group,
+                version=next_version,
+                is_active=False,
+                status='pending',
             )
-        except Exception as exc:
-            remove_old_photo(doc.file)
-            doc.delete()
-            return Response({'result': f'文档解析或向量入库失败：{exc}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 向量准备完成后，数据库事务一次切换可见版本；旧向量清理不参与激活。
-        try:
-            archived, log = _activate_version(doc, chunk_count, user_profile, 'upload')
-        except Exception:
-            KnowledgeDocument.objects.filter(pk=doc.pk).update(status='failed', error_message='发布切换失败，未激活')
-            return Response({'result': '发布切换失败，旧版本仍可查询，请稍后重试'}, status=503)
-        warnings = _clean_archived_vectors(archived)
-        if warnings:
-            log.detail = (log.detail + '；' + '；'.join(warnings))[:500]
-            log.save(update_fields=['detail'])
+        use_async = str(
+            request.data.get('async') or request.query_params.get('async') or ''
+        ).strip().lower() in ('1', 'true', 'yes')
+        if use_async:
+            threading.Thread(
+                target=_run_async_document_index,
+                args=(doc.pk, user_profile.pk, char_scope),
+                daemon=True,
+            ).start()
+            return Response({
+                'result': 'pending',
+                'async': True,
+                'document': _serialize_doc(doc),
+            }, status=status.HTTP_202_ACCEPTED)
 
+        outcome, payload, http_status = _process_document_index_and_activate(
+            doc.pk,
+            user_profile.pk,
+            char_scope,
+            raise_on_error=True,
+        )
+        if outcome != 'ok':
+            return Response({'result': payload}, status=http_status)
         return Response({
             'result': 'success',
-            'document': _serialize_doc(doc),
-            'warnings': warnings,
+            'document': _serialize_doc(payload['document']),
+            'warnings': payload['warnings'],
         }, status=status.HTTP_201_CREATED)
 
 
@@ -416,6 +478,9 @@ class KnowledgeDocumentRollbackView(APIView):
         )
         if not (is_owner or request.user.is_superuser):
             return Response({'result': '无权回滚该文档'}, status=status.HTTP_403_FORBIDDEN)
+
+        if target_doc.status == 'pending':
+            return Response({'result': '该版本仍在索引中，请稍后再试'}, status=status.HTTP_409_CONFLICT)
 
         if target_doc.is_active:
             return Response({'result': 'success', 'document': _serialize_doc(target_doc)})

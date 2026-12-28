@@ -94,6 +94,61 @@ class KnowledgePublicationTests(TestCase):
         self.assertEqual(published_document_versions(), {str(old.pk): 1})
         self.assertEqual(KnowledgeDocument.objects.get(is_active=False).status, 'failed')
 
+    def test_async_upload_returns_202_blocks_pending_rollback_and_handles_failures(self):
+        spawned = []
+
+        class FakeThread:
+            def __init__(self, target=None, args=(), daemon=False):
+                self.target = target
+                self.args = args
+                spawned.append((target, args))
+
+            def start(self):
+                pass
+
+        with patch('web.views.knowledge.views.threading.Thread', side_effect=FakeThread):
+            res = self.client.post('/api/knowledge/documents/upload/', {
+                'character_id': str(self.character.pk),
+                'async': '1',
+                'file': SimpleUploadedFile('async_guide.md', b'# guide\nasync content', content_type='text/markdown'),
+            }, format='multipart')
+        self.assertEqual(res.status_code, 202)
+        self.assertEqual(res.data['result'], 'pending')
+        self.assertEqual(res.data['document']['status'], 'pending')
+        doc_id = res.data['document']['id']
+        self.assertEqual(len(spawned), 1)
+
+        # 索引期间禁止回滚
+        rb = self.client.post('/api/knowledge/documents/rollback/', {'document_id': doc_id}, format='json')
+        self.assertEqual(rb.status_code, 409)
+
+        # 后台执行成功：转 indexed 且激活
+        with patch('web.views.knowledge.views.upsert_document_chunks', return_value=2):
+            fn, args = spawned[0]
+            fn(*args)
+        doc = KnowledgeDocument.objects.get(pk=doc_id)
+        self.assertEqual(doc.status, 'indexed')
+        self.assertTrue(doc.is_active)
+        self.assertEqual(doc.chunk_count, 2)
+
+        # 异步二版失败：保留失败记录与错误文案，且一版保持生效
+        with patch('web.views.knowledge.views.threading.Thread', side_effect=FakeThread):
+            res2 = self.client.post('/api/knowledge/documents/upload/', {
+                'character_id': str(self.character.pk),
+                'async': '1',
+                'file': SimpleUploadedFile('async_guide.md', b'# bad pdf', content_type='text/markdown'),
+            }, format='multipart')
+        self.assertEqual(res2.status_code, 202)
+        with patch('web.views.knowledge.views.upsert_document_chunks', side_effect=RuntimeError('pdf broken')):
+            fn2, args2 = spawned[1]
+            fn2(*args2)
+        failed_doc = KnowledgeDocument.objects.get(pk=res2.data['document']['id'])
+        self.assertEqual(failed_doc.status, 'failed')
+        self.assertFalse(failed_doc.is_active)
+        self.assertIn('pdf broken', failed_doc.error_message)
+        doc.refresh_from_db()
+        self.assertTrue(doc.is_active)
+
 
 class AtomicIndexWriteTests(SimpleTestCase):
     def setUp(self):

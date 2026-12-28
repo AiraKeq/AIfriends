@@ -80,6 +80,7 @@ async function handleUpload() {
   try {
     const fd = new FormData();
     fd.append('file', selectedFile.value);
+    fd.append('async', '1');
     if (customTitle.value.trim()) {
       fd.append('title', customTitle.value.trim());
     }
@@ -87,7 +88,14 @@ async function handleUpload() {
       fd.append('character_id', effectiveTarget.value);
     }
     const res = await api.post('/api/knowledge/documents/upload/', fd);
-    if (res.data.result === 'success') {
+    if (res.data.result === 'pending') {
+      const doc = res.data.document;
+      statusMsg.value = `《${doc.source_name}》已提交后台解析与索引，列表将自动刷新状态`;
+      selectedFile.value = null;
+      customTitle.value = '';
+      if (fileInputRef.value) fileInputRef.value.value = '';
+      emit('refresh');
+    } else if (res.data.result === 'success') {
       const doc = res.data.document;
       statusMsg.value = `《${doc.source_name}》已切片入库（${doc.chunk_count} 个片段），即刻可用于混合检索`;
       selectedFile.value = null;
@@ -324,11 +332,29 @@ function formatSize(bytes) {
                 <td class="text-xs opacity-75">{{ formatSize(doc.file_size) }}</td>
                 <td>
                   <span
+                    v-if="doc.status === 'pending'"
+                    class="badge badge-xs badge-warning badge-outline gap-1"
+                  >
+                    <span class="loading loading-spinner loading-xs"></span>
+                    索引中
+                  </span>
+                  <span
+                    v-else-if="doc.status === 'failed'"
+                    class="badge badge-xs badge-error badge-outline"
+                    :title="doc.error_message || '解析或入库失败'"
+                  >
+                    入库失败
+                  </span>
+                  <span
+                    v-else
                     class="badge badge-xs"
                     :class="doc.is_active ? 'badge-success badge-outline' : 'badge-ghost'"
                   >
                     {{ doc.is_active ? '当前生效' : '历史快照' }}
                   </span>
+                  <div v-if="doc.status === 'failed' && doc.error_message" class="text-[11px] text-error max-w-44 truncate mt-0.5">
+                    {{ doc.error_message }}
+                  </div>
                 </td>
                 <td class="text-xs opacity-70 whitespace-nowrap">{{ doc.update_time }}</td>
                 <td class="text-right whitespace-nowrap">
@@ -340,7 +366,7 @@ function formatSize(bytes) {
                     查看
                   </button>
                   <button
-                    v-if="!doc.is_active && (!doc.is_global || isAdmin)"
+                    v-if="doc.status === 'indexed' && !doc.is_active && (!doc.is_global || isAdmin)"
                     type="button"
                     class="btn btn-ghost btn-xs text-primary"
                     @click="handleRollback(doc.id)"

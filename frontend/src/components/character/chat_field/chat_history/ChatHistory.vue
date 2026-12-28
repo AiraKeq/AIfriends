@@ -5,7 +5,7 @@ import api from "@/js/http/api.js";
 import {generateUuid} from "@/js/utils/uuid.js";
 
 const props = defineProps(['history', 'friendId', 'character'])
-const emit = defineEmits(['pushFrontMessage', 'selectPrompt'])
+const emit = defineEmits(['pushFrontMessage', 'selectPrompt', 'retryPrompt'])
 const scrollRef = useTemplateRef('scroll-ref')
 const sentinelRef = useTemplateRef('sentinel-ref')
 const isLoading = ref(false)
@@ -142,6 +142,7 @@ defineExpose({
         :key="message.id"
         :message="message"
         :character="character"
+        @retry="(txt) => emit('retryPrompt', txt)"
     />
   </div>
 </template>
