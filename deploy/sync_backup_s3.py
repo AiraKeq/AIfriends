@@ -38,9 +38,9 @@ def _read_dotenv(env_path: Path) -> dict[str, str]:
         return parsed
 
 
-def load_s3_config(env_file: Path | None = None) -> dict[str, str]:
+def load_s3_config(env_file: Path | str | None = None) -> dict[str, str]:
     """读取环境变量及 .env 中的对象存储配置（真实环境变量优先）。"""
-    path = env_file or (Path(__file__).resolve().parent.parent / '.env')
+    path = Path(env_file) if env_file is not None else (Path(__file__).resolve().parent.parent / '.env')
     file_vals = _read_dotenv(path)
 
     def _get(name: str, default: str = '') -> str:
@@ -73,13 +73,14 @@ def _sign_hmac(key: bytes, msg: str) -> bytes:
 
 
 def build_signed_put_request(
-    file_path: Path,
+    file_path: Path | str,
     cfg: dict[str, str],
     *,
     payload_sha256: str | None = None,
     now_utc: datetime | None = None,
 ) -> tuple[str, dict[str, str]]:
     """构造带 AWS4-HMAC-SHA256 签名的 PUT 请求 URL 与请求头。"""
+    file_path = Path(file_path)
     endpoint = cfg['endpoint'].rstrip('/')
     bucket = cfg['bucket'].strip('/')
     region = cfg['region']
@@ -154,8 +155,9 @@ def build_signed_put_request(
     return url, headers
 
 
-def upload_backup_file(file_path: Path, cfg: dict[str, str], *, max_attempts: int = 3) -> str:
+def upload_backup_file(file_path: Path | str, cfg: dict[str, str], *, max_attempts: int = 3) -> str:
     """流式上传本地备份压缩包至对象存储，失败自动指数退避重试。"""
+    file_path = Path(file_path)
     required = ('endpoint', 'bucket', 'access_key', 'secret_key')
     missing = [name for name in required if not cfg.get(name)]
     if missing:
