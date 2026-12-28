@@ -1,6 +1,8 @@
 import asyncio
 import base64
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import threading
 import time
@@ -64,15 +66,52 @@ from web.views.friend.message.chat.voice_emotion import (
 
 _TTS_SLOTS = threading.BoundedSemaphore(max(1, int(os.getenv('TTS_MAX_CONCURRENT', '2'))))
 
-# 调试日志：后端终端里的 print 不容易拿到，写文件方便排查 TTS
+# 调试日志：采用滚动日志文件（单文件 5MB、最多保留 3 份轮转），避免长时间运行写爆磁盘
 _DEBUG_LOG = Path(settings.BASE_DIR) / 'tts_debug.log'
+_DEBUG_LOG_MAX_BYTES = 5 * 1024 * 1024
+_DEBUG_LOG_BACKUP_COUNT = 3
+_DEBUG_LOG_LOCK = threading.Lock()
+_DEBUG_LOGGER = logging.getLogger('aifriends.tts_debug')
+_DEBUG_LOGGER.setLevel(logging.INFO)
+_DEBUG_LOGGER.propagate = False
+_DEBUG_HANDLER_PATH: str | None = None
+
+
+def close_tts_debug_logger() -> None:
+    """关闭并解绑滚动调试日志句柄，供测试退出与路径热切换使用。"""
+    global _DEBUG_HANDLER_PATH
+    with _DEBUG_LOG_LOCK:
+        for handler in list(_DEBUG_LOGGER.handlers):
+            _DEBUG_LOGGER.removeHandler(handler)
+            handler.close()
+        _DEBUG_HANDLER_PATH = None
+
+
+def _get_tts_debug_logger() -> logging.Logger:
+    global _DEBUG_HANDLER_PATH
+    target_path = str(_DEBUG_LOG)
+    with _DEBUG_LOG_LOCK:
+        if _DEBUG_HANDLER_PATH != target_path or not _DEBUG_LOGGER.handlers:
+            for handler in list(_DEBUG_LOGGER.handlers):
+                _DEBUG_LOGGER.removeHandler(handler)
+                handler.close()
+            Path(target_path).parent.mkdir(parents=True, exist_ok=True)
+            handler = RotatingFileHandler(
+                target_path,
+                maxBytes=_DEBUG_LOG_MAX_BYTES,
+                backupCount=_DEBUG_LOG_BACKUP_COUNT,
+                encoding='utf-8',
+            )
+            handler.setFormatter(logging.Formatter('%(asctime)s %(message)s', datefmt='%H:%M:%S'))
+            _DEBUG_LOGGER.addHandler(handler)
+            _DEBUG_HANDLER_PATH = target_path
+    return _DEBUG_LOGGER
 
 
 def _dbg(msg):
     try:
-        with open(_DEBUG_LOG, 'a', encoding='utf-8') as f:
-            f.write(f'{time.strftime("%H:%M:%S")} {msg}\n')
-    except Exception:
+        _get_tts_debug_logger().info('%s', msg)
+    except OSError:
         pass
     print(f'[chat] {msg}')
 

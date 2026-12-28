@@ -698,3 +698,245 @@ class OperationalHardeningTests(TestCase):
                 self.assertGreaterEqual(pruned, 1)
                 with closing(sqlite3.connect(str(ckpt_db))) as c:
                     self.assertEqual(c.execute('SELECT count(*) FROM checkpoints WHERE thread_id=?', (f'friend-{live_friend.id}',)).fetchone()[0], 2)
+
+    def test_reconcile_stale_pending_documents_on_boot_and_list_poll(self):
+        from datetime import timedelta
+        from django.utils.timezone import now
+        from web.apps import _is_serving_argv
+        from web.documents.utils.publication import reconcile_stale_pending_documents
+
+        self.assertTrue(_is_serving_argv(['/opt/aifriends/.venv/bin/gunicorn', 'backend.wsgi:application']))
+        self.assertTrue(_is_serving_argv(['manage.py', 'runserver', '8000']))
+        self.assertFalse(_is_serving_argv(['manage.py', 'compact_checkpoints']))
+        self.assertFalse(_is_serving_argv(['manage.py', 'test']))
+
+        user = User.objects.create_user(username='pending_heal_user', password='StrongPass!987')
+        profile = UserProfile.objects.create(user=user)
+        fresh_doc = KnowledgeDocument.objects.create(
+            owner=profile,
+            character=None,
+            title='新上传文档',
+            source_name='fresh.md',
+            file=SimpleUploadedFile('fresh.md', b'# fresh'),
+            file_type='md',
+            file_size=7,
+            version_group='global:fresh.md',
+            version=1,
+            is_active=False,
+            status='pending',
+        )
+        stale_doc = KnowledgeDocument.objects.create(
+            owner=profile,
+            character=None,
+            title='遗留僵死文档',
+            source_name='stale.md',
+            file=SimpleUploadedFile('stale.md', b'# stale'),
+            file_type='md',
+            file_size=7,
+            version_group='global:stale.md',
+            version=1,
+            is_active=False,
+            status='pending',
+        )
+        KnowledgeDocument.objects.filter(pk=stale_doc.pk).update(update_time=now() - timedelta(hours=2))
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        resp = client.get('/api/knowledge/documents/')
+        self.assertEqual(resp.status_code, 200)
+
+        fresh_doc.refresh_from_db()
+        stale_doc.refresh_from_db()
+        self.assertEqual(fresh_doc.status, 'pending')
+        self.assertEqual(stale_doc.status, 'failed')
+        self.assertIn('超时', stale_doc.error_message)
+
+        # 模拟重启收口（max_age_seconds=0）清理残留的 pending 记录
+        reconciled = reconcile_stale_pending_documents(
+            max_age_seconds=0,
+            reason='服务重启导致后台入库中断，请删除后重新上传',
+        )
+        self.assertEqual(reconciled, 1)
+        fresh_doc.refresh_from_db()
+        self.assertEqual(fresh_doc.status, 'failed')
+        self.assertIn('重启', fresh_doc.error_message)
+
+    def test_tts_debug_logger_rotates_on_max_bytes(self):
+        from web.views.friend.message.chat import chat as chat_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / 'tts_debug.log'
+            chat_mod.close_tts_debug_logger()
+            with patch.object(chat_mod, '_DEBUG_LOG', log_path), \
+                    patch.object(chat_mod, '_DEBUG_LOG_MAX_BYTES', 180), \
+                    patch.object(chat_mod, '_DEBUG_LOG_BACKUP_COUNT', 2):
+                try:
+                    for idx in range(18):
+                        chat_mod._dbg(f'line-{idx:02d}-payload-abcdefg')
+                finally:
+                    chat_mod.close_tts_debug_logger()
+
+            self.assertTrue(log_path.exists())
+            self.assertTrue((Path(tmpdir) / 'tts_debug.log.1').exists())
+            self.assertTrue((Path(tmpdir) / 'tts_debug.log.2').exists())
+            self.assertFalse((Path(tmpdir) / 'tts_debug.log.3').exists())
+
+    def test_qqbot_per_user_serial_lock_and_burst_queue_guard(self):
+        import importlib.util
+
+        bot_path = Path(__file__).resolve().parents[2] / 'qqbot' / 'bot.py'
+        spec = importlib.util.spec_from_file_location('qqbot_bot_lock_test_mod', bot_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        async def run_scenario():
+            started_u1 = []
+            finished_u1 = []
+            active_u1 = 0
+            max_active_u1 = 0
+            u1_first_entered = asyncio.Event()
+            release_u1_first = asyncio.Event()
+            u2_finished = asyncio.Event()
+            sent_notices = []
+
+            async def fake_send(_ws, uid, text='', **_kwargs):
+                sent_notices.append((uid, text))
+
+            async def fake_chat(_ws, _client, uid, text):
+                nonlocal active_u1, max_active_u1
+                if uid == 'u1':
+                    active_u1 += 1
+                    max_active_u1 = max(max_active_u1, active_u1)
+                    started_u1.append(text)
+                    try:
+                        if text == 'm1':
+                            u1_first_entered.set()
+                            await release_u1_first.wait()
+                        finished_u1.append(text)
+                    finally:
+                        active_u1 -= 1
+                else:
+                    u2_finished.set()
+
+            with patch.object(mod, 'MAX_QUEUED_PER_USER', 2), \
+                    patch.object(mod, 'send_private_msg', side_effect=fake_send), \
+                    patch.object(mod, 'handle_chat', side_effect=fake_chat):
+                ev = lambda uid, msg: {
+                    'post_type': 'message',
+                    'message_type': 'private',
+                    'user_id': uid,
+                    'self_id': 'bot_self',
+                    'message': msg,
+                }
+                t1 = asyncio.create_task(mod.dispatch_event(None, None, ev('u1', 'm1')))
+                await u1_first_entered.wait()
+
+                # m2 排队等待，m3 超出每用户排队上限被温馨拦截，u2 完全并发不受影响，/帮助 不受聊天锁阻塞
+                t2 = asyncio.create_task(mod.dispatch_event(None, None, ev('u1', 'm2')))
+                t3 = asyncio.create_task(mod.dispatch_event(None, None, ev('u1', 'm3')))
+                tu2 = asyncio.create_task(mod.dispatch_event(None, None, ev('u2', 'hi')))
+                thelp = asyncio.create_task(mod.dispatch_event(None, None, ev('u1', '/帮助')))
+
+                await asyncio.wait_for(asyncio.gather(t3, tu2, thelp), timeout=1.0)
+                self.assertTrue(u2_finished.is_set())
+                self.assertEqual(started_u1, ['m1'])
+
+                release_u1_first.set()
+                await asyncio.wait_for(asyncio.gather(t1, t2), timeout=1.0)
+
+            return started_u1, finished_u1, max_active_u1, sent_notices
+
+        started, finished, max_active, notices = asyncio.run(run_scenario())
+        self.assertEqual(max_active, 1)
+        self.assertEqual(started, ['m1', 'm2'])
+        self.assertEqual(finished, ['m1', 'm2'])
+        self.assertTrue(any(uid == 'u1' and '还在回复中' in msg for uid, msg in notices))
+        self.assertTrue(any(uid == 'u1' and '操作指令' in msg for uid, msg in notices))
+        self.assertEqual(mod._USER_LOCKS, {})
+        self.assertEqual(mod._USER_QUEUE_DEPTH, {})
+
+    def test_sync_backup_s3_signs_and_uploads_via_http(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parents[2] / 'deploy' / 'sync_backup_s3.py'
+        spec = importlib.util.spec_from_file_location('sync_backup_s3_test_mod', script_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        captured = {}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_PUT(self):
+                length = int(self.headers.get('Content-Length') or 0)
+                captured['path'] = self.path
+                captured['auth'] = self.headers.get('Authorization', '')
+                captured['sha256'] = self.headers.get('x-amz-content-sha256', '')
+                captured['body'] = self.rfile.read(length)
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                return
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+        try:
+            port = server.server_address[1]
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                archive = tmp / 'aifriends_data_20261228.tar.gz'
+                payload = b'fake-tar-gz-payload-bytes-0123456789'
+                archive.write_bytes(payload)
+
+                env_file = tmp / '.env'
+                env_file.write_text(
+                    '\n'.join([
+                        f'BACKUP_S3_ENDPOINT=http://127.0.0.1:{port}',
+                        'BACKUP_S3_REGION=ap-guangzhou',
+                        'BACKUP_S3_BUCKET=my-bucket',
+                        'BACKUP_S3_ACCESS_KEY=ak_test',
+                        'BACKUP_S3_SECRET_KEY=sk_test',
+                        'BACKUP_S3_PREFIX=aifriends-backups/',
+                        'BACKUP_S3_ADDRESSING_STYLE=path',
+                    ]),
+                    encoding='utf-8',
+                )
+                cfg = mod.load_s3_config(env_file)
+                uploaded_url = mod.upload_backup_file(archive, cfg)
+                self.assertTrue(uploaded_url.endswith('/my-bucket/aifriends-backups/aifriends_data_20261228.tar.gz'))
+                self.assertEqual(captured['path'], '/my-bucket/aifriends-backups/aifriends_data_20261228.tar.gz')
+                self.assertIn('AWS4-HMAC-SHA256 Credential=ak_test/', captured['auth'])
+                self.assertEqual(captured['sha256'], hashlib.sha256(payload).hexdigest())
+                self.assertEqual(captured['body'], payload)
+
+                # virtual-hosted 模式（如腾讯云 COS / 阿里云 OSS S3 域名）不重复拼 bucket
+                virt_url, virt_headers = mod.build_signed_put_request(
+                    archive,
+                    {
+                        **cfg,
+                        'endpoint': 'https://cos.ap-guangzhou.myqcloud.com',
+                        'addressing_style': 'virtual',
+                    },
+                )
+                self.assertEqual(
+                    virt_url,
+                    'https://my-bucket.cos.ap-guangzhou.myqcloud.com/aifriends-backups/aifriends_data_20261228.tar.gz',
+                )
+                self.assertEqual(virt_headers['Host'], 'my-bucket.cos.ap-guangzhou.myqcloud.com')
+
+                dedup_url, dedup_headers = mod.build_signed_put_request(
+                    archive,
+                    {
+                        **cfg,
+                        'endpoint': 'https://my-bucket.cos.ap-guangzhou.myqcloud.com',
+                        'addressing_style': 'virtual',
+                    },
+                )
+                self.assertEqual(dedup_headers['Host'], 'my-bucket.cos.ap-guangzhou.myqcloud.com')
+                self.assertEqual(dedup_url, virt_url)
+        finally:
+            server.shutdown()
+            server.server_close()
+            srv_thread.join(timeout=1)

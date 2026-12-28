@@ -450,6 +450,30 @@ async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
         await send_private_msg(ws, user_id, reply, data.get('audio_base64'))
 
 
+MAX_QUEUED_PER_USER = max(1, int(os.getenv('QQBOT_MAX_QUEUED_PER_USER', '2')))
+_USER_LOCKS: dict[str, asyncio.Lock] = {}
+_USER_QUEUE_DEPTH: dict[str, int] = {}
+
+
+async def _dispatch_locked_message(ws, client: httpx.AsyncClient, user_id: str, text: str):
+    if text.startswith('/'):
+        parts = text.split()
+        cmd = parts[0]
+        args = parts[1:]
+
+        if cmd == '/绑定':
+            await handle_bind_command(ws, client, user_id, args)
+            return
+        if cmd in ('/待审核', '/通过', '/拒绝', '/停用'):
+            await handle_admin_command(ws, client, user_id, cmd, args)
+            return
+        if cmd in ('/状态', '/角色列表', '/切换', '/记忆', '/清空记忆', '/语音', '/语言'):
+            await handle_user_command(ws, client, user_id, cmd, args)
+            return
+
+    await handle_chat(ws, client, user_id, text)
+
+
 async def dispatch_event(ws, client: httpx.AsyncClient, event: dict):
     if event.get('post_type') != 'message' or event.get('message_type') != 'private':
         return
@@ -462,24 +486,32 @@ async def dispatch_event(ws, client: httpx.AsyncClient, event: dict):
         return
 
     if text.startswith('/'):
-        parts = text.split()
-        cmd = parts[0]
-        args = parts[1:]
-
+        cmd = text.split()[0]
         if cmd.lower() in ('/指令', '/帮助', '/help', '/菜单', '/commands'):
             await send_private_msg(ws, user_id, build_help_text(user_id in ADMIN_QQ_IDS))
             return
-        if cmd == '/绑定':
-            await handle_bind_command(ws, client, user_id, args)
-            return
-        if cmd in ('/待审核', '/通过', '/拒绝', '/停用'):
-            await handle_admin_command(ws, client, user_id, cmd, args)
-            return
-        if cmd in ('/状态', '/角色列表', '/切换', '/记忆', '/清空记忆', '/语音', '/语言'):
-            await handle_user_command(ws, client, user_id, cmd, args)
-            return
 
-    await handle_chat(ws, client, user_id, text)
+    pending_depth = _USER_QUEUE_DEPTH.get(user_id, 0)
+    if pending_depth >= MAX_QUEUED_PER_USER:
+        await send_private_msg(ws, user_id, '上一条消息还在回复中，请稍等片刻再发～')
+        return
+
+    _USER_QUEUE_DEPTH[user_id] = pending_depth + 1
+    lock = _USER_LOCKS.get(user_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _USER_LOCKS[user_id] = lock
+    try:
+        async with lock:
+            await _dispatch_locked_message(ws, client, user_id, text)
+    finally:
+        remaining = _USER_QUEUE_DEPTH.get(user_id, 1) - 1
+        if remaining <= 0:
+            _USER_QUEUE_DEPTH.pop(user_id, None)
+            if not lock.locked():
+                _USER_LOCKS.pop(user_id, None)
+        else:
+            _USER_QUEUE_DEPTH[user_id] = remaining
 
 
 async def run_bot():

@@ -142,6 +142,8 @@ sudo bash /opt/aifriends/deploy/backup_data.sh
 0 4 * * * /bin/bash /opt/aifriends/deploy/backup_data.sh >> /var/log/aifriends_backup.log 2>&1
 ```
 
+如需同时把每日归档异地备份到对象存储（兼容腾讯云 COS、阿里云 OSS 的 S3 兼容域名或 Cloudflare R2），只需在 `.env` 填入 `BACKUP_S3_ENDPOINT`、`BACKUP_S3_REGION`、`BACKUP_S3_BUCKET`、`BACKUP_S3_ACCESS_KEY`、`BACKUP_S3_SECRET_KEY`；`backup_data.sh` 会自动调用 `deploy/sync_backup_s3.py` 上传。也可按需配置 `BACKUP_SYNC_CMD` 调用 `coscli` / `ossutil`。
+
 ## 7. 发布、健康检查与回滚
 
 ### 7.1 本地打包

@@ -25,7 +25,11 @@ from web.models.character import Character
 from web.models.knowledge import ChatTraceLog, KnowledgeDocument, KnowledgePublishLog
 from web.models.user import UserProfile
 from web.views.utils.photo import remove_old_photo
-from web.documents.utils.publication import KNOWLEDGE_WRITE_LOCK, serialize_knowledge_write
+from web.documents.utils.publication import (
+    KNOWLEDGE_WRITE_LOCK,
+    reconcile_stale_pending_documents,
+    serialize_knowledge_write,
+)
 
 _UPLOAD_STAGING_LOCK = threading.Lock()
 
@@ -155,6 +159,10 @@ class KnowledgeDocumentListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        reconcile_stale_pending_documents(
+            max_age_seconds=1800,
+            reason='后台入库超时未完成，请删除后重新上传',
+        )
         character_id = request.query_params.get('character_id')
         user_profile = UserProfile.objects.filter(user=request.user).first()
         if user_profile is None:

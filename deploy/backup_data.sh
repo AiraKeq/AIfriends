@@ -73,8 +73,51 @@ echo "[backup] 归档完成：$OUT_FILE ($(du -h "$OUT_FILE" | cut -f1))"
 # 3. 清理过期归档，避免撑满系统盘
 find "$BACKUP_ROOT" -maxdepth 1 -type f -name 'aifriends_data_*.tar.gz' -mtime +"$RETENTION_DAYS" -delete
 
-# 4. 可选异地同步钩子（例如 BACKUP_SYNC_CMD='ossutil cp -u' 或脚本路径）
-if [[ -n "${BACKUP_SYNC_CMD:-}" ]]; then
-  echo "[backup] 执行异地同步..."
-  $BACKUP_SYNC_CMD "$OUT_FILE"
-fi
+# 4. 可选异地同步（优先读取环境变量或 .env 中的 BACKUP_SYNC_CMD；否则检查 S3 兼容对象存储参数）
+SYNC_MODE="$("$PYTHON" - "$APP_DIR/.env" <<'PY'
+import os, sys
+from pathlib import Path
+
+env_path = Path(sys.argv[1])
+file_vals = {}
+if env_path.exists():
+    try:
+        from dotenv import dotenv_values
+        file_vals = {k: str(v) for k, v in dotenv_values(env_path).items() if v is not None}
+    except ImportError:
+        for line in env_path.read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                file_vals[k.strip()] = v.strip().strip('"').strip("'")
+
+def pick(name: str) -> str:
+    val = os.getenv(name)
+    if val is None or not val.strip():
+        val = file_vals.get(name, '')
+    return str(val or '').strip()
+
+cmd = pick('BACKUP_SYNC_CMD')
+if cmd:
+    print(f'CMD:{cmd}')
+elif all(pick(k) for k in ('BACKUP_S3_ENDPOINT', 'BACKUP_S3_BUCKET', 'BACKUP_S3_ACCESS_KEY', 'BACKUP_S3_SECRET_KEY')):
+    print('S3')
+else:
+    print('NONE')
+PY
+)"
+
+case "$SYNC_MODE" in
+  CMD:*)
+    CMD_STR="${SYNC_MODE#CMD:}"
+    echo "[backup] 执行自定义异地同步命令..."
+    sh -c "$CMD_STR \"\$1\"" _ "$OUT_FILE"
+    ;;
+  S3)
+    echo "[backup] 执行 S3 兼容对象存储异地同步..."
+    "$PYTHON" "$APP_DIR/deploy/sync_backup_s3.py" "$OUT_FILE"
+    ;;
+  *)
+    echo "[backup] 未配置 BACKUP_SYNC_CMD 或 BACKUP_S3_*，仅保留本地归档"
+    ;;
+esac
