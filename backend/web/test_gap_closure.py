@@ -61,6 +61,49 @@ class StreamingContractTests(SimpleTestCase):
             asyncio.run(MessageChatView().tts_loop_dashscope(text_q, out_q, 'longanyang'))
         self.assertEqual(sent, [])
 
+    def test_tts_disabled_skips_tts_worker_and_streams_over_queue_limit(self):
+        from web.views.friend.message.chat.chat import MessageChatView, _parse_tts_enabled
+
+        self.assertTrue(_parse_tts_enabled(None))
+        self.assertTrue(_parse_tts_enabled(True))
+        self.assertFalse(_parse_tts_enabled(False))
+        self.assertFalse(_parse_tts_enabled('false'))
+        self.assertFalse(_parse_tts_enabled('0'))
+
+        chunks = [{'content': f'第{i}句，'} for i in range(45)]
+        chunks.append({'usage': {'input_tokens': 5, 'output_tokens': 45, 'total_tokens': 50}})
+        friend = SimpleNamespace(
+            pk=1,
+            id=1,
+            character=SimpleNamespace(name='测试角色', voice=None, is_demo=False, knowledge_scope='global_only'),
+            me=SimpleNamespace(user=SimpleNamespace(is_authenticated=True)),
+        )
+        fake_app = SimpleNamespace(get_state=lambda _cfg: SimpleNamespace(values={}, tasks=()))
+        view = MessageChatView()
+        with patch.object(view, 'tts_worker') as mock_tts, \
+                patch('web.views.friend.message.chat.chat.iter_chat_events', return_value=iter(chunks)), \
+                patch('web.views.friend.message.chat.chat.record_friend_message'), \
+                patch('web.views.friend.message.chat.chat.record_chat_trace'), \
+                patch('web.views.friend.message.chat.chat.get_pending_interrupt', return_value=None):
+            raw_frames = list(
+                view.event_stream(
+                    fake_app,
+                    {'messages': [HumanMessage('你好')], 'turn_id': 't-mute'},
+                    {'configurable': {'thread_id': 'friend-1'}},
+                    friend,
+                    '你好',
+                    tts_enabled=False,
+                )
+            )
+        mock_tts.assert_not_called()
+        payloads = [
+            json.loads(frame[6:])
+            for frame in raw_frames
+            if frame.startswith('data: ') and frame.strip() != 'data: [DONE]'
+        ]
+        self.assertEqual(len([p for p in payloads if 'content' in p]), 45)
+        self.assertEqual([p for p in payloads if 'audio' in p], [])
+
     def test_first_answer_arrives_before_completion_without_planner_text_or_duplicate(self):
         completed, release = threading.Event(), threading.Event()
         planner = SimpleNamespace(invoke=lambda _: AIMessage('不可见的规划文字', tool_calls=[
@@ -490,3 +533,168 @@ class OperationalHardeningTests(TestCase):
                 popped = mod.pop_pending_confirm('123456')
                 self.assertEqual(popped['fact'], '用户喜欢绿茶')
                 self.assertEqual(mod._load_pending_confirms(), {})
+
+    def test_remove_friend_and_character_cascade_cleanup_memories_and_checkpoints(self):
+        from contextlib import closing
+        import sqlite3
+        from langgraph.checkpoint.sqlite import SqliteSaver
+        from web import memory_store
+        from web.views.friend.message.chat import service as chat_service
+
+        user = User.objects.create_user(username='cascade_user', password='StrongPass!987')
+        profile = UserProfile.objects.create(user=user)
+        char_a = Character.objects.create(author=profile, name='角色A', profile='人设A')
+        char_b = Character.objects.create(author=profile, name='角色B', profile='人设B')
+        friend_a = Friend.objects.create(me=profile, character=char_a)
+        friend_keep = Friend.objects.create(me=profile, character=char_b)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            ckpt_db = tmp_path / 'checkpoints.sqlite3'
+            mem_dir = tmp_path / 'memory_lancedb'
+            with closing(sqlite3.connect(str(ckpt_db))) as conn:
+                conn.execute('PRAGMA journal_mode=WAL;')
+                saver = SqliteSaver(conn)
+                saver.setup()
+                for fid in (friend_a.id, friend_keep.id):
+                    tid = f'friend-{fid}'
+                    conn.execute(
+                        "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) VALUES (?, '', '0001', NULL, 'json', ?, ?)",
+                        (tid, b'ckpt', b'{}'),
+                    )
+                    conn.execute(
+                        "INSERT INTO writes (thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) VALUES (?, '', '0001', 't', '', 0, 'm', 'json', ?)",
+                        (tid, b'wr'),
+                    )
+                conn.commit()
+
+            rows = [
+                {
+                    'id': f'f{fid}:m1',
+                    'friend_id': str(fid),
+                    'item_id': 1,
+                    'kind': 'fact',
+                    'text': f'记忆-{fid}',
+                    'created_ts': 1.0,
+                    'salience': 1.0,
+                    'vector': [0.1, 0.2, 0.3],
+                }
+                for fid in (friend_a.id, friend_keep.id)
+            ]
+            with patch.object(memory_store, 'MEMORY_LANCEDB_DIR', mem_dir), \
+                    patch.object(graph_mod, 'CHECKPOINT_DB', ckpt_db):
+                memory_store._open_memory_lancedb_table(create_with_rows=rows)
+                graph_mod.get_thread_lock(f'friend-{friend_a.id}')
+                chat_service._get_summary_lock(friend_a.id)
+
+                client = APIClient()
+                client.force_authenticate(user=user)
+                resp = client.post('/api/friend/remove/', {'friend_id': friend_a.id}, format='json')
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.data.get('result'), 'success')
+                self.assertFalse(Friend.objects.filter(pk=friend_a.id).exists())
+                self.assertNotIn(f'friend-{friend_a.id}', graph_mod._THREAD_LOCKS)
+                self.assertNotIn(friend_a.id, chat_service._SUMMARY_LOCKS)
+
+                with closing(sqlite3.connect(str(ckpt_db))) as check_c:
+                    self.assertEqual(
+                        check_c.execute('SELECT count(*) FROM checkpoints WHERE thread_id = ?', (f'friend-{friend_a.id}',)).fetchone()[0],
+                        0,
+                    )
+                    self.assertEqual(
+                        check_c.execute('SELECT count(*) FROM writes WHERE thread_id = ?', (f'friend-{friend_a.id}',)).fetchone()[0],
+                        0,
+                    )
+                    self.assertEqual(
+                        check_c.execute('SELECT count(*) FROM checkpoints WHERE thread_id = ?', (f'friend-{friend_keep.id}',)).fetchone()[0],
+                        1,
+                    )
+
+                tbl = memory_store._open_memory_lancedb_table()
+                rem_fids = {r['friend_id'] for r in tbl.to_arrow().to_pylist()}
+                self.assertEqual(rem_fids, {str(friend_keep.id)})
+
+                # 删除角色 B 时应连带清理其下好友 friend_keep 的向量与检查点
+                resp_char = client.post('/api/create/character/remove/', {'character_id': char_b.id}, format='json')
+                self.assertEqual(resp_char.status_code, 200)
+                self.assertEqual(resp_char.data.get('result'), 'success')
+                self.assertFalse(Friend.objects.filter(pk=friend_keep.id).exists())
+                with closing(sqlite3.connect(str(ckpt_db))) as check_c:
+                    self.assertEqual(check_c.execute('SELECT count(*) FROM checkpoints').fetchone()[0], 0)
+                rem_after = memory_store._open_memory_lancedb_table().to_arrow().to_pylist()
+                self.assertEqual(rem_after, [])
+
+    def test_compact_checkpoints_command_and_incremental_prune(self):
+        from contextlib import closing
+        import sqlite3
+        from typing import Annotated, TypedDict
+        from django.core.management import call_command
+        from langgraph.checkpoint.sqlite import SqliteSaver
+        from langgraph.graph import END, START, StateGraph, add_messages
+        from langgraph.types import Command, interrupt
+
+        class MiniState(TypedDict):
+            messages: Annotated[list, add_messages]
+
+        def gate_node(_state: MiniState):
+            approved = interrupt({'fact': '用户每周五学日语'})
+            return {'messages': [HumanMessage(content=f'approved={approved}')]}
+
+        builder = StateGraph(MiniState)
+        builder.add_node('gate', gate_node)
+        builder.add_edge(START, 'gate')
+        builder.add_edge('gate', END)
+
+        user = User.objects.create_user(username='compact_user', password='StrongPass!987')
+        profile = UserProfile.objects.create(user=user)
+        char = Character.objects.create(author=profile, name='整理测试角色', profile='人设')
+        live_friend = Friend.objects.create(me=profile, character=char)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ckpt_db = Path(tmpdir) / 'checkpoints.sqlite3'
+            with closing(sqlite3.connect(str(ckpt_db), check_same_thread=False)) as conn:
+                conn.execute('PRAGMA journal_mode=WAL;')
+                saver = SqliteSaver(conn)
+                saver.setup()
+                app = builder.compile(checkpointer=saver)
+                cfg = {'configurable': {'thread_id': f'friend-{live_friend.id}'}}
+
+                for turn in range(4):
+                    app.invoke({'messages': [HumanMessage(f'round-{turn}')]}, cfg)
+                    app.invoke(Command(resume=True), cfg)
+                # 第 5 轮停留在确认门中断状态
+                app.invoke({'messages': [HumanMessage('round-interrupt')]}, cfg)
+                conn.execute(
+                    "INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) VALUES ('friend-99999', '', 'orphan-1', NULL, 'json', ?, ?)",
+                    (b'orphan' * 512, b'{}'),
+                )
+                conn.execute(
+                    "INSERT INTO writes (thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) VALUES ('friend-99999', '', 'orphan-1', 't', '', 0, 'm', 'json', ?)",
+                    (b'w',),
+                )
+                conn.commit()
+
+            with patch.object(graph_mod, 'CHECKPOINT_DB', ckpt_db):
+                # dry-run 不修改数据库
+                call_command('compact_checkpoints', '--keep-last=3', '--dry-run')
+                with closing(sqlite3.connect(str(ckpt_db))) as c:
+                    self.assertGreater(c.execute('SELECT count(*) FROM checkpoints').fetchone()[0], 5)
+                    self.assertEqual(c.execute("SELECT count(*) FROM checkpoints WHERE thread_id='friend-99999'").fetchone()[0], 1)
+
+                # 真实裁剪并 VACUUM
+                call_command('compact_checkpoints', '--keep-last=3')
+                with closing(sqlite3.connect(str(ckpt_db))) as c:
+                    self.assertEqual(c.execute("SELECT count(*) FROM checkpoints WHERE thread_id='friend-99999'").fetchone()[0], 0)
+                    self.assertEqual(c.execute("SELECT count(*) FROM writes WHERE thread_id='friend-99999'").fetchone()[0], 0)
+                    self.assertEqual(c.execute('SELECT count(*) FROM checkpoints WHERE thread_id=?', (f'friend-{live_friend.id}',)).fetchone()[0], 3)
+
+                # 裁剪后仍可从确认门继续恢复对话
+                with closing(sqlite3.connect(str(ckpt_db), check_same_thread=False)) as verify_conn:
+                    resumed = builder.compile(checkpointer=SqliteSaver(verify_conn)).invoke(Command(resume='saved'), cfg)
+                    self.assertTrue(any('approved=saved' in str(m.content) for m in resumed['messages']))
+
+                # 在线轻量按单好友裁剪
+                pruned, _ = graph_mod.prune_friend_checkpoints(live_friend.id, keep_last=2)
+                self.assertGreaterEqual(pruned, 1)
+                with closing(sqlite3.connect(str(ckpt_db))) as c:
+                    self.assertEqual(c.execute('SELECT count(*) FROM checkpoints WHERE thread_id=?', (f'friend-{live_friend.id}',)).fetchone()[0], 2)

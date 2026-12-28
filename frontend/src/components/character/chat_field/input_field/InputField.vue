@@ -215,6 +215,7 @@ async function handleSend(event, audio_msg) {
         friend_id: props.friendId,
         message: content,
         request_id: request.id,
+        tts_enabled: !props.muted,
       },
       onmessage(data, isDone) {
         if (curId !== processId) return

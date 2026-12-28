@@ -612,6 +612,14 @@ def clear_friend_episodes(friend: Friend) -> None:
     _invalidate_friend_cache(friend.pk)
 
 
+def clear_friend_all_memories(friend_id: int) -> None:
+    """清理指定好友在 memory_lancedb 中的全部向量与进程内热索引缓存（用于删除好友/角色级联回收）。"""
+    if not friend_id:
+        return
+    _delete_lancedb_rows(int(friend_id))
+    _invalidate_friend_cache(int(friend_id))
+
+
 def list_friend_fact_items(friend: Friend) -> list[dict]:
     if not _is_db_friend(friend):
         return []

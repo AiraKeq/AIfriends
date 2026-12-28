@@ -5,7 +5,9 @@
 3. save_memory 只在工具阶段登记 pending_fact，经确认门同意后才写入数据库
 4. 节点调用与配置符号保持在模块顶层绑定，确保测试替身可按模块属性打补丁
 """
+from contextlib import closing
 import os
+import sqlite3
 import sys
 import threading
 from pathlib import Path
@@ -120,7 +122,6 @@ def get_checkpointer():
     if _CHECKPOINTER is None:
         with _CHECKPOINTER_INIT_LOCK:
             if _CHECKPOINTER is None:
-                import sqlite3
                 from langgraph.checkpoint.sqlite import SqliteSaver
 
                 conn = sqlite3.connect(
@@ -129,9 +130,294 @@ def get_checkpointer():
                     timeout=30.0,
                 )
                 conn.execute('PRAGMA journal_mode=WAL;')
+                conn.execute('PRAGMA busy_timeout=30000;')
                 _CHECKPOINTER = SqliteSaver(conn)
                 _CHECKPOINTER.setup()
     return _CHECKPOINTER
+
+
+def _sqlite_table_names(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    return {str(row[0]) for row in rows}
+
+
+def _checkpoint_disk_bytes(db_path: Path) -> int:
+    """统计主库及 WAL/SHM 附属文件总占用字节，确保压缩前后对比真实。"""
+    total = 0
+    for suffix in ('', '-wal', '-shm'):
+        candidate = Path(f'{db_path}{suffix}')
+        if candidate.exists():
+            total += candidate.stat().st_size
+    return total
+
+
+def _count_or_prune_thread_ns(
+    conn: sqlite3.Connection,
+    thread_id: str,
+    checkpoint_ns: str,
+    *,
+    keep_last: int,
+    has_writes: bool,
+    dry_run: bool,
+) -> tuple[int, int]:
+    kept_rows = conn.execute(
+        'SELECT checkpoint_id FROM checkpoints '
+        'WHERE thread_id = ? AND checkpoint_ns = ? '
+        'ORDER BY checkpoint_id DESC LIMIT ?',
+        (thread_id, checkpoint_ns, keep_last),
+    ).fetchall()
+    kept_ids = [row[0] for row in kept_rows]
+    if not kept_ids:
+        return 0, 0
+    placeholders = ','.join('?' * len(kept_ids))
+    params = (thread_id, checkpoint_ns, *kept_ids)
+
+    if dry_run:
+        del_ckpts = int(
+            conn.execute(
+                f'SELECT count(*) FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? '
+                f'AND checkpoint_id NOT IN ({placeholders})',
+                params,
+            ).fetchone()[0]
+        )
+        del_writes = 0
+        if has_writes:
+            del_writes = int(
+                conn.execute(
+                    f'SELECT count(*) FROM writes WHERE thread_id = ? AND checkpoint_ns = ? '
+                    f'AND checkpoint_id NOT IN ({placeholders})',
+                    params,
+                ).fetchone()[0]
+            )
+        return del_ckpts, del_writes
+
+    cur = conn.execute(
+        f'DELETE FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? '
+        f'AND checkpoint_id NOT IN ({placeholders})',
+        params,
+    )
+    del_ckpts = max(0, cur.rowcount)
+    del_writes = 0
+    if has_writes:
+        w_cur = conn.execute(
+            f'DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? '
+            f'AND checkpoint_id NOT IN ({placeholders})',
+            params,
+        )
+        del_writes = max(0, w_cur.rowcount)
+    return del_ckpts, del_writes
+
+
+def _prune_thread_in_conn(
+    conn: sqlite3.Connection,
+    thread_id: str,
+    *,
+    keep_last: int,
+    has_writes: bool,
+    dry_run: bool = False,
+) -> tuple[int, int]:
+    namespaces = [
+        row[0]
+        for row in conn.execute(
+            'SELECT DISTINCT checkpoint_ns FROM checkpoints WHERE thread_id = ?',
+            (thread_id,),
+        ).fetchall()
+    ]
+    total_ckpts, total_writes = 0, 0
+    for ns in namespaces:
+        c_del, w_del = _count_or_prune_thread_ns(
+            conn,
+            thread_id,
+            ns,
+            keep_last=keep_last,
+            has_writes=has_writes,
+            dry_run=dry_run,
+        )
+        total_ckpts += c_del
+        total_writes += w_del
+    return total_ckpts, total_writes
+
+
+def delete_friend_checkpoints(friend_ids, *, db_path: Path | None = None) -> int:
+    """删除已注销或已移除好友的 LangGraph 检查点与待决写入，同时回收进程内线程锁条目。"""
+    ids = sorted({int(fid) for fid in (friend_ids or ()) if fid is not None})
+    if not ids:
+        return 0
+    target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
+    total_deleted = 0
+
+    for fid in ids:
+        thread_id = f'friend-{fid}'
+        lock = get_thread_lock(thread_id)
+        with lock:
+            if target_db.exists():
+                with closing(sqlite3.connect(str(target_db), timeout=30.0)) as conn:
+                    conn.execute('PRAGMA busy_timeout=30000;')
+                    tables = _sqlite_table_names(conn)
+                    if 'checkpoints' in tables:
+                        cur = conn.execute('DELETE FROM checkpoints WHERE thread_id = ?', (thread_id,))
+                        total_deleted += max(0, cur.rowcount)
+                    if 'writes' in tables:
+                        conn.execute('DELETE FROM writes WHERE thread_id = ?', (thread_id,))
+                    conn.commit()
+        with _THREAD_LOCKS_GUARD:
+            if _THREAD_LOCKS.get(thread_id) is lock:
+                _THREAD_LOCKS.pop(thread_id, None)
+    return total_deleted
+
+
+def prune_friend_checkpoints(
+    friend_id: int,
+    *,
+    keep_last: int = 10,
+    db_path: Path | None = None,
+) -> tuple[int, int]:
+    """轻量在线裁剪单个好友的旧轮次快照（不触发 VACUUM），防止长对话无限膨胀。"""
+    if not friend_id or keep_last < 1:
+        return 0, 0
+    target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
+    if not target_db.exists():
+        return 0, 0
+    thread_id = f'friend-{int(friend_id)}'
+    lock = get_thread_lock(thread_id)
+    with lock:
+        with closing(sqlite3.connect(str(target_db), timeout=30.0)) as conn:
+            conn.execute('PRAGMA busy_timeout=30000;')
+            tables = _sqlite_table_names(conn)
+            if 'checkpoints' not in tables:
+                return 0, 0
+            c_del, w_del = _prune_thread_in_conn(
+                conn,
+                thread_id,
+                keep_last=keep_last,
+                has_writes=('writes' in tables),
+                dry_run=False,
+            )
+            if c_del or w_del:
+                conn.commit()
+            return c_del, w_del
+
+
+def compact_checkpoints(
+    db_path: Path | None = None,
+    *,
+    keep_last: int = 5,
+    valid_friend_ids: set[int] | None = None,
+    vacuum: bool = True,
+    dry_run: bool = False,
+) -> dict:
+    """全面瘦身 checkpoints.sqlite3：清理孤儿好友会话、每会话仅保留最近 N 份快照并按需 VACUUM 回收空间。"""
+    if keep_last < 1:
+        raise ValueError('keep_last 必须 >= 1')
+    target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
+    summary = {
+        'exists': target_db.exists(),
+        'db_path': str(target_db),
+        'size_before': _checkpoint_disk_bytes(target_db) if target_db.exists() else 0,
+        'size_after': _checkpoint_disk_bytes(target_db) if target_db.exists() else 0,
+        'threads_scanned': 0,
+        'orphan_threads': 0,
+        'deleted_checkpoints': 0,
+        'deleted_writes': 0,
+        'vacuumed': False,
+        'vacuum_skipped': False,
+        'dry_run': dry_run,
+    }
+    if not target_db.exists():
+        return summary
+
+    conn = sqlite3.connect(str(target_db), timeout=30.0)
+    try:
+        conn.execute('PRAGMA busy_timeout=30000;')
+        tables = _sqlite_table_names(conn)
+        if 'checkpoints' not in tables:
+            return summary
+        has_writes = 'writes' in tables
+
+        thread_ids = [
+            str(row[0])
+            for row in conn.execute('SELECT DISTINCT thread_id FROM checkpoints').fetchall()
+        ]
+        summary['threads_scanned'] = len(thread_ids)
+
+        orphan_ids: list[str] = []
+        live_ids: list[str] = []
+        for tid in thread_ids:
+            if valid_friend_ids is not None and tid.startswith('friend-'):
+                raw_fid = tid[len('friend-'):]
+                if raw_fid.isdigit() and int(raw_fid) not in valid_friend_ids:
+                    orphan_ids.append(tid)
+                    continue
+            live_ids.append(tid)
+        summary['orphan_threads'] = len(orphan_ids)
+
+        del_ckpts = 0
+        del_writes = 0
+        for tid in orphan_ids:
+            if dry_run:
+                del_ckpts += int(
+                    conn.execute('SELECT count(*) FROM checkpoints WHERE thread_id = ?', (tid,)).fetchone()[0]
+                )
+                if has_writes:
+                    del_writes += int(
+                        conn.execute('SELECT count(*) FROM writes WHERE thread_id = ?', (tid,)).fetchone()[0]
+                    )
+            else:
+                cur = conn.execute('DELETE FROM checkpoints WHERE thread_id = ?', (tid,))
+                del_ckpts += max(0, cur.rowcount)
+                if has_writes:
+                    w_cur = conn.execute('DELETE FROM writes WHERE thread_id = ?', (tid,))
+                    del_writes += max(0, w_cur.rowcount)
+
+        for tid in live_ids:
+            c_del, w_del = _prune_thread_in_conn(
+                conn,
+                tid,
+                keep_last=keep_last,
+                has_writes=has_writes,
+                dry_run=dry_run,
+            )
+            del_ckpts += c_del
+            del_writes += w_del
+
+        if has_writes:
+            orphan_writes_sql = (
+                'FROM writes w WHERE NOT EXISTS ('
+                'SELECT 1 FROM checkpoints c WHERE c.thread_id = w.thread_id '
+                'AND c.checkpoint_ns = w.checkpoint_ns AND c.checkpoint_id = w.checkpoint_id'
+                ')'
+            )
+            if dry_run:
+                del_writes += int(conn.execute(f'SELECT count(*) {orphan_writes_sql}').fetchone()[0])
+            else:
+                w_cur = conn.execute(
+                    'DELETE FROM writes WHERE NOT EXISTS ('
+                    'SELECT 1 FROM checkpoints c WHERE c.thread_id = writes.thread_id '
+                    'AND c.checkpoint_ns = writes.checkpoint_ns AND c.checkpoint_id = writes.checkpoint_id'
+                    ')'
+                )
+                del_writes += max(0, w_cur.rowcount)
+
+        summary['deleted_checkpoints'] = del_ckpts
+        summary['deleted_writes'] = del_writes
+
+        if not dry_run:
+            conn.commit()
+            try:
+                conn.execute('PRAGMA wal_checkpoint(TRUNCATE);')
+            except sqlite3.OperationalError:
+                pass
+            if vacuum:
+                try:
+                    conn.execute('VACUUM;')
+                    summary['vacuumed'] = True
+                except sqlite3.OperationalError:
+                    summary['vacuum_skipped'] = True
+    finally:
+        conn.close()
+
+    summary['size_after'] = _checkpoint_disk_bytes(target_db) if target_db.exists() else 0
+    return summary
 
 
 class AgentState(TypedDict):

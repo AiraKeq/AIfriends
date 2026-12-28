@@ -77,6 +77,13 @@ def _dbg(msg):
     print(f'[chat] {msg}')
 
 
+def _parse_tts_enabled(raw_value) -> bool:
+    """解析请求中的语音开关参数，缺省或无效空值时默认开启以保持向后兼容。"""
+    if raw_value is None or isinstance(raw_value, bool):
+        return True if raw_value is None else raw_value
+    return str(raw_value).strip().lower() not in ('0', 'false', 'no', 'off')
+
+
 class SSERenderer(BaseRenderer):
     """让 DRF 别去序列化流：SSE 帧在生成器里已经拼好了，原样返回即可。"""
 
@@ -149,6 +156,7 @@ class MessageChatView(APIView):
             finish_run(friend.pk, request_id, run)
             raise
 
+        tts_enabled = _parse_tts_enabled(request.data.get('tts_enabled', True))
         response = StreamingHttpResponse(
             self.event_stream(
                 app,
@@ -158,6 +166,7 @@ class MessageChatView(APIView):
                 message,
                 run=run,
                 request_id=request_id,
+                tts_enabled=tts_enabled,
             ),
             content_type='text/event-stream',
         )
@@ -191,13 +200,14 @@ class MessageChatView(APIView):
                     nonlocal buffer, first_tts_sent
                     if not text:
                         return
-                    buffer += text
-                    if should_flush_tts_chunk(buffer, first_chunk=not first_tts_sent):
-                        if not first_tts_sent:
-                            run.tts_emotion = parser.emotion if parser.emotion != 'neutral' else infer_tts_emotion(buffer)
-                        text_q.put(buffer)
-                        buffer = ''
-                        first_tts_sent = True
+                    if text_q is not None:
+                        buffer += text
+                        if should_flush_tts_chunk(buffer, first_chunk=not first_tts_sent):
+                            if not first_tts_sent:
+                                run.tts_emotion = parser.emotion if parser.emotion != 'neutral' else infer_tts_emotion(buffer)
+                            text_q.put(buffer)
+                            buffer = ''
+                            first_tts_sent = True
                     out_q.put({'content': text})
 
                 for event in iter_chat_events(app, inputs, config):
@@ -216,7 +226,7 @@ class MessageChatView(APIView):
                 emit_clean(safety_guard.feed(opener_guard.feed(tail)))
                 emit_clean(safety_guard.feed(opener_guard.flush()))
                 emit_clean(safety_guard.flush())
-                if buffer:
+                if text_q is not None and buffer:
                     if not first_tts_sent:
                         run.tts_emotion = parser.emotion if parser.emotion != 'neutral' else infer_tts_emotion(buffer)
                     text_q.put(buffer)
@@ -249,10 +259,11 @@ class MessageChatView(APIView):
         finally:
             CURRENT_CHAT_RUN.reset(token)
             run.close_model()
-            try:
-                text_q.put(None)
-            except ChatRunCancelled:
-                pass
+            if text_q is not None:
+                try:
+                    text_q.put(None)
+                except ChatRunCancelled:
+                    pass
             done.set()
 
     # ─────────────────────────────────────────────────────────────────
@@ -333,11 +344,11 @@ class MessageChatView(APIView):
     # SSE 主循环
     # ─────────────────────────────────────────────────────────────────
 
-    def event_stream(self, app, inputs, config, friend, message, *, run=None, request_id=None):
+    def event_stream(self, app, inputs, config, friend, message, *, run=None, request_id=None, tts_enabled=True):
         t0 = time.perf_counter()
         run = run or ChatRun()
         run.self_aliases = collect_character_aliases(getattr(friend, 'character', None))
-        text_q = CancellableQueue(run, maxsize=32)
+        text_q = CancellableQueue(run, maxsize=32) if tts_enabled else None
         out_q = CancellableQueue(run, maxsize=128)
         generation_done, audio_done = threading.Event(), threading.Event()
 
@@ -349,12 +360,17 @@ class MessageChatView(APIView):
             args=(app, inputs, config, text_q, out_q, run, generation_done),
             daemon=True,
         )
-        tts_thread = threading.Thread(
-            target=self.tts_worker,
-            args=(text_q, out_q, voice, run, audio_done), daemon=True,
-        )
         gen_thread.start()
-        tts_thread.start()
+        tts_thread = None
+        if tts_enabled:
+            tts_thread = threading.Thread(
+                target=self.tts_worker,
+                args=(text_q, out_q, voice, run, audio_done),
+                daemon=True,
+            )
+            tts_thread.start()
+        else:
+            audio_done.set()
 
         full_output = ''
         full_usage = {}
@@ -390,7 +406,8 @@ class MessageChatView(APIView):
             if not completed:
                 run.cancel()
             gen_thread.join(timeout=1)
-            tts_thread.join(timeout=1)
+            if tts_thread is not None:
+                tts_thread.join(timeout=1)
             if request_id:
                 finish_run(friend.pk, request_id, run)
             if not completed:

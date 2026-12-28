@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 
 from web.models.friend import Friend
+from web.views.friend.cleanup import cleanup_friends_external_state
 
 
 class RemoveFriendView(APIView):
@@ -11,7 +12,10 @@ class RemoveFriendView(APIView):
     def post(self,request):
         try:
             friend_id = request.data['friend_id']
-            Friend.objects.filter(id=friend_id,me__user=request.user).delete()
+            qs = Friend.objects.filter(id=friend_id,me__user=request.user)
+            friend_ids = list(qs.values_list('id', flat=True))
+            qs.delete()
+            cleanup_friends_external_state(friend_ids)
             return Response({
                 'result':'success',
             })

@@ -253,6 +253,14 @@ _SUMMARY_LOCK_GUARD = threading.Lock()
 _SUMMARY_LOCKS: dict[int, threading.Lock] = {}
 
 
+def cleanup_summary_lock(friend_id: int) -> None:
+    """删除好友后释放对应进程内摘要互斥锁条目。"""
+    if not friend_id:
+        return
+    with _SUMMARY_LOCK_GUARD:
+        _SUMMARY_LOCKS.pop(int(friend_id), None)
+
+
 def _get_summary_lock(friend_id: int) -> threading.Lock:
     with _SUMMARY_LOCK_GUARD:
         lock = _SUMMARY_LOCKS.get(friend_id)
@@ -313,6 +321,12 @@ def record_friend_message(friend: Friend, message: str, inputs: dict, full_outpu
 
     if FriendMessage.objects.filter(friend=friend).count() % 10 == 0:
         schedule_memory_summary_update(friend, turn_id=turn_id or inputs.get('turn_id'), channel=channel)
+        if 'test' not in sys.argv:
+            try:
+                from web.views.friend.message.chat.graph import prune_friend_checkpoints
+                prune_friend_checkpoints(friend.id, keep_last=10)
+            except Exception as exc:
+                print(f'[checkpoint] 轻量裁剪失败：{exc}')
 
 
 def _finalize_sync_reply(chunks: list[str], friend: Friend) -> str:

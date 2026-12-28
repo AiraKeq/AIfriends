@@ -186,6 +186,12 @@ describe('Chat interaction: SSE events, memory confirmation gate, request cancel
     const submitPromise = wrapper.find('form').trigger('submit.prevent')
     await nextTick()
 
+    expect(streamApi).toHaveBeenCalledWith(
+      '/api/friend/message/chat/',
+      expect.objectContaining({
+        body: expect.objectContaining({ friend_id: 55, tts_enabled: false }),
+      }),
+    )
     expect(audioConstructed).toBe(0)
     const stopBtn = wrapper.find('[data-testid="stop-generation-btn"]')
     expect(stopBtn.exists()).toBe(true)
@@ -200,6 +206,21 @@ describe('Chat interaction: SSE events, memory confirmation gate, request cancel
     expect(wrapper.emitted('setLastMessageStatus')).toContainEqual([''])
     resolvePending()
     await submitPromise
+
+    // 取消静音后发消息时向后端显式开启 tts_enabled
+    await wrapper.setProps({ muted: false })
+    streamApi.mockImplementationOnce(async (_url, opts) => {
+      opts.onmessage({ content: '开启声音回复' }, false)
+      opts.onmessage('', true)
+    })
+    await wrapper.find('input[type="text"]').setValue('恢复语音测试')
+    await wrapper.find('form').trigger('submit.prevent')
+    expect(streamApi).toHaveBeenLastCalledWith(
+      '/api/friend/message/chat/',
+      expect.objectContaining({
+        body: expect.objectContaining({ friend_id: 55, tts_enabled: true }),
+      }),
+    )
 
     // 报错时发出带重试文本的错误事件
     streamApi.mockRejectedValueOnce(new Error('网络中断'))

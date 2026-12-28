@@ -128,13 +128,17 @@ sudo journalctl -u aifriends-qqbot -f
 # 查看内存占用
 free -h
 
+# 手动跑一次检查点库瘦身（每会话保留最近 5 份快照并回收空间）
+sudo /opt/aifriends/.venv/bin/python /opt/aifriends/backend/manage.py compact_checkpoints --keep-last 5
+
 # 手动跑一次全量数据热备份（SQLite WAL 快照 + 三套 LanceDB + media + .env）
 sudo bash /opt/aifriends/deploy/backup_data.sh
 ```
 
-建议加一条每日凌晨自动定时备份（保留最近 14 天，`sudo crontab -e`）：
+建议加两条每日凌晨自动定时维护任务（`sudo crontab -e`，先裁剪检查点快照再执行全量热备份，保留最近 14 天）：
 
 ```cron
+45 3 * * * /opt/aifriends/.venv/bin/python /opt/aifriends/backend/manage.py compact_checkpoints --keep-last 5 >> /var/log/aifriends_compact.log 2>&1
 0 4 * * * /bin/bash /opt/aifriends/deploy/backup_data.sh >> /var/log/aifriends_backup.log 2>&1
 ```
 
