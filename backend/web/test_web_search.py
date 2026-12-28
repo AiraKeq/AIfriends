@@ -198,6 +198,7 @@ class WebSearchSecurityAndToolTests(SimpleTestCase):
             '你知道最近很火的xpc是谁吗',
             'WSGI是啥',
             'https://www.bilibili.com/video/BV1fWU3zKEoK/?spm_id_from=333.337.search-card.all.click',
+            'LabScope-X9 报错怎么排查？',
         ):
             self.assertFalse(
                 companion_uses_plain_chat(
@@ -208,7 +209,13 @@ class WebSearchSecurityAndToolTests(SimpleTestCase):
                 ),
                 f'预期放行工具调用：{tool_q}',
             )
-        for plain_q in ('今天好累，感觉扛不住了', '你好啊', '你是谁', '大肥鱼你是谁呀'):
+        for plain_q in (
+            '今天好累，感觉扛不住了',
+            '你好啊',
+            '你是谁',
+            '大肥鱼你是谁呀',
+            '其实今晚有点紧张，下周要汇报，我一直在调试实验室型号为 LabScope-X9 的光学测量仪。',
+        ):
             self.assertTrue(
                 companion_uses_plain_chat(
                     {'messages': [HumanMessage(plain_q)], 'steps': 0},

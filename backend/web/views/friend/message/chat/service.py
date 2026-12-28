@@ -27,7 +27,7 @@ from web.views.friend.message.chat.graph import (
 from web.views.friend.message.chat.model_factory import env_first, single_pass_tools_enabled
 from web.views.friend.message.chat.router import decide_turn_route
 from web.views.friend.message.chat.tts_client import synthesize_wav_base64
-from web.views.friend.message.chat.voice_emotion import collect_character_aliases, sanitize_reply_opener
+from web.views.friend.message.chat.voice_emotion import collect_character_aliases, sanitize_reply_opener, strip_mind_prefix
 from web.views.friend.message.memory.update import update_memory
 from web.chat_runtime import current_turn_messages, iter_chat_events, visible_answer
 from web.chat_safety import sanitize_model_output
@@ -315,6 +315,19 @@ def record_friend_message(friend: Friend, message: str, inputs: dict, full_outpu
         schedule_memory_summary_update(friend, turn_id=turn_id or inputs.get('turn_id'), channel=channel)
 
 
+def _finalize_sync_reply(chunks: list[str], friend: Friend) -> str:
+    """统一清洗非流式回复：剥离内部心智标签、句首生硬短词，并执行输出安全过滤。"""
+    raw = ''.join(chunks).strip()
+    if raw:
+        raw, _emo, _mind = strip_mind_prefix(raw)
+    cleaned = sanitize_reply_opener(
+        raw,
+        self_aliases=collect_character_aliases(getattr(friend, 'character', None)),
+    )
+    cleaned, _ = sanitize_model_output(cleaned)
+    return cleaned
+
+
 def run_bot_chat(friend: Friend, message: str) -> dict:
     """为 QQ Bot 执行一轮同步对话，返回文本、用量和中断载荷。"""
     t0 = time.perf_counter()
@@ -336,11 +349,7 @@ def run_bot_chat(friend: Friend, message: str) -> dict:
             trace_snapshot = None
 
     latency_ms = int((time.perf_counter() - t0) * 1000)
-    full_output = sanitize_reply_opener(
-        ''.join(chunks).strip(),
-        self_aliases=collect_character_aliases(getattr(friend, 'character', None)),
-    )
-    full_output, _ = sanitize_model_output(full_output)
+    full_output = _finalize_sync_reply(chunks, friend)
     record_friend_message(friend, message, inputs, full_output, full_usage, channel='qqbot')
     record_chat_trace(
         friend=friend,
@@ -397,11 +406,7 @@ def resume_friend_chat(friend: Friend, approve: bool, *, channel='web') -> dict:
         record_chat_trace(friend, '记忆确认恢复', channel, int((time.perf_counter()-t0)*1000), {**usage, 'complete': False},
                           turn_id=turn_id, stage='resume', status='error', callbacks=config.get('callbacks'))
         raise
-    content = sanitize_reply_opener(
-        ''.join(chunks).strip(),
-        self_aliases=collect_character_aliases(getattr(friend, 'character', None)),
-    )
-    content, _ = sanitize_model_output(content)
+    content = _finalize_sync_reply(chunks, friend)
     record_chat_trace(friend, '记忆确认恢复', channel, int((time.perf_counter()-t0)*1000), usage,
                       trace_snapshot=snapshot, interrupted=bool(pending), turn_id=turn_id,
                       stage='resume', callbacks=config.get('callbacks'))

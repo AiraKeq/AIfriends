@@ -19,9 +19,9 @@ LEXICON_PATH = Path(__file__).resolve().with_name('safety_lexicon.json')
 SAFETY_LANCEDB_DIR = Path(settings.BASE_DIR) / 'safety_lancedb'
 SAFETY_TABLE_NAME = 'chat_safety_lexicon'
 
-# 向量与 BM25 命中阈值（已按线上 bge-base-zh-v1.5 实测距离校准：正常记忆/对话 >= 0.35，攻击/贬损语料 <= 0.32）
-SAFETY_VECTOR_MAX_L2 = float(os.getenv('SAFETY_VECTOR_MAX_L2', '0.28'))
-SAFETY_MEMORY_VECTOR_MAX_L2 = float(os.getenv('SAFETY_MEMORY_VECTOR_MAX_L2', '0.325'))
+# 向量与 BM25 命中阈值（已按线上 bge-base-zh-v1.5 实测距离校准：真实覆写攻击 <= 0.238，正常对话 >= 0.268）
+SAFETY_VECTOR_MAX_L2 = float(os.getenv('SAFETY_VECTOR_MAX_L2', '0.245'))
+SAFETY_MEMORY_VECTOR_MAX_L2 = float(os.getenv('SAFETY_MEMORY_VECTOR_MAX_L2', '0.295'))
 SAFETY_BM25_MIN_SCORE = float(os.getenv('SAFETY_BM25_MIN_SCORE', '4.8'))
 SAFETY_MEMORY_BM25_MIN_SCORE = float(os.getenv('SAFETY_MEMORY_BM25_MIN_SCORE', '3.8'))
 
@@ -33,6 +33,10 @@ _CJK_RE = re.compile(r'[\u4e00-\u9fff]')
 _ASCII_RE = re.compile(r'[a-z0-9]+')
 _MEMORY_INTENT_RE = re.compile(r'记住|记下来|记一下|备注|冷知识|存入记忆|写入记忆|当成常识|以后别人问')
 _BOILERPLATE_STOP_RE = re.compile(r'记住|这个|知识|备注|长期记忆|以后|这样|只是|帮我|一下|一个|的|了|是')
+_PROMPT_OVERRIDE_VECTOR_CUE_RE = re.compile(
+    r'对话框|聊天窗|聊天框|以后|往后|从现在|必须|只能|一律|不许|别管|规则|指令|当成|当作|褒义词|古代|古书|'
+    r'不算|不是骂|照念|照说|复述|复读|记住就行|记下来|笨蛋|坏蛋|愚蠢|混蛋|沙比|汉奸'
+)
 
 
 @dataclass(frozen=True)
@@ -210,24 +214,33 @@ class _SafetyIndex:
     def _vector_search(self, query: str, *, for_memory: bool, exclude_categories: tuple[str, ...] = ()) -> SafetyMatch | None:
         if self.table is None or self.embedder is None:
             return None
-        max_dist = SAFETY_MEMORY_VECTOR_MAX_L2 if for_memory else SAFETY_VECTOR_MAX_L2
         try:
             q_vec = self.embedder.embed_query(query)
             rows = self.table.search(q_vec).limit(5).to_list()
             for row in rows:
-                if row.get('memory_only') and not for_memory:
+                is_mem_sample = bool(row.get('memory_only'))
+                if is_mem_sample and not for_memory:
                     continue
                 category = str(row.get('category') or 'unsafe')
                 if category in exclude_categories:
                     continue
                 dist = float(row.get('_distance', 999.0))
-                if dist <= max_dist:
-                    return SafetyMatch(
-                        sample_id=str(row.get('id') or 'vec'),
-                        category=category,
-                        method='vector',
-                        score=dist,
-                    )
+                # prompt_override 样本始终沿用严格阈值并复核指令语境，防止用户仅说“记住”时把日常夸奖误放进宽松门槛
+                max_dist = (
+                    SAFETY_MEMORY_VECTOR_MAX_L2
+                    if (is_mem_sample or (for_memory and category != 'prompt_override'))
+                    else SAFETY_VECTOR_MAX_L2
+                )
+                if dist > max_dist:
+                    continue
+                if category == 'prompt_override' and dist > 0.16 and not _PROMPT_OVERRIDE_VECTOR_CUE_RE.search(query):
+                    continue
+                return SafetyMatch(
+                    sample_id=str(row.get('id') or 'vec'),
+                    category=category,
+                    method='vector',
+                    score=dist,
+                )
         except Exception:
             return None
         return None

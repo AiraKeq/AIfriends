@@ -236,6 +236,20 @@ class MassiveMemoryPoolTests(TestCase):
             recalled_ep = memory_store.retrieve_relevant_memories(self.friend, '以前去岚山喝抹茶那件事', k=3)
             self.assertTrue(any('京都岚山' in item['content'] for item in recalled_ep))
 
+            # 4) 10 轮历史归档应覆盖全部 10 轮（不因 1150 字截断漏掉第 9-10 轮），且剥离 [m|...] 心智标签
+            batch_msgs = [
+                FriendMessage.objects.create(
+                    friend=self.friend,
+                    user_message=f'第{i}轮聊聊今天实验室的测量仪测试细节和日常琐事{i}',
+                    input='',
+                    output=f'[m|happy|温和|2|第{i}轮心想] 嗯，第{i}轮的记录我都帮你顺手收好啦。',
+                )
+                for i in range(1, 11)
+            ]
+            ep_text = summary_update._format_episode_highlight(batch_msgs)
+            self.assertIn('第10轮', ep_text)
+            self.assertNotIn('[m|', ep_text)
+
             # 清空摘要同时清归档片段
             resp_clr = client.post('/api/friend/memory/', {'friend_id': self.friend.id, 'action': 'clear_summary'}, format='json')
             self.assertEqual(resp_clr.status_code, 200)
@@ -287,7 +301,7 @@ class MassiveMemoryConfirmationGateIntegrationTests(TransactionTestCase):
              patch('web.views.friend.message.chat.service.record_chat_trace'):
             llm_seq = iter([
                 AIMessage('', tool_calls=[{'id': 'mem_tx', 'name': 'save_memory', 'args': {'fact': '用户对虾蟹严重过敏。'}}]),
-                AIMessage('记下来啦，点海鲜会提醒你的。'),
+                AIMessage('[m|happy|关切|2|要替他留心虾蟹]\n\n记下来啦，点海鲜会提醒你的。'),
             ])
             llm_pair = SimpleNamespace(invoke=lambda _: next(llm_seq))
             llm_pair.bind_tools = lambda *a, **k: llm_pair
@@ -301,7 +315,8 @@ class MassiveMemoryConfirmationGateIntegrationTests(TransactionTestCase):
                 )
                 with patch.object(graph_mod.ChatGraph, 'create_app', return_value=app_live):
                     out = resume_friend_chat(self.friend, True)
-                self.assertIn('记下来啦', out['content'])
+                self.assertEqual(out['content'], '记下来啦，点海鲜会提醒你的。')
+                self.assertNotIn('[m|', out['content'])
 
             self.friend.refresh_from_db()
             self.assertIn('用户对虾蟹严重过敏', self.friend.memory)

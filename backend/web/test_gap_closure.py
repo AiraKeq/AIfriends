@@ -295,6 +295,28 @@ class SecurityAndAccountingTests(TestCase):
         self.assertIn('error', duplicate)
         self.assertEqual(ChatTraceLog.objects.get(stage='resume').turn_id, uuid.UUID(turn))
 
+        # 确认门恢复回复必须剥离内部 [m|...] 心智独白前缀，绝不透出给用户
+        turn2 = str(uuid.uuid4())
+        calls2 = iter([
+            AIMessage('', tool_calls=[{'id': 'mem2', 'name': 'save_memory', 'args': {'fact': '用户喜欢温热乌龙茶'}}]),
+            AIMessage('[m|happy|暖融融|3|他不想记那就算啦]\n\n好的，那我就不记下来啦。', usage_metadata={'input_tokens': 10, 'output_tokens': 8, 'total_tokens': 18}),
+        ])
+        llm2 = SimpleNamespace(invoke=lambda _: next(calls2))
+        llm2.bind_tools = lambda *a, **k: llm2
+        with patch.object(graph_mod, 'ChatOpenAI', return_value=llm2), \
+                patch.object(graph_mod, 'get_checkpointer', return_value=MemorySaver()):
+            app2 = graph_mod.ChatGraph.create_app()
+            with patch.object(graph_mod.ChatGraph, 'create_app', return_value=app2):
+                list(iter_chat_events(app2, {'messages': [HumanMessage('记住我爱喝温热乌龙茶')], 'friend_id': self.friend.id,
+                                            'turn_id': turn2, 'steps': 0},
+                                      {'configurable': {'thread_id': f'friend-{self.friend.id}'}}))
+                resumed_clean = resume_friend_chat(self.friend, False)
+        self.assertEqual(resumed_clean['content'], '好的，那我就不记下来啦。')
+        self.assertNotIn('[m|', resumed_clean['content'])
+        saved_msg = FriendMessage.objects.filter(friend=self.friend, turn_id=uuid.UUID(turn2)).first()
+        self.assertIsNotNone(saved_msg)
+        self.assertEqual(saved_msg.output, '好的，那我就不记下来啦。')
+
     def test_asr_uses_audio_data_uri_and_hides_provider_error(self):
         from web.views.friend.message.asr.asr import transcribe_pcm
         response = SimpleNamespace(raise_for_status=lambda: None,

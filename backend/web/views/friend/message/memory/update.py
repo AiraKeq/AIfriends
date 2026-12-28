@@ -10,6 +10,7 @@ from web.chat_safety import (
     sanitize_memory_lines,
 )
 from web.memory_store import archive_friend_episode
+from web.views.friend.message.chat.voice_emotion import strip_mind_prefix
 
 from web.models.friend import Friend, FriendMessage
 from web.models.prompt import SystemPrompt
@@ -37,11 +38,14 @@ def _format_episode_highlight(messages) -> str:
         return ''
     ts_str = localtime(safe[-1].create_time).strftime('%Y-%m-%d %H:%M')
     lines = [f'【{ts_str} 历史对话片段】']
-    budget = 1150
+    budget = 1850
     used = len(lines[0])
     for m in safe:
-        u = ' '.join((m.user_message or '').split())[:130]
-        a = ' '.join((m.output or '').split())[:130]
+        u = ' '.join((m.user_message or '').split())[:105]
+        raw_out = (m.output or '').strip()
+        if raw_out:
+            raw_out, _emo, _mind = strip_mind_prefix(raw_out)
+        a = ' '.join(raw_out.split())[:90]
         if not (u or a):
             continue
         row = f'用户：{u}｜回应：{a}'

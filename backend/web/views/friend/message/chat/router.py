@@ -60,12 +60,18 @@ _COMPANION_CUE_GROUPS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r'新闻|热搜|天气|预报|气温|下雨|台风|最新|最近(?:发生|很火|爆火|流行|刚出|新出)|很火|爆火|刚刚|'
             r'版本|发布|什么时候(?:上线|发布|出)|股价|市值|票房|冠军|评测|攻略|'
             r'是什么|是啥|啥意思|什么来头|怎么回事|干啥的|是谁|哪位|科普|真的假的|听说|网红|主播|博主|职业选手|'
-            r'[a-z]{2,}[\d._-]*\d|'
             r'接口|api|sdk|rag|websocket|wsgi|asgi|mcp|cosyvoice|langgraph|aifriends|百炼|部署|'
             r'claude|gpt|gemini|openai|deepseek|qwen|bilibili|b站',
             re.IGNORECASE,
         ),
     ),
+)
+
+_ALPHANUM_CODE_RE = re.compile(r'[a-z]{2,}[\d._-]*\d', re.IGNORECASE)
+_INQUIRY_CUE_RE = re.compile(
+    r'[?？]|是啥|什么|怎么|怎样|如何|哪[个种台款]|多少|多久|几[个号年]|'
+    r'发布|上市|更新|升级|参数|配置|支持|兼容|区别|对比|教程|攻略|评测|好用|值得|行不行|能不能|可以吗|对不对|有谁|听过',
+    re.IGNORECASE,
 )
 
 _CLAIMED_INABILITY_RE = re.compile(
@@ -129,6 +135,9 @@ def decide_turn_route(
     for reason, pattern in _COMPANION_CUE_GROUPS:
         if pattern.search(normalized_for_cues):
             return RouteDecision('tool_task', reason, False)
+    # 仅包含英数设备/产品型号但无发问/求助线索的日常分享，留在轻量闲聊陪伴分支（仍保留按需挂工具兜底）
+    if _ALPHANUM_CODE_RE.search(normalized_for_cues) and _INQUIRY_CUE_RE.search(normalized_for_cues):
+        return RouteDecision('tool_task', 'public_fact_or_version', False)
     return RouteDecision('casual_plain', 'pure_casual', False)
 
 
