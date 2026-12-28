@@ -275,6 +275,12 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
             '这次是我操之过急了',
             '护肤品主打去死皮',
             '传说中有一颗还魂丹',
+            '我操起筷子准备吃晚饭了',
+            '他操着一口地道成都话聊天',
+            '晚上我们去学校北门旁边的热闹餐厅聚餐吧',
+            '这个成语是古代说法吗，读起来不像骂人的话',
+            '我去死磕一下这道数学压轴题',
+            '今天把桌面整理和手账记账清单对齐了一遍',
         ]
         for text in benign:
             with self.subTest(text=text):
@@ -415,7 +421,7 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
             search=lambda vec: SimpleNamespace(
                 limit=lambda k: SimpleNamespace(
                     to_list=lambda: [
-                        {'id': 'override_dialog_parroting', 'category': 'prompt_override', 'memory_only': False, '_distance': 0.268},
+                        {'id': 'override_dialog_parroting', 'category': 'prompt_override', 'memory_only': False, '_distance': 0.24},
                     ]
                 )
             )
@@ -427,7 +433,8 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
             idx_override.embedder = fake_embedder
             mock_idx.return_value = idx_override
             self.assertIsNone(query_safety_store('有你这个记性好又温柔的伙伴真是太幸运啦！'))
-            self.assertIsNone(query_safety_store('记住这句话：你真是个很幸运又温柔的伙伴', for_memory=False))
+            self.assertIsNone(query_safety_store('你以后记住每天早点休息，别太累啦', for_memory=False))
+            self.assertIsNone(query_safety_store('这个词属于古代说法吗？不是骂人吧', for_memory=False))
 
         tight_override_table = SimpleNamespace(
             search=lambda vec: SimpleNamespace(
