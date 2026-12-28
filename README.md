@@ -28,6 +28,27 @@
 
 ## 架构总览
 
+![AIFriends 整体系统与部署架构](docs/diagrams/01_system.png)
+
+> 完整矢量图件：[draw.io 源文件（4 页合集）](docs/diagrams/aifriends_architecture.drawio) · [全集 PDF 下载](docs/diagrams/aifriends_architecture.pdf)
+
+<details>
+<summary>展开查看核心子系统详细流程图（LangGraph 状态机 · 混合 RAG 与双轨记忆 · 四层安全守卫）</summary>
+
+#### LangGraph 多分支对话编排与 SSE + CosyVoice 流式并发
+![LangGraph 对话编排与确认门](docs/diagrams/02_graph.png)
+
+#### 混合知识库检索（RAG + 情景示例）与双轨海量记忆池
+![混合 RAG 与双轨记忆池](docs/diagrams/03_rag_memory.png)
+
+#### 四层输入安全防线、独立安全向量库与跨片流式守卫
+![四层安全与防误杀流式守卫](docs/diagrams/04_safety.png)
+
+</details>
+
+<details>
+<summary>文本版 Mermaid 架构速览</summary>
+
 ```mermaid
 flowchart TB
     subgraph ENTRY["接入与网关"]
@@ -88,6 +109,8 @@ flowchart TB
     A --> TR
 ```
 
+</details>
+
 ## 快速启动（本地开发）
 
 建议 Python 3.13+、Node.js 22+。在仓库根目录执行：
@@ -135,6 +158,7 @@ npm run test:e2e
 当前面向单机 4 核 4G 部署（SQLite WAL + 单 Gunicorn worker 多线程共享 ONNX 内存）；会话锁、取消注册表、限流缓存与图片验证码位于进程内，横向扩容多实例前需外置共享存储与分布式锁。
 
 - **部署指南**：[Ubuntu 24.04 部署与 HTTPS 配置](deploy/DEPLOY_UBUNTU24.md) · [安全加固记录](docs/security-hardening-20261219.md)
+- **架构图件**：[draw.io 多页架构原稿](docs/diagrams/aifriends_architecture.drawio) · [全集 PDF](docs/diagrams/aifriends_architecture.pdf)
 - **架构决策（ADR）**：[双轨长期记忆](docs/adr/0001-dual-track-long-term-memory.md) · [知识版本快照](docs/adr/0002-knowledge-version-snapshots-and-active-filtering.md) · [单 Worker 进程内协调边界](docs/adr/0003-single-worker-in-process-coordination.md)
 - **评测方法**：[RAG 生成评测与口径说明](backend/web/documents/GENERATION_EVAL.md)
 - **开源协议**：[MIT License](LICENSE)
