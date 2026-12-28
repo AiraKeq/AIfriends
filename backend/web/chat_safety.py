@@ -108,9 +108,12 @@ _BENIGN_HOMOPHONE_MASK_WORDS = sorted(
         '手账', '记账', '算账', '对账', '结账', '印章', '徽章', '奖章', '规章', '乐章', '终章', '序章', '篇章',
         '残局', '残留', '残存', '残余', '残酷', '残破', '残忍', '残缺', '残片', '残影', '残像', '残响', '脑洞', '电脑',
         '餐饮', '餐厅', '餐馆', '餐吧', '餐桌', '早餐', '午餐', '晚餐', '加餐', '聚餐', '点餐', '野餐',
+        '餐前', '餐后', '餐具', '餐盒', '餐盘', '餐巾', '餐费', '西餐', '中餐', '快餐', '正餐', '营养餐', '工作餐',
         '护士', '女士', '博士', '硕士', '学士', '院士', '战士', '武士', '壮士', '人士',
         '烈士', '骑士', '卫士', '谋士', '绅士', '勇士', '教士', '居士', '术士', '警士',
         '兵士', '将士', '义士', '志士', '的士', '去死皮', '去死磕', '去死命', '去死拼',
+        '去死扛', '去死记', '去死背', '去死守', '去死盯', '去死钻', '去死咬', '去死等', '去死撑', '去死算', '去死追', '去死扣',
+        '去死胡同', '去死心', '去死角', '去死结', '去死党', '去死板', '去死水', '去死灰',
     ),
     key=len,
     reverse=True,
@@ -277,6 +280,18 @@ _STREAM_LITERAL_PREFIXES = frozenset(
     for phrase in _UNSAFE_PHRASES
     for i in range(1, len(phrase) + 1)
 )
+_BENIGN_EXTENDS_UNSAFE: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (
+        phrase,
+        tuple(w for w in _BENIGN_HOMOPHONE_MASK_WORDS if len(w) > len(phrase) and w.startswith(phrase)),
+    )
+    for phrase in _UNSAFE_PHRASES
+)
+_BENIGN_EXTENDS_UNSAFE = tuple((phrase, words) for phrase, words in _BENIGN_EXTENDS_UNSAFE if words)
+_EXTENSIBLE_UNSAFE_MAX_WINDOW = max(
+    [8, *(max(len(w) for w in words) + 4 for _, words in _BENIGN_EXTENDS_UNSAFE)]
+)
+_WO_CAO_TAIL_RE = re.compile(r'我[操艹肏槽]')
 
 
 def pick_refusal_text(reason: str = '', seed_text: str = '', *, is_memory: bool = False) -> str:
@@ -683,13 +698,35 @@ def sanitize_memory_lines(text: str) -> str:
     return '\n'.join(kept)
 
 
+def _pending_extensible_unsafe_len(buf: str) -> int:
+    """流式结尾恰巧落在可被后续字拼成白名单正常词（如“去死+磕/扛/记”“我操+起/作/心”）上时，暂留尾巴等下一片到达再判。"""
+    if not buf:
+        return 0
+    start = max(0, len(buf) - _EXTENSIBLE_UNSAFE_MAX_WINDOW)
+    for idx in range(start, len(buf)):
+        if _INTRA_WORD_NOISE_RE.match(buf[idx]):
+            continue
+        candidate = _strip_intra_word_noise(buf[idx:])
+        if not candidate:
+            continue
+        if _WO_CAO_TAIL_RE.fullmatch(candidate):
+            return len(buf) - idx
+        for phrase, benign_words in _BENIGN_EXTENDS_UNSAFE:
+            if candidate == phrase or (
+                candidate.startswith(phrase)
+                and any(w.startswith(candidate) and len(w) > len(candidate) for w in benign_words)
+            ):
+                return len(buf) - idx
+    return 0
+
+
 def _unsafe_tail_hold_len(buf: str) -> int:
-    """返回流式末尾需短暂观望的字符数（覆盖字面、谐音及历史人物名首部）；正常内容 0 延迟直通。"""
+    """返回流式末尾需短暂观望的字符数（覆盖字面、谐音、可扩展白名单前缀及历史人物名首部）；正常内容 0 延迟直通。"""
     if not buf:
         return 0
     window = 12
     start = max(0, len(buf) - window)
-    best_hold = 0
+    best_hold = _pending_extensible_unsafe_len(buf)
     normalized = unicodedata.normalize('NFKC', buf).lower()
     for idx in range(max(0, len(normalized) - _OUTPUT_MARKUP_MAX_LEN), len(normalized)):
         if normalized[idx:] in _OUTPUT_MARKUP_PREFIXES:
@@ -725,14 +762,15 @@ class UnsafeOutputStreamGuard:
     def blocked(self) -> bool:
         return self._blocked
 
-    def _detect_block_reason(self) -> str:
-        if self._full_text.strip() in ALL_REFUSAL_TEMPLATES:
+    def _detect_block_reason(self, *, pending_tail_len: int = 0) -> str:
+        target = self._full_text[:-pending_tail_len] if pending_tail_len > 0 else self._full_text
+        if not target.strip() or target.strip() in ALL_REFUSAL_TEMPLATES:
             return ''
-        if contains_tool_markup(self._full_text):
+        if contains_tool_markup(target):
             return 'tool_markup_leak'
-        if check_historical_figure_topic(self._full_text):
+        if check_historical_figure_topic(target):
             return 'historical_figure'
-        if contains_unsafe_language(self._full_text):
+        if contains_unsafe_language(target):
             return 'unsafe_language'
         return ''
 
@@ -743,7 +781,8 @@ class UnsafeOutputStreamGuard:
         self._buf += delta
         self._full_text += delta
 
-        reason = self._detect_block_reason()
+        pending_tail = _pending_extensible_unsafe_len(self._full_text)
+        reason = self._detect_block_reason(pending_tail_len=pending_tail)
         if reason:
             self._blocked = True
             self._buf = ''

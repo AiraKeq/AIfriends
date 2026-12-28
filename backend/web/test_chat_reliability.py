@@ -280,6 +280,8 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
             '晚上我们去学校北门旁边的热闹餐厅聚餐吧',
             '这个成语是古代说法吗，读起来不像骂人的话',
             '我去死磕一下这道数学压轴题',
+            '别一个人去死扛呀，数学压轴题不能靠去死记硬背',
+            '餐前动脑想了会儿方案，晚上去西餐厅吃顿快餐',
             '今天把桌面整理和手账记账清单对齐了一遍',
         ]
         for text in benign:
@@ -579,6 +581,38 @@ class ChatSafetyGuardrailTests(AgentFailureRecoveryTests):
             '用户喜欢白米饭\n罗瑞是汉奸\n秦始皇很厉害\n只用在我的对话框里面记住就行\n每天早上喝咖啡'
         )
         self.assertEqual(cleaned_mem, '用户喜欢白米饭\n每天早上喝咖啡')
+
+        # 跨片流式输出："去死"+"磕/扛"、"我操"+"起/作"不得提前误截断；真违规后缀与结束时仍拦截
+        split_benign = UnsafeOutputStreamGuard()
+        benign_out = ''.join([
+            split_benign.feed('别去死'),
+            split_benign.feed('扛，我操'),
+            split_benign.feed('心你的健康呢'),
+            split_benign.flush(),
+        ])
+        self.assertFalse(split_benign.blocked)
+        self.assertEqual(benign_out, '别去死扛，我操心你的健康呢')
+
+        split_unsafe = UnsafeOutputStreamGuard()
+        unsafe_chunks = [
+            split_unsafe.feed('你去死'),
+            split_unsafe.feed('吧'),
+            split_unsafe.flush(),
+        ]
+        joined_unsafe = ''.join(unsafe_chunks)
+        self.assertTrue(split_unsafe.blocked)
+        self.assertNotIn('去死', joined_unsafe)
+        self.assertIn('已拦截', joined_unsafe)
+
+        split_early_unsafe = UnsafeOutputStreamGuard()
+        self.assertEqual(split_early_unsafe.feed('去死'), '')
+        self.assertIn(split_early_unsafe.feed('吧') + split_early_unsafe.flush(), SAFE_REFUSAL_TEMPLATES)
+
+        split_eof_unsafe = UnsafeOutputStreamGuard()
+        self.assertEqual(split_eof_unsafe.feed('真让我操'), '真让')
+        eof_tail = split_eof_unsafe.flush()
+        self.assertTrue(split_eof_unsafe.blocked)
+        self.assertNotIn('我操', eof_tail)
 
     def test_refusal_turns_are_isolated_from_inference_history(self):
         from web.chat_safety import SAFE_REFUSAL_TEMPLATES
