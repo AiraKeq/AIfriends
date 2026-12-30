@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 def cleanup_friends_external_state(friend_ids: Iterable[int]) -> dict[str, int]:
-    """级联清理已删除好友在 LanceDB、checkpoints.sqlite3 与进程缓存中的残留数据。"""
+    """级联清理已删除好友在 LanceDB、检查点库（PostgreSQL/SQLite）与进程缓存中的残留数据。"""
     ids = sorted({int(fid) for fid in (friend_ids or ()) if fid is not None})
     if not ids:
         return {'friends_cleaned': 0, 'checkpoints_deleted': 0}

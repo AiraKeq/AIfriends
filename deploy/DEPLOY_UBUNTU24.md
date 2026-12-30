@@ -75,6 +75,22 @@ REDIS_URL=redis://127.0.0.1:6379/0
 REDIS_KEY_PREFIX=aifriends
 ```
 
+如需将 Django 主库（35 张表）与 LangGraph 对话检查点库从本地 SQLite 升级为本机 **PostgreSQL**（推荐，留空 `DATABASE_URL` 时自动无缝降级回 SQLite；在 4 核 4G 上限制 `shared_buffers=128MB`、`max_connections=40` 仅占几十 MB 内存）：
+
+```bash
+sudo apt install -y postgresql postgresql-client
+sudo -u postgres psql -c "CREATE USER aifriends WITH PASSWORD '换成强随机密码';"
+sudo -u postgres psql -c "CREATE DATABASE aifriends OWNER aifriends ENCODING 'UTF8';"
+# 仅监听 localhost，按 4C4G 收紧内存参数后重启 postgresql
+# 并在 /opt/aifriends/.env 设置：
+# DATABASE_URL=postgresql://aifriends:换成强随机密码@127.0.0.1:5432/aifriends
+#
+# 迁移 Django 表结构与已有 SQLite 历史数据（按需执行）：
+# cd /opt/aifriends/backend
+# ../.venv/bin/python manage.py migrate --noinput
+# ../.venv/bin/python manage.py migrate_checkpoints_to_postgres
+```
+
 如需启用内网实时联网搜索（`search_web`），先在本地回环启动轻量 SearXNG 容器（仅监听 `127.0.0.1:8080`，只读根文件系统）：
 
 ```bash

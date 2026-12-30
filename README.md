@@ -2,10 +2,10 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向角色陪伴与知识问答场景的全栈 AI 对话平台，提供 **Web**（含免注册 5 轮访客试玩）与 **QQ Bot** 双端入口。后端基于 Django 6 / DRF、LangGraph 与 SQLite（WAL）；启用 `REDIS_URL` 时通过 Redis 协同跨进程缓存、Lua 滑动窗口限流与断点可恢复异步队列（未配置时零依赖无缝降级回单机内存）；知识库结合本地 ONNX BGE、LanceDB 与 BM25/RRF；联网检索接入自建 Docker SearXNG；前端使用 Vue 3，支持 SSE 流式文本、情感语音与确认门记忆。
+面向角色陪伴与知识问答场景的全栈 AI 对话平台，提供 **Web**（含免注册 5 轮访客试玩）与 **QQ Bot** 双端入口。后端基于 Django 6 / DRF 与 LangGraph，关系型数据与对话检查点支持 **PostgreSQL**（`DATABASE_URL` / `psycopg` + `PostgresSaver`）或零依赖降级至 **SQLite (WAL)**；启用 `REDIS_URL` 时通过 **Redis** 协同跨进程缓存、Lua 滑动窗口限流与断点可恢复异步队列；知识库结合本地 ONNX BGE、LanceDB 与 BM25/RRF；联网检索接入自建 Docker SearXNG；前端使用 Vue 3，支持 SSE 流式文本、情感语音与确认门记忆。
 
 - **在线体验**：<https://lorrie.ltd>（免注册试玩「AIFriends 架构助手」与陪伴角色「星汐」2 个官方演示角色）
-- **核心技术栈**：Django 6 + DRF · LangGraph · Redis（可选，零依赖降级）· BGE(ONNX) + LanceDB + BM25/RRF · Docker SearXNG · 只读 MCP · Vue 3 · SSE · 百炼 ASR / CosyVoice · Langfuse · Nginx + Gunicorn
+- **核心技术栈**：Django 6 + DRF · LangGraph · PostgreSQL / SQLite · Redis（零依赖降级）· BGE(ONNX) + LanceDB + BM25/RRF · Docker SearXNG · 只读 MCP · Vue 3 · SSE · 百炼 ASR / CosyVoice · Langfuse · Nginx + Gunicorn
 
 ## 核心亮点
 
@@ -143,7 +143,7 @@ npm ci && npm run dev
 ../.venv/Scripts/python.exe check_repo_guardrails.py
 
 $env:API_THROTTLE_ENABLED='False'
-../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_massive_memory web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.test_redis_integration web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
+../.venv/Scripts/python.exe manage.py test web.tests web.test_chat_reliability web.test_chat_cancellation web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails web.test_health web.test_massive_memory web.test_native_knowledge_publication web.test_mcp_server web.test_web_search web.test_redis_integration web.test_postgres_integration web.documents.utils.test_grounding web.documents.utils.test_generation_eval web.documents.utils.test_replay_generation --noinput
 
 # 前端单元测试、构建校验与真浏览器 E2E（工作目录：frontend）
 npm test
@@ -151,11 +151,11 @@ npm run build
 npm run test:e2e
 ```
 
-> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 17 个模块（`229` 项）；正常本机、CI 与 Linux 服务器均执行全量 18 个模块（`233` 项）+ 前端 Vitest（`11` 项），本机额外运行 Playwright Chromium E2E（`3` 项全链路）。
+> Windows 受限沙箱若阻塞原生 LanceDB 初始化，可暂排除 `web.test_native_knowledge_publication` 运行其余 18 个模块（`233` 项）；正常本机、CI 与 Linux 服务器均执行全量 19 个模块（`237` 项）+ 前端 Vitest（`11` 项），本机额外运行 Playwright Chromium E2E（`3` 项全链路）。
 
 ## 部署边界与延伸文档
 
-当前面向单机 4 核 4G 部署（SQLite WAL + 单 Gunicorn worker 多线程共享 ONNX 内存）；启用 `REDIS_URL`（线上限制 `128mb` + `noeviction`）后，滑动窗口限流（`Lua + ZSET`）、注册验证码（`GETDEL`）、JWT 刷新宽限、邮箱防刷计数、情景分类 L2 缓存、跨进程 `Pub/Sub` 取消、QQ Bot 30m 确认态以及知识库/摘要持久化任务列表（单进程内消费线程 + 重启断点恢复）全部由 Redis 协同；未配置 `REDIS_URL` 时自动无缝降级回进程内记忆/文件实现。会话级工具锁保留单机边界，横向扩容多实例前需补充分布式会话锁与 PostgreSQL 主库迁移。
+当前面向单机 4 核 4G 部署（单 Gunicorn worker 多线程共享 ONNX 内存）；启用 `DATABASE_URL` 后 Django 35 张业务表与 LangGraph 对话检查点库全面运行于 **PostgreSQL**（支持 `pg_dump` 在线热备与按会话裁剪）；启用 `REDIS_URL`（线上限制 `128mb` + `noeviction`）后，滑动窗口限流（`Lua + ZSET`）、注册验证码（`GETDEL`）、JWT 刷新宽限、邮箱防刷计数、情景分类 L2 缓存、跨进程 `Pub/Sub` 取消、QQ Bot 30m 确认态以及知识库/摘要持久化任务列表（单进程内消费线程 + 重启断点恢复）全部由 Redis 协同；未配置 `DATABASE_URL` / `REDIS_URL` 时自动无缝降级回本地 SQLite WAL 与进程内内存实现。会话级工具锁保留单机边界，横向扩容多实例前需补充分布式会话锁。
 
 - **部署指南**：[Ubuntu 24.04 部署与 HTTPS 配置](deploy/DEPLOY_UBUNTU24.md) · [安全加固记录](docs/security-hardening-20261219.md)
 - **架构图件**：[draw.io 多页架构原稿](docs/diagrams/aifriends_architecture.drawio) · [全集 PDF](docs/diagrams/aifriends_architecture.pdf)

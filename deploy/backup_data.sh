@@ -27,7 +27,53 @@ trap cleanup EXIT
 
 mkdir -p "$BACKUP_ROOT"
 
-# 1. 在线热备份 SQLite（兼容 WAL，不产生半写入损坏快照）
+# 1. 在线热备份关系型数据库（若配置 PostgreSQL 则执行 pg_dump，保留 SQLite 在线快照兼容）
+"$PYTHON" - "$APP_DIR/.env" <<'PY' | while IFS=$'\t' read -r kind dsn; do
+import os, sys
+from pathlib import Path
+
+env_path = Path(sys.argv[1])
+file_vals = {}
+if env_path.exists():
+    try:
+        from dotenv import dotenv_values
+        file_vals = {k: str(v) for k, v in dotenv_values(env_path).items() if v is not None}
+    except ImportError:
+        for line in env_path.read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                file_vals[k.strip()] = v.strip().strip('"').strip("'")
+
+def pick(name: str) -> str:
+    val = os.getenv(name)
+    if val is None or not val.strip():
+        val = file_vals.get(name, '')
+    return str(val or '').strip()
+
+db_url = pick('DATABASE_URL')
+ckpt_url = pick('CHECKPOINT_DATABASE_URL')
+if ckpt_url.lower() == 'sqlite':
+    ckpt_url = ''
+elif not ckpt_url and db_url.lower().startswith(('postgres://', 'postgresql://')):
+    ckpt_url = db_url
+
+emitted = set()
+for label, candidate in (('main', db_url), ('checkpoints', ckpt_url)):
+    if candidate.lower().startswith(('postgres://', 'postgresql://')) and candidate not in emitted:
+        emitted.add(candidate)
+        print(f'{label}\t{candidate}')
+PY
+  [[ -n "$dsn" ]] || continue
+  mkdir -p "$STAGE_DIR/postgres"
+  if command -v pg_dump >/dev/null 2>&1; then
+    pg_dump "$dsn" --format=custom --no-owner --no-privileges -f "$STAGE_DIR/postgres/${kind}.dump"
+    echo "[backup] PostgreSQL 热备份完成：${kind}.dump"
+  else
+    echo "[backup] 警告：未安装 pg_dump，跳过 PostgreSQL 备份（${kind}）" >&2
+  fi
+done
+
 "$PYTHON" - "$APP_DIR/backend" "$STAGE_DIR" <<'PY'
 import sqlite3
 import sys

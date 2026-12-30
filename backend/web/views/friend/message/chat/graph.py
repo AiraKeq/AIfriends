@@ -25,6 +25,13 @@ from langgraph.graph import StateGraph, add_messages
 from langgraph.types import interrupt
 
 from web.chat_cancellation import check_chat_run, invoke_chat_model
+from web.checkpoint_pg import (
+    compact_pg_checkpoints,
+    create_pg_checkpointer,
+    delete_pg_friend_checkpoints,
+    get_checkpoint_dsn,
+    prune_pg_friend_checkpoints,
+)
 from web.chat_context import ContextBudgetExceeded, trim_messages_for_inference
 from web.chat_safety import (
     check_unsafe_user_input,
@@ -76,6 +83,8 @@ _LANGFUSE_INIT_LOCK = threading.Lock()
 _LANGFUSE_READY = False
 CHECKPOINT_DB = Path(settings.BASE_DIR) / 'checkpoints.sqlite3'
 _CHECKPOINTER = None
+_CHECKPOINTER_POOL = None
+_CHECKPOINTER_BACKEND = ''
 _CHECKPOINTER_INIT_LOCK = threading.Lock()
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
@@ -116,23 +125,46 @@ def get_thread_lock(thread_id: str) -> threading.Lock:
         return lock
 
 
+def reset_checkpointer() -> None:
+    """重置进程内检查点实例与 PG 连接池（测试切换后端时使用）。"""
+    global _CHECKPOINTER, _CHECKPOINTER_POOL, _CHECKPOINTER_BACKEND
+    with _CHECKPOINTER_INIT_LOCK:
+        pool = _CHECKPOINTER_POOL
+        _CHECKPOINTER = None
+        _CHECKPOINTER_POOL = None
+        _CHECKPOINTER_BACKEND = ''
+    if pool is not None and hasattr(pool, 'close'):
+        try:
+            pool.close()
+        except OSError:
+            pass
+
+
 def get_checkpointer():
-    """获取独立于 Django 主库的 SQLite WAL 检查点存储器。"""
-    global _CHECKPOINTER
+    """获取 LangGraph 检查点存储器（配置 PG 时使用 PostgresSaver，否则降级 SQLite WAL）。"""
+    global _CHECKPOINTER, _CHECKPOINTER_POOL, _CHECKPOINTER_BACKEND
     if _CHECKPOINTER is None:
         with _CHECKPOINTER_INIT_LOCK:
             if _CHECKPOINTER is None:
-                from langgraph.checkpoint.sqlite import SqliteSaver
+                dsn = get_checkpoint_dsn()
+                if dsn:
+                    saver, pool = create_pg_checkpointer(dsn)
+                    _CHECKPOINTER = saver
+                    _CHECKPOINTER_POOL = pool
+                    _CHECKPOINTER_BACKEND = 'postgresql'
+                else:
+                    from langgraph.checkpoint.sqlite import SqliteSaver
 
-                conn = sqlite3.connect(
-                    str(CHECKPOINT_DB),
-                    check_same_thread=False,
-                    timeout=30.0,
-                )
-                conn.execute('PRAGMA journal_mode=WAL;')
-                conn.execute('PRAGMA busy_timeout=30000;')
-                _CHECKPOINTER = SqliteSaver(conn)
-                _CHECKPOINTER.setup()
+                    conn = sqlite3.connect(
+                        str(CHECKPOINT_DB),
+                        check_same_thread=False,
+                        timeout=30.0,
+                    )
+                    conn.execute('PRAGMA journal_mode=WAL;')
+                    conn.execute('PRAGMA busy_timeout=30000;')
+                    _CHECKPOINTER = SqliteSaver(conn)
+                    _CHECKPOINTER.setup()
+                    _CHECKPOINTER_BACKEND = 'sqlite'
     return _CHECKPOINTER
 
 
@@ -243,11 +275,20 @@ def delete_friend_checkpoints(friend_ids, *, db_path: Path | None = None) -> int
     ids = sorted({int(fid) for fid in (friend_ids or ()) if fid is not None})
     if not ids:
         return 0
-    target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
+
+    dsn = '' if db_path is not None else get_checkpoint_dsn()
+    thread_ids = [f'friend-{fid}' for fid in ids]
     total_deleted = 0
 
-    for fid in ids:
-        thread_id = f'friend-{fid}'
+    if dsn:
+        total_deleted = delete_pg_friend_checkpoints(dsn, thread_ids)
+        for thread_id in thread_ids:
+            with _THREAD_LOCKS_GUARD:
+                _THREAD_LOCKS.pop(thread_id, None)
+        return total_deleted
+
+    target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
+    for thread_id in thread_ids:
         lock = get_thread_lock(thread_id)
         with lock:
             if target_db.exists():
@@ -272,9 +313,13 @@ def prune_friend_checkpoints(
     keep_last: int = 10,
     db_path: Path | None = None,
 ) -> tuple[int, int]:
-    """轻量在线裁剪单个好友的旧轮次快照（不触发 VACUUM），防止长对话无限膨胀。"""
+    """轻量在线裁剪单个好友的旧轮次快照，防止长对话无限膨胀。"""
     if not friend_id or keep_last < 1:
         return 0, 0
+    dsn = '' if db_path is not None else get_checkpoint_dsn()
+    if dsn:
+        return prune_pg_friend_checkpoints(dsn, int(friend_id), keep_last=keep_last)
+
     target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
     if not target_db.exists():
         return 0, 0
@@ -306,9 +351,19 @@ def compact_checkpoints(
     vacuum: bool = True,
     dry_run: bool = False,
 ) -> dict:
-    """全面瘦身 checkpoints.sqlite3：清理孤儿好友会话、每会话仅保留最近 N 份快照并按需 VACUUM 回收空间。"""
+    """全面瘦身检查点库（支持 PG 与 SQLite）：清理孤儿好友会话、每会话仅保留最近 N 份快照并按需 VACUUM。"""
     if keep_last < 1:
         raise ValueError('keep_last 必须 >= 1')
+    dsn = '' if db_path is not None else get_checkpoint_dsn()
+    if dsn:
+        return compact_pg_checkpoints(
+            dsn,
+            keep_last=keep_last,
+            valid_friend_ids=valid_friend_ids,
+            vacuum=vacuum,
+            dry_run=dry_run,
+        )
+
     target_db = Path(db_path) if db_path is not None else CHECKPOINT_DB
     summary = {
         'exists': target_db.exists(),

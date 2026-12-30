@@ -23,7 +23,7 @@ TEST_MODULES=(
   web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace
   web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails
   web.test_health web.test_native_knowledge_publication web.test_mcp_server
-  web.test_web_search web.test_redis_integration
+  web.test_web_search web.test_redis_integration web.test_postgres_integration
   web.documents.utils.test_grounding web.documents.utils.test_generation_eval
   web.documents.utils.test_replay_generation
 )
@@ -68,7 +68,12 @@ trap rollback_hint ERR
 echo "== 备份 -> $BK =="
 mkdir -p "$BK/snap_stage/backend"
 cd "$APP_DIR"
-# 使用 SQLite 在线 .backup() 拍 db.sqlite3 / checkpoints.sqlite3 安全快照，防止 WAL 增量丢失
+# 使用 SQLite 在线 .backup() 与可选 pg_dump 备份发布前状态，确保可完整回滚
+PG_DSN="$(grep -E '^DATABASE_URL=' "$APP_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+if [[ "$PG_DSN" == postgres://* || "$PG_DSN" == postgresql://* ]] && command -v pg_dump >/dev/null 2>&1; then
+  mkdir -p "$BK/snap_stage/postgres"
+  pg_dump "$PG_DSN" --format=custom --no-owner --no-privileges -f "$BK/snap_stage/postgres/main.dump" || true
+fi
 "$PYTHON" - "$APP_DIR/backend" "$BK/snap_stage/backend" <<'PY' || true
 import sqlite3, sys
 from pathlib import Path
@@ -79,7 +84,7 @@ for name in ('db.sqlite3', 'checkpoints.sqlite3'):
         with sqlite3.connect(str(src), timeout=30.0) as sc, sqlite3.connect(str(bkdir / name)) as dc:
             sc.backup(dc)
 PY
-tar -czf "$BK/before.tar.gz" -C "$APP_DIR" backend/web backend/backend backend/static/frontend .env -C "$BK/snap_stage" backend 2>/dev/null || true
+tar -czf "$BK/before.tar.gz" -C "$APP_DIR" backend/web backend/backend backend/static/frontend .env -C "$BK/snap_stage" . 2>/dev/null || true
 rm -rf "$BK/snap_stage"
 
 echo "== 解包 =="

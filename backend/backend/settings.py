@@ -14,6 +14,7 @@ import os
 import secrets
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import dotenv_values, load_dotenv
@@ -209,19 +210,67 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-        'OPTIONS': {
-            'timeout': 30,
-        },
+_IS_TEST_ARGV = len(sys.argv) > 1 and sys.argv[1] == 'test'
+_USE_PG_TESTS = _env_bool('USE_PG_TESTS', default=False)
+DATABASE_URL = '' if (_IS_TEST_ARGV and not _USE_PG_TESTS) else (os.getenv('DATABASE_URL') or '').strip()
+
+
+def _parse_postgres_url(url: str) -> dict:
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    options = {
+        'connect_timeout': int(os.getenv('PG_CONNECT_TIMEOUT', '5')),
     }
-}
+    if 'sslmode' in query and query['sslmode']:
+        options['sslmode'] = query['sslmode'][0]
+    if 'connect_timeout' in query and query['connect_timeout']:
+        try:
+            options['connect_timeout'] = int(query['connect_timeout'][0])
+        except ValueError:
+            pass
+    return {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': parsed.path.lstrip('/') or 'aifriends',
+        'USER': unquote(parsed.username or ''),
+        'PASSWORD': unquote(parsed.password or ''),
+        'HOST': parsed.hostname or '127.0.0.1',
+        'PORT': str(parsed.port or 5432),
+        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '60')),
+        'CONN_HEALTH_CHECKS': True,
+        'OPTIONS': options,
+    }
+
+
+def _build_databases(database_url: str) -> dict:
+    if database_url.lower().startswith(('postgres://', 'postgresql://')):
+        return {'default': _parse_postgres_url(database_url)}
+    return {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+            'OPTIONS': {
+                'timeout': 30,
+            },
+        }
+    }
+
+
+DATABASES = _build_databases(DATABASE_URL)
+
+_RAW_CHECKPOINT_DB_URL = (os.getenv('CHECKPOINT_DATABASE_URL') or '').strip()
+if _IS_TEST_ARGV and not _USE_PG_TESTS:
+    CHECKPOINT_DATABASE_URL = ''
+elif _RAW_CHECKPOINT_DB_URL.lower() == 'sqlite':
+    CHECKPOINT_DATABASE_URL = ''
+elif _RAW_CHECKPOINT_DB_URL.lower().startswith(('postgres://', 'postgresql://')):
+    CHECKPOINT_DATABASE_URL = _RAW_CHECKPOINT_DB_URL
+elif DATABASE_URL.lower().startswith(('postgres://', 'postgresql://')):
+    CHECKPOINT_DATABASE_URL = DATABASE_URL
+else:
+    CHECKPOINT_DATABASE_URL = ''
 
 
 # ── Redis 与缓存配置（未配置 REDIS_URL 或测试运行期默认零依赖回退本地内存缓存）──
-_IS_TEST_ARGV = len(sys.argv) > 1 and sys.argv[1] == 'test'
 REDIS_URL = '' if _IS_TEST_ARGV else (os.getenv('REDIS_URL') or '').strip()
 REDIS_KEY_PREFIX = (os.getenv('REDIS_KEY_PREFIX') or 'aifriends').strip() or 'aifriends'
 
