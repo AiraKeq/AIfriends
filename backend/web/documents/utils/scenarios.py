@@ -4,6 +4,9 @@ from __future__ import annotations
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+import hashlib
+import json
+import logging
 import os
 import re
 import sys
@@ -12,6 +15,10 @@ import time
 
 import httpx
 import numpy as np
+
+from web.redis_client import get_redis_client, get_redis_error_types, redis_key
+
+logger = logging.getLogger(__name__)
 
 # 9 个通用互动情景桶 + 0（专属设定回忆/普通杂谈/直白任务）
 SCENARIO_SPECS: tuple[tuple[str, str, str, str], ...] = (
@@ -134,7 +141,13 @@ def _normalize_query(text: str) -> str:
     return re.sub(r'\s+', ' ', str(text or '').strip())
 
 
-def _cache_get(key: tuple[str, str]) -> str | None:
+def _scenario_redis_key(key: tuple[str, str]) -> str:
+    raw = json.dumps([key[0], key[1]], ensure_ascii=False).encode('utf-8')
+    digest = hashlib.sha256(raw).hexdigest()[:32]
+    return redis_key(f'scenario:v1:{digest}')
+
+
+def _cache_get_l1(key: tuple[str, str]) -> str | None:
     now_ts = time.monotonic()
     with _CACHE_LOCK:
         hit = _SCENARIO_CACHE.get(key)
@@ -148,15 +161,47 @@ def _cache_get(key: tuple[str, str]) -> str | None:
         return sid
 
 
-def _cache_put(key: tuple[str, str], scenario_id: str) -> None:
-    if scenario_id not in VALID_SCENARIO_IDS:
-        return
+def _cache_put_l1(key: tuple[str, str], scenario_id: str) -> None:
     expires_at = time.monotonic() + _SCENARIO_CACHE_TTL_S
     with _CACHE_LOCK:
         _SCENARIO_CACHE[key] = (scenario_id, expires_at)
         _SCENARIO_CACHE.move_to_end(key)
         while len(_SCENARIO_CACHE) > _SCENARIO_CACHE_MAX:
             _SCENARIO_CACHE.popitem(last=False)
+
+
+def _cache_get(key: tuple[str, str]) -> str | None:
+    sid = _cache_get_l1(key)
+    if sid is not None:
+        return sid
+    client = get_redis_client()
+    if client is None:
+        return None
+    try:
+        raw = client.get(_scenario_redis_key(key))
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 情景缓存读取异常: %s', exc)
+        return None
+    if raw is None:
+        return None
+    remote_sid = (raw.decode('utf-8', errors='replace') if isinstance(raw, bytes) else str(raw)).strip()
+    if remote_sid not in VALID_SCENARIO_IDS:
+        return None
+    _cache_put_l1(key, remote_sid)
+    return remote_sid
+
+
+def _cache_put(key: tuple[str, str], scenario_id: str) -> None:
+    if scenario_id not in VALID_SCENARIO_IDS:
+        return
+    _cache_put_l1(key, scenario_id)
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        client.setex(_scenario_redis_key(key), max(60, int(_SCENARIO_CACHE_TTL_S)), scenario_id)
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 情景缓存写入异常: %s', exc)
 
 
 def _rule_scenario_match(text: str) -> str | None:

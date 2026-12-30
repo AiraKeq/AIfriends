@@ -51,7 +51,29 @@ sudo docker compose up -d
 2. 浏览器打开 `http://127.0.0.1:6099` 扫码登录你的 Bot QQ 号。
 3. 在 NapCat 网络配置中启用 **OneBot v11 WebSocket 服务端**，监听端口 `3001`，Token 填 `.env` 里的 `NAPCAT_TOKEN`。
 
-## 4. 启动 AIFriends 后端、QQ Bot、SearXNG 与 Nginx
+## 4. 启动 AIFriends 后端、Redis、QQ Bot、SearXNG 与 Nginx
+
+如需启用生产级共享缓存、原子限流与重启可恢复任务队列（推荐，不填 `REDIS_URL` 时自动无缝降级为单机内存/文件），安装并限制本机 Redis（仅绑定 `127.0.0.1`、128 MB 上限、`noeviction` 保护持久化任务列表与安全计数器不被静默淘汰）：
+
+```bash
+sudo apt install -y redis-server
+sudo tee /etc/redis/redis.conf.d/aifriends.conf >/dev/null <<'EOF'
+bind 127.0.0.1 ::1
+maxmemory 128mb
+maxmemory-policy noeviction
+appendonly yes
+EOF
+# 若 /etc/redis/redis.conf 未 include redis.conf.d，可直接将上述配置追加到 /etc/redis/redis.conf 末尾
+sudo systemctl enable --now redis-server
+redis-cli PING
+```
+
+并在 `/opt/aifriends/.env` 配置：
+
+```bash
+REDIS_URL=redis://127.0.0.1:6379/0
+REDIS_KEY_PREFIX=aifriends
+```
 
 如需启用内网实时联网搜索（`search_web`），先在本地回环启动轻量 SearXNG 容器（仅监听 `127.0.0.1:8080`，只读根文件系统）：
 
@@ -156,6 +178,7 @@ npm --prefix frontend run build
 tar -czf aifriends-<版本>.tar.gz -C . `
   backend/backend backend/web backend/static/frontend `
   backend/check_repo_guardrails.py backend/manage.py backend/requirements.txt `
+  qqbot/bot.py qqbot/requirements.txt .env.example `
   deploy docs .github AGENTS.md GLOSSARY.md README.md
 ```
 
@@ -195,7 +218,8 @@ sudo systemctl restart aifriends-backend aifriends-qqbot
 ### 7.5 安全加固清单（按渗透测试复查）
 
 - `.env` 必须保持 `DJANGO_DEBUG=False`、强 `DJANGO_SECRET_KEY`、`DJANGO_COOKIE_SECURE=True`、`DJANGO_BEHIND_HTTPS_PROXY=True`；`DJANGO_ALLOWED_HOSTS`、CORS/CSRF 只写正式域名。HTTPS 请求下登录、注册、刷新和登出都会给 Cookie 加 `Secure`。
-- Refresh Token 每次刷新轮换并拉黑旧 token；多标签页并发刷新的 120 秒 grace cache 在单 worker 进程内，多 worker 部署前要把它换成共享缓存/数据库状态。
+- 启用 `REDIS_URL` 后，限流（`Lua + ZSET`）、注册验证码（`GETDEL`）、Refresh Token 120s 轮换宽限、邮箱防刷冷却、情景路由缓存、跨进程 SSE 取消信号、QQ Bot 30m 确认态及知识库/摘要轻量持久化列表均通过 Redis 协同；未配置时自动零依赖退回单 worker 内存实现。
+- Redis 仅监听 `127.0.0.1 ::1`，且线上配置 `maxmemory 128mb` + `maxmemory-policy noeviction`（所有缓存键均有明确 TTL，防止持久化任务队列与安全频控键被随机驱逐）。
 - SSH 只保留公钥认证，并在云防火墙/UFW 里把 22 端口限制到自己的管理 IP；不要在服务器上为测试账号设置弱口令。
 - 历史遗留的弱口令账号（例如用户名和密码相同的测试账号）会被登录接口拦截；请在部署后通过管理员重置或删除这些测试账号，不要继续保留。注册与改密继续使用 Django 密码校验器。
 - 入库文件只允许 `.md/.markdown/.txt/.pdf`，限制 20MB，会校验 PDF 头和文本二进制特征；目录穿越与 `%2f/%5c` 文件名会被拒绝。知识库原文件只能经本人/管理员下载接口读取，`/media/knowledge/` 直连恒为 404。

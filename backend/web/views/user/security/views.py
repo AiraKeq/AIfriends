@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
 from web.models.user import EmailVerificationCode, UserProfile
+from web.redis_client import get_redis_client, get_redis_error_types, redis_key
 from web.views.utils.cookie import clear_legacy_refresh_cookie
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,75 @@ _QQ_EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+-]+@(?:qq\.com|vip\.qq\.com|foxmail\.
 _CODE_TTL_MINUTES = 10
 _SEND_COOLDOWN_SECONDS = 60
 _MAX_ATTEMPTS = 5
+
+
+def _email_cooldown_key(purpose: str, user_profile_id: int) -> str:
+    return redis_key(f'email_cd:{purpose}:{int(user_profile_id)}')
+
+
+def _email_attempts_key(record_id: int) -> str:
+    return redis_key(f'email_attempts:{int(record_id)}')
+
+
+def _check_email_cooldown_redis(purpose: str, user_profile_id: int) -> int:
+    client = get_redis_client()
+    if client is None:
+        return 0
+    try:
+        ttl = int(client.ttl(_email_cooldown_key(purpose, user_profile_id)))
+        return ttl if ttl > 0 else 0
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 邮箱冷却检查异常，降级为数据库检查: %s', exc)
+        return 0
+
+
+def _set_email_cooldown_redis(purpose: str, user_profile_id: int, seconds: int) -> None:
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        client.setex(_email_cooldown_key(purpose, user_profile_id), max(1, int(seconds)), '1')
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 邮箱冷却写入异常: %s', exc)
+
+
+def _get_email_fail_attempts_redis(record_id: int) -> int:
+    client = get_redis_client()
+    if client is None:
+        return 0
+    try:
+        raw = client.get(_email_attempts_key(record_id))
+        if raw is None:
+            return 0
+        return int(raw.decode('utf-8') if isinstance(raw, bytes) else raw)
+    except (ValueError, TypeError, *get_redis_error_types()) as exc:
+        logger.warning('Redis 邮箱错误计数读取异常: %s', exc)
+        return 0
+
+
+def _incr_email_fail_attempts_redis(record_id: int, ttl_seconds: int) -> int:
+    client = get_redis_client()
+    if client is None:
+        return 0
+    key = _email_attempts_key(record_id)
+    try:
+        count = int(client.incr(key))
+        if count == 1:
+            client.expire(key, max(1, int(ttl_seconds)))
+        return count
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 邮箱错误计数自增异常: %s', exc)
+        return 0
+
+
+def _clear_email_fail_attempts_redis(record_id: int) -> None:
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        client.delete(_email_attempts_key(record_id))
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 邮箱错误计数清理异常: %s', exc)
 
 
 def _normalize_email(raw: str) -> str:
@@ -103,13 +173,17 @@ def _verify_and_consume_code(user_profile: UserProfile, email: str, purpose: str
         record.save(update_fields=['is_used'])
         return '验证码已过期，请重新发送'
 
-    if record.attempts >= _MAX_ATTEMPTS:
+    if record.attempts >= _MAX_ATTEMPTS or _get_email_fail_attempts_redis(record.pk) >= _MAX_ATTEMPTS:
+        if record.attempts < _MAX_ATTEMPTS:
+            record.attempts = _MAX_ATTEMPTS
         record.is_used = True
-        record.save(update_fields=['is_used'])
+        record.save(update_fields=['attempts', 'is_used'])
         return '验证码错误次数过多，请重新获取'
 
     if record.code != clean_code:
-        record.attempts += 1
+        ttl_remaining = max(60, int((record.expires_at - now()).total_seconds()))
+        redis_attempts = _incr_email_fail_attempts_redis(record.pk, ttl_remaining)
+        record.attempts = max(record.attempts + 1, redis_attempts)
         update_fields = ['attempts']
         if record.attempts >= _MAX_ATTEMPTS:
             record.is_used = True
@@ -117,6 +191,7 @@ def _verify_and_consume_code(user_profile: UserProfile, email: str, purpose: str
         record.save(update_fields=update_fields)
         return '验证码不正确'
 
+    _clear_email_fail_attempts_redis(record.pk)
     record.is_used = True
     record.save(update_fields=['is_used'])
     return None
@@ -189,6 +264,12 @@ class SendEmailVerificationCodeView(APIView):
             )
 
         ts = now()
+        redis_wait = _check_email_cooldown_redis(purpose, user_profile.pk)
+        if redis_wait > 0:
+            return Response(
+                {'result': f'发送过于频繁，请 {redis_wait} 秒后再试'},
+                status=http_status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         recent = EmailVerificationCode.objects.filter(
             user_profile=user_profile,
             purpose=purpose,
@@ -197,6 +278,7 @@ class SendEmailVerificationCodeView(APIView):
         ).order_by('-create_time').first()
         if recent:
             wait_sec = max(1, int(_SEND_COOLDOWN_SECONDS - (ts - recent.create_time).total_seconds()))
+            _set_email_cooldown_redis(purpose, user_profile.pk, wait_sec)
             return Response(
                 {'result': f'发送过于频繁，请 {wait_sec} 秒后再试'},
                 status=http_status.HTTP_429_TOO_MANY_REQUESTS,
@@ -229,6 +311,7 @@ class SendEmailVerificationCodeView(APIView):
             ).update(is_used=True)
             return Response({'result': err_msg}, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+        _set_email_cooldown_redis(purpose, user_profile.pk, _SEND_COOLDOWN_SECONDS)
         payload = {
             'result': 'success',
             'masked_email': _mask_email(target_email),

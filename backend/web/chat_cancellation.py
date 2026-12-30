@@ -1,10 +1,19 @@
-"""当前单worker部署下的请求取消与期限；LLM等待可通过异步客户端取消。"""
+"""对话请求取消与期限管理；启用 Redis 时支持 Key + Pub/Sub 跨进程取消通知，否则使用进程内字典。"""
 import asyncio
 import concurrent.futures
 import contextvars
+import logging
 import threading
 import time
 from queue import Empty, Full, Queue
+
+from web.redis_client import get_redis_client, get_redis_error_types, redis_key
+
+logger = logging.getLogger(__name__)
+_CANCEL_TTL_SECONDS = 120
+_SUBSCRIBER_LOCK = threading.Lock()
+_SUBSCRIBER_THREAD: threading.Thread | None = None
+_SUBSCRIBER_STOP = threading.Event()
 
 
 class ChatRunCancelled(Exception):
@@ -124,7 +133,98 @@ def _prune():
             _RUNS.pop(key, None)
 
 
+def _cancel_channel() -> str:
+    return redis_key('chat:cancel')
+
+
+def _cancel_marker_key(friend_id, request_id) -> str:
+    return redis_key(f'chat:cancel:{friend_id}:{request_id}')
+
+
+def _cancel_local_run(friend_id, request_id) -> None:
+    with _GUARD:
+        _prune()
+        run = _RUNS.setdefault((friend_id, request_id), ChatRun())
+        run.cancel()
+
+
+def _handle_cancel_message(payload) -> bool:
+    """解析 Redis Pub/Sub 取消消息并触发本地中断（不回写 Redis，避免广播循环）。"""
+    raw = payload.decode('utf-8', errors='replace') if isinstance(payload, bytes) else str(payload or '')
+    if ':' not in raw:
+        return False
+    fid_raw, req_id = raw.split(':', 1)
+    if not req_id:
+        return False
+    try:
+        friend_id = int(fid_raw)
+    except ValueError:
+        friend_id = fid_raw
+    _cancel_local_run(friend_id, req_id)
+    return True
+
+
+def _cancel_subscriber_loop() -> None:
+    while not _SUBSCRIBER_STOP.is_set():
+        client = get_redis_client()
+        if client is None:
+            return
+        pubsub = None
+        try:
+            pubsub = client.pubsub(ignore_subscribe_messages=True)
+            pubsub.subscribe(_cancel_channel())
+            while not _SUBSCRIBER_STOP.is_set():
+                if get_redis_client() is None:
+                    return
+                msg = pubsub.get_message(timeout=1.0)
+                if msg and msg.get('type') == 'message':
+                    _handle_cancel_message(msg.get('data'))
+        except get_redis_error_types() as exc:
+            logger.warning('Redis 取消信号订阅连接异常，稍后重连: %s', exc)
+            _SUBSCRIBER_STOP.wait(2.0)
+        finally:
+            if pubsub is not None:
+                try:
+                    pubsub.close()
+                except get_redis_error_types():
+                    pass
+
+
+def _ensure_cancel_subscriber() -> None:
+    if get_redis_client() is None:
+        return
+    with _SUBSCRIBER_LOCK:
+        global _SUBSCRIBER_THREAD
+        if _SUBSCRIBER_THREAD is not None and _SUBSCRIBER_THREAD.is_alive():
+            return
+        _SUBSCRIBER_STOP.clear()
+        _SUBSCRIBER_THREAD = threading.Thread(
+            target=_cancel_subscriber_loop,
+            name='redis-chat-cancel-sub',
+            daemon=True,
+        )
+        _SUBSCRIBER_THREAD.start()
+
+
+def stop_cancel_subscriber() -> None:
+    """停止跨进程取消订阅线程（测试清理用）。"""
+    _SUBSCRIBER_STOP.set()
+
+
+def _has_redis_cancel_marker(friend_id, request_id) -> bool:
+    client = get_redis_client()
+    if client is None:
+        return False
+    try:
+        return bool(client.exists(_cancel_marker_key(friend_id, request_id)))
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 取消标记读取异常: %s', exc)
+        return False
+
+
 def register_run(friend_id, request_id):
+    _ensure_cancel_subscriber()
+    pre_cancelled = _has_redis_cancel_marker(friend_id, request_id)
     with _GUARD:
         _prune()
         key = (friend_id, request_id)
@@ -133,6 +233,8 @@ def register_run(friend_id, request_id):
             raise ValueError('重复的请求标识')
         # 提前到达的取消标记必须保留。
         run = existing or ChatRun()
+        if pre_cancelled:
+            run.cancel()
         for (owner_friend_id, _), previous in _RUNS.items():
             if owner_friend_id == friend_id:
                 previous.cancel()
@@ -141,10 +243,15 @@ def register_run(friend_id, request_id):
 
 
 def cancel_run(friend_id, request_id):
-    with _GUARD:
-        _prune()
-        run = _RUNS.setdefault((friend_id, request_id), ChatRun())
-        run.cancel()
+    _cancel_local_run(friend_id, request_id)
+    client = get_redis_client()
+    if client is None:
+        return
+    try:
+        client.setex(_cancel_marker_key(friend_id, request_id), _CANCEL_TTL_SECONDS, '1')
+        client.publish(_cancel_channel(), f'{friend_id}:{request_id}')
+    except get_redis_error_types() as exc:
+        logger.warning('Redis 取消信号广播异常: %s', exc)
 
 
 def finish_run(friend_id, request_id, run):

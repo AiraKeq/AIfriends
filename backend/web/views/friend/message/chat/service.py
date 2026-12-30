@@ -18,6 +18,7 @@ from web.models.prompt import SystemPrompt
 from web.documents.utils.scenarios import submit_scenario_classification
 from web.persona import build_system_prompt as build_layered_prompt
 from web.persona import prompt_layers_version, resolve_style_mode
+from web.redis_queue import enqueue_summary_task
 from web.views.friend.message.chat.graph import (
     RECURSION_LIMIT,
     ChatGraph,
@@ -291,6 +292,14 @@ def schedule_memory_summary_update(friend: Friend, *, turn_id=None, channel='web
     friend.refresh_from_db(fields=['summary_revision'])
     last_message = FriendMessage.objects.filter(friend=friend).order_by('-id').values_list('id', flat=True).first()
     if last_message is None:
+        return
+    if enqueue_summary_task(
+        friend.id,
+        friend.summary_revision,
+        last_message,
+        turn_id=turn_id,
+        channel=channel,
+    ):
         return
     threading.Thread(
         target=_run_summary_update_background,

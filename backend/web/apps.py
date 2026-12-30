@@ -1,7 +1,10 @@
+import logging
 import sys
 
 from django.apps import AppConfig
 from django.db.backends.signals import connection_created
+
+logger = logging.getLogger(__name__)
 
 
 def _is_serving_argv(argv=None) -> bool:
@@ -28,6 +31,30 @@ def configure_sqlite_wal(sender, connection, **kwargs):
         cursor.execute('PRAGMA busy_timeout=30000;')
 
 
+def recover_runtime_state() -> bool:
+    """服务启动后恢复 Redis 中断队列与消费线程；未启用或不可达时回退清理本地残留 pending 文档。"""
+    from web.documents.utils.publication import reconcile_stale_pending_documents
+    from web.redis_client import get_redis_client, get_redis_error_types
+
+    client = get_redis_client()
+    if client is not None:
+        try:
+            client.ping()
+            from web.redis_queue import recover_and_start_kb_queue, recover_and_start_summary_queue
+
+            recover_and_start_kb_queue()
+            recover_and_start_summary_queue()
+            return True
+        except get_redis_error_types() as exc:
+            logger.warning('Redis 队列恢复失败，回退清理中断文档: %s', exc)
+
+    reconcile_stale_pending_documents(
+        max_age_seconds=0,
+        reason='服务重启导致后台入库中断，请删除后重新上传',
+    )
+    return False
+
+
 class WebConfig(AppConfig):
     name = 'web'
 
@@ -37,9 +64,4 @@ class WebConfig(AppConfig):
             dispatch_uid='web.configure_sqlite_wal',
         )
         if 'unittest' not in sys.modules and 'pytest' not in sys.modules and _is_serving_argv():
-            from web.documents.utils.publication import reconcile_stale_pending_documents
-
-            reconcile_stale_pending_documents(
-                max_age_seconds=0,
-                reason='服务重启导致后台入库中断，请删除后重新上传',
-            )
+            recover_runtime_state()

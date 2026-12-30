@@ -2,11 +2,19 @@ import asyncio
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 import httpx
 import websockets
 from dotenv import load_dotenv
+
+try:
+    import redis as _redis_pkg
+    from redis.exceptions import RedisError as _RedisError
+except ImportError:  # pragma: no cover - 未安装 redis 时自动降级到本地状态文件
+    _redis_pkg = None
+    _RedisError = OSError
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env', override=False)
@@ -42,11 +50,49 @@ NO_WORDS = {'不', '不用', '不用了', '算了', '不要', '别', '别记', '
 QQBOT_STATE_FILE = Path(
     os.getenv('QQBOT_STATE_FILE') or (Path(__file__).resolve().with_name('.qqbot_state.json'))
 )
+QQBOT_CONFIRM_TTL_SECONDS = 1800
+_BOT_REDIS_ERRORS = (_RedisError, OSError)
+_BOT_REDIS_CACHE: dict[str, object] = {'url': '', 'client': None}
+_CONFIRM_EXPIRIES: dict[str, float] = {}
+
+
+def _get_bot_redis():
+    url = os.getenv('REDIS_URL', '').strip()
+    if not url or _redis_pkg is None:
+        return None
+    if _BOT_REDIS_CACHE.get('url') == url and _BOT_REDIS_CACHE.get('client') is not None:
+        return _BOT_REDIS_CACHE['client']
+    try:
+        client = _redis_pkg.Redis.from_url(
+            url,
+            decode_responses=True,
+            socket_connect_timeout=1.5,
+            socket_timeout=1.5,
+            health_check_interval=30,
+        )
+    except Exception as exc:
+        logger.warning('初始化 QQ Bot Redis 客户端失败，降级到本地状态文件：%s', exc)
+        return None
+    _BOT_REDIS_CACHE['url'] = url
+    _BOT_REDIS_CACHE['client'] = client
+    return client
+
+
+def _confirm_redis_key(user_id: str) -> str:
+    prefix = os.getenv('REDIS_KEY_PREFIX', 'aifriends').strip() or 'aifriends'
+    return f'{prefix}:qqbot:confirm:{user_id}'
+
+
+def _is_local_confirm_expired(user_id: str) -> bool:
+    exp = _CONFIRM_EXPIRIES.get(str(user_id))
+    return exp is not None and exp <= time.time()
 
 
 def _load_pending_confirms() -> dict[str, dict]:
     try:
         if QQBOT_STATE_FILE.exists():
+            if QQBOT_STATE_FILE.stat().st_mtime + QQBOT_CONFIRM_TTL_SECONDS <= time.time():
+                return {}
             data = json.loads(QQBOT_STATE_FILE.read_text(encoding='utf-8'))
             if isinstance(data, dict):
                 return {str(k): v for k, v in data.items() if isinstance(v, dict)}
@@ -69,16 +115,81 @@ pending_memory_confirm: dict[str, dict] = _load_pending_confirms()
 
 
 def set_pending_confirm(user_id: str, payload: dict) -> None:
-    pending_memory_confirm[str(user_id)] = payload
+    uid = str(user_id)
+    stored = dict(payload)
+    pending_memory_confirm[uid] = stored
+    _CONFIRM_EXPIRIES[uid] = time.time() + QQBOT_CONFIRM_TTL_SECONDS
     _save_pending_confirms(pending_memory_confirm)
+    client = _get_bot_redis()
+    if client is not None:
+        try:
+            client.setex(
+                _confirm_redis_key(uid),
+                QQBOT_CONFIRM_TTL_SECONDS,
+                json.dumps(stored, ensure_ascii=False),
+            )
+        except _BOT_REDIS_ERRORS as exc:
+            logger.warning('写入 Redis QQ Bot 确认态失败，已落盘本地 JSON：%s', exc)
+
+
+def get_pending_confirm(user_id: str) -> dict | None:
+    uid = str(user_id)
+    client = _get_bot_redis()
+    if client is not None:
+        try:
+            raw = client.get(_confirm_redis_key(uid))
+            if raw is None:
+                _CONFIRM_EXPIRIES.pop(uid, None)
+                if uid in pending_memory_confirm:
+                    pending_memory_confirm.pop(uid, None)
+                    _save_pending_confirms(pending_memory_confirm)
+                return None
+            parsed = json.loads(raw.decode('utf-8') if isinstance(raw, bytes) else raw)
+            if isinstance(parsed, dict):
+                pending_memory_confirm[uid] = parsed
+                _CONFIRM_EXPIRIES[uid] = time.time() + QQBOT_CONFIRM_TTL_SECONDS
+                return parsed
+            return None
+        except _BOT_REDIS_ERRORS as exc:
+            logger.warning('读取 Redis QQ Bot 确认态失败，回退本地状态：%s', exc)
+        except (ValueError, TypeError) as exc:
+            logger.warning('解析 Redis QQ Bot 确认态失败：%s', exc)
+
+    if _is_local_confirm_expired(uid):
+        _CONFIRM_EXPIRIES.pop(uid, None)
+        if pending_memory_confirm.pop(uid, None) is not None:
+            _save_pending_confirms(pending_memory_confirm)
+        return None
+    return pending_memory_confirm.get(uid)
 
 
 def pop_pending_confirm(user_id: str) -> dict | None:
     uid = str(user_id)
+    remote_payload = None
+    client = _get_bot_redis()
+    if client is not None:
+        key = _confirm_redis_key(uid)
+        try:
+            if hasattr(client, 'getdel'):
+                raw = client.getdel(key)
+            else:
+                raw = client.get(key)
+                client.delete(key)
+            if raw is not None:
+                parsed = json.loads(raw.decode('utf-8') if isinstance(raw, bytes) else raw)
+                if isinstance(parsed, dict):
+                    remote_payload = parsed
+        except (_BOT_REDIS_ERRORS, ValueError, TypeError) as exc:
+            logger.warning('弹出 Redis QQ Bot 确认态失败：%s', exc)
+
+    expired = _is_local_confirm_expired(uid)
+    _CONFIRM_EXPIRIES.pop(uid, None)
     existed = pending_memory_confirm.pop(uid, None)
     if existed is not None:
         _save_pending_confirms(pending_memory_confirm)
-    return existed
+        if expired:
+            existed = None
+    return remote_payload if remote_payload is not None else existed
 
 
 def extract_plain_text(message) -> str:
@@ -398,14 +509,15 @@ async def handle_user_command(
 
 
 async def handle_chat(ws, client: httpx.AsyncClient, user_id: str, text: str):
-    if user_id in pending_memory_confirm:
+    pending = get_pending_confirm(user_id)
+    if pending is not None:
         normalized = text.strip().lower().rstrip('。.!！~')
         if normalized in YES_WORDS:
             approve = True
         elif normalized in NO_WORDS:
             approve = False
         else:
-            fact = pending_memory_confirm[user_id].get('fact', '')
+            fact = pending.get('fact', '')
             await send_private_msg(
                 ws,
                 user_id,

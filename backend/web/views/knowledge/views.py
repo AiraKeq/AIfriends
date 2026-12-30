@@ -24,6 +24,7 @@ from web.documents.utils.insert_documents import (
 from web.models.character import Character
 from web.models.knowledge import ChatTraceLog, KnowledgeDocument, KnowledgePublishLog
 from web.models.user import UserProfile
+from web.redis_queue import enqueue_kb_index_task
 from web.views.utils.photo import remove_old_photo
 from web.documents.utils.publication import (
     KNOWLEDGE_WRITE_LOCK,
@@ -350,11 +351,12 @@ class KnowledgeDocumentUploadView(APIView):
             request.data.get('async') or request.query_params.get('async') or ''
         ).strip().lower() in ('1', 'true', 'yes')
         if use_async:
-            threading.Thread(
-                target=_run_async_document_index,
-                args=(doc.pk, user_profile.pk, char_scope),
-                daemon=True,
-            ).start()
+            if not enqueue_kb_index_task(doc.pk, user_profile.pk, char_scope):
+                threading.Thread(
+                    target=_run_async_document_index,
+                    args=(doc.pk, user_profile.pk, char_scope),
+                    daemon=True,
+                ).start()
             return Response({
                 'result': 'pending',
                 'async': True,

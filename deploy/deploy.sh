@@ -23,7 +23,8 @@ TEST_MODULES=(
   web.test_knowledge_publication web.test_gap_closure web.test_demo_and_trace
   web.test_persona_prompt web.test_voice_emotion web.test_repo_guardrails
   web.test_health web.test_native_knowledge_publication web.test_mcp_server
-  web.test_web_search web.documents.utils.test_grounding web.documents.utils.test_generation_eval
+  web.test_web_search web.test_redis_integration
+  web.documents.utils.test_grounding web.documents.utils.test_generation_eval
   web.documents.utils.test_replay_generation
 )
 

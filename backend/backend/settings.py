@@ -220,6 +220,40 @@ DATABASES = {
 }
 
 
+# ── Redis 与缓存配置（未配置 REDIS_URL 或测试运行期默认零依赖回退本地内存缓存）──
+_IS_TEST_ARGV = len(sys.argv) > 1 and sys.argv[1] == 'test'
+REDIS_URL = '' if _IS_TEST_ARGV else (os.getenv('REDIS_URL') or '').strip()
+REDIS_KEY_PREFIX = (os.getenv('REDIS_KEY_PREFIX') or 'aifriends').strip() or 'aifriends'
+
+
+def _build_caches(redis_url: str, key_prefix: str) -> dict:
+    if redis_url:
+        try:
+            import redis  # noqa: F401
+            return {
+                'default': {
+                    'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+                    'LOCATION': redis_url,
+                    'KEY_PREFIX': key_prefix,
+                    'OPTIONS': {
+                        'socket_connect_timeout': 2,
+                        'socket_timeout': 2,
+                    },
+                },
+            }
+        except ImportError:
+            pass
+    return {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'aifriends-default',
+        },
+    }
+
+
+CACHES = _build_caches(REDIS_URL, REDIS_KEY_PREFIX)
+
+
 # Password validation
 # https://docs.djangoproject.com/en/6.0/ref/settings/#auth-password-validators
 
@@ -295,7 +329,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=2),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     # refresh 每次轮换并拉黑旧 token；多标签页并发刷新由
-    # refresh_token 视图里的短期 grace cache 兜底（单 worker 进程内）。
+    # refresh_token 视图里的短期 grace cache 兜底（接入 Redis 后可跨 worker 共享）。
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
