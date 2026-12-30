@@ -6,6 +6,7 @@
 4. 节点调用与配置符号保持在模块顶层绑定，确保测试替身可按模块属性打补丁
 """
 from contextlib import closing
+import atexit
 import os
 import sqlite3
 import sys
@@ -86,6 +87,7 @@ _CHECKPOINTER = None
 _CHECKPOINTER_POOL = None
 _CHECKPOINTER_BACKEND = ''
 _CHECKPOINTER_INIT_LOCK = threading.Lock()
+_CHECKPOINTER_ATEXIT_REGISTERED = False
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, threading.Lock] = {}
 
@@ -148,10 +150,14 @@ def get_checkpointer():
             if _CHECKPOINTER is None:
                 dsn = get_checkpoint_dsn()
                 if dsn:
+                    global _CHECKPOINTER_ATEXIT_REGISTERED
                     saver, pool = create_pg_checkpointer(dsn)
                     _CHECKPOINTER = saver
                     _CHECKPOINTER_POOL = pool
                     _CHECKPOINTER_BACKEND = 'postgresql'
+                    if not _CHECKPOINTER_ATEXIT_REGISTERED:
+                        atexit.register(reset_checkpointer)
+                        _CHECKPOINTER_ATEXIT_REGISTERED = True
                 else:
                     from langgraph.checkpoint.sqlite import SqliteSaver
 
